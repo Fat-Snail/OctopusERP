@@ -1,3 +1,4 @@
+#pragma warning disable ASPIRERESOURCETRAITS001 // WithTags 为 Aspire 17 实验性 API
 // OctopusAspire.AppHost — 一键启动十二服务编排
 // 启动顺序：后端先行，前端等待后端就绪后再起
 //
@@ -35,7 +36,8 @@ var builder = DistributedApplication.CreateBuilder(args);
 // ── Redis 分布式缓存（P1 热点缓存）────────────────────────────────
 // 4 类热点：umc:menu:tree / umc:user:perms:{userId} / oa:dept:tree / plm:category:tree
 // 各系统读取 Redis__Connection（未配置时降级为内存缓存，开发/测试无感）
-var redis = builder.AddRedis("redis");
+var redis = builder.AddRedis("redis")
+    .WithTags("基础设施");
 
 // ── 小程序平台基础设施：Keycloak + Postgres ─────────────────────────
 // 用途：小程序平台（独立域名 + 独立容器 + 不读 UMC DB）的统一 IdP
@@ -52,6 +54,7 @@ var pgPassword = builder.AddParameter("keycloak-db-password", value: "kcdev-pg-p
 var kcAdminPwd = builder.AddParameter("keycloak-admin-password", value: "admin", secret: true);
 
 var keycloakDb = builder.AddPostgres("keycloak-db", password: pgPassword)
+    .WithTags("基础设施")
     // ⚠️ 必须 pin 镜像标签，原因同下面的 keycloak：
     // Aspire 13.6.1 的 AddPostgres 默认是 postgres:18.3，本机镜像缓存里没有，
     // 于是每次启动都去 Docker Hub 拉。国内网络下拉取会卡住，导致 DCP 创建容器
@@ -64,6 +67,7 @@ var keycloakDb = builder.AddPostgres("keycloak-db", password: pgPassword)
     .WithLifetime(ContainerLifetime.Persistent);
 
 var keycloak = builder.AddKeycloak("keycloak", adminPassword: kcAdminPwd, port: 8088)
+    .WithTags("基础设施")
     // 锁定到本机已有版本，避免每次升 Aspire SDK 都被强制拉新镜像
     // 国内 quay.io 网络不稳，pin tag 后即使 Aspire SDK 默认 tag 变了也不会去联网拉
     .WithImageTag("26.0")
@@ -80,6 +84,7 @@ var keycloak = builder.AddKeycloak("keycloak", adminPassword: kcAdminPwd, port: 
 // （Keycloak 第一次启动要拉 400MB 镜像，2-5 分钟）。
 // KeycloakSyncService 调用时如果 Keycloak 还没就绪会失败重试，不阻塞 UMC 启动
 var umcApi = builder.AddDotnetProject("umc-api", "../../OctopusUMC/src/OctopusUMC.Api/OctopusUMC.Api.csproj")
+    .WithTags("UMC")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5001)
@@ -98,113 +103,132 @@ var umcApi = builder.AddDotnetProject("umc-api", "../../OctopusUMC/src/OctopusUM
     .WithReplicas(1);
 
 builder.AddViteApp("umc-web", "../../OctopusUMC/web/OctopusUMC.Web")
+    .WithTags("UMC")
     .WithEndpoint("http", e => e.Port = 5173)
     .WithEnvironment("PORT", "5173")
     .WaitFor(umcApi);
 
 // ── OA 办公自动化 ──────────────────────────────────────────────
 var oaApi = builder.AddDotnetProject("oa-api", "../../OctopusOA/src/OctopusOA.Api/OctopusOA.Api.csproj")
+    .WithTags("OA")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5002)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("oa-web", "../../OctopusOA/web/OctopusOA.Web")
+    .WithTags("OA")
     .WithEndpoint("http", e => e.Port = 5174)
     .WithEnvironment("PORT", "5174")
     .WaitFor(oaApi);
 
 // ── PLM 商品生命周期管理 ────────────────────────────────────────
 var plmApi = builder.AddDotnetProject("plm-api", "../../OctopusPLM/src/OctopusPLM.Api/OctopusPLM.Api.csproj")
+    .WithTags("PLM")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5003)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("plm-web", "../../OctopusPLM/web/OctopusPLM.Web")
+    .WithTags("PLM")
     .WithEndpoint("http", e => e.Port = 5175)
     .WithEnvironment("PORT", "5175")
     .WaitFor(plmApi);
 
 // ── CRM 客户关系管理 ────────────────────────────────────────────
 var crmApi = builder.AddDotnetProject("crm-api", "../../OctopusCRM/src/OctopusCRM.Api/OctopusCRM.Api.csproj")
+    .WithTags("CRM")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5004)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("crm-web", "../../OctopusCRM/web/OctopusCRM.Web")
+    .WithTags("CRM")
     .WithEndpoint("http", e => e.Port = 5176)
     .WithEnvironment("PORT", "5176")
     .WaitFor(crmApi);
 
 // ── WMS 仓储管理 ────────────────────────────────────────────────
 var wmsApi = builder.AddDotnetProject("wms-api", "../../OctopusWMS/src/OctopusWMS.Api/OctopusWMS.Api.csproj")
+    .WithTags("WMS")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5005)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("wms-web", "../../OctopusWMS/web/OctopusWMS.Web")
+    .WithTags("WMS")
     .WithEndpoint("http", e => e.Port = 5177)
     .WithEnvironment("PORT", "5177")
     .WaitFor(wmsApi);
 
 // ── MES 生产与采购 ───────────────────────────────────────────────
 var mesApi = builder.AddDotnetProject("mes-api", "../../OctopusMES/src/OctopusMES.Api/OctopusMES.Api.csproj")
+    .WithTags("MES")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5006)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("mes-web", "../../OctopusMES/web/OctopusMES.Web")
+    .WithTags("MES")
     .WithEndpoint("http", e => e.Port = 5178)
     .WithEnvironment("PORT", "5178")
     .WaitFor(mesApi);
 
 // ── H5 移动端 ───────────────────────────────────────────────────
 builder.AddViteApp("umc-h5", "../../OctopusUMC/web/OctopusUMC.H5")
+    .WithTags("UMC")
     .WithEndpoint("http", e => e.Port = 5179)
     .WithEnvironment("PORT", "5179")
     .WaitFor(umcApi);
 
 builder.AddViteApp("oa-h5", "../../OctopusOA/web/OctopusOA.H5")
+    .WithTags("OA")
     .WithEndpoint("http", e => e.Port = 5180)
     .WithEnvironment("PORT", "5180")
     .WaitFor(oaApi);
 
 // ── FIN 财务（P13）────────────────────────────────────────────────
 var finApi = builder.AddDotnetProject("fin-api", "../../OctopusFIN/src/OctopusFIN.Api/OctopusFIN.Api.csproj")
+    .WithTags("FIN")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5007)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("fin-web", "../../OctopusFIN/web/OctopusFIN.Web")
+    .WithTags("FIN")
     .WithEndpoint("http", e => e.Port = 5181)
     .WithEnvironment("PORT", "5181")
     .WaitFor(finApi);
 
 // ── HRM 人力资源（P14）─────────────────────────────────────────────
 var hrmApi = builder.AddDotnetProject("hrm-api", "../../OctopusHRM/src/OctopusHRM.Api/OctopusHRM.Api.csproj")
+    .WithTags("HRM")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5008)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("hrm-web", "../../OctopusHRM/web/OctopusHRM.Web")
+    .WithTags("HRM")
     .WithEndpoint("http", e => e.Port = 5182)
     .WithEnvironment("PORT", "5182")
     .WaitFor(hrmApi);
 
 // ── OMS 订单中台（P15）─────────────────────────────────────────────
 var omsApi = builder.AddDotnetProject("oms-api", "../../OctopusOMS/src/OctopusOMS.Api/OctopusOMS.Api.csproj")
+    .WithTags("OMS")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5009)
     .WithReplicas(1)
     .WaitFor(umcApi);
 
 builder.AddViteApp("oms-web", "../../OctopusOMS/web/OctopusOMS.Web")
+    .WithTags("OMS")
     .WithEndpoint("http", e => e.Port = 5183)
     .WithEnvironment("PORT", "5183")
     .WaitFor(omsApi);
@@ -217,6 +241,7 @@ builder.AddViteApp("oms-web", "../../OctopusOMS/web/OctopusOMS.Web")
 // 文档（/.well-known/openid-configuration）；KC 未就绪时拉取失败会被
 // ConfigurationManager 缓存，导致首次登录 500（IDX20803）。
 var miniappTodo = builder.AddDotnetProject("miniapp-todo", "../../miniapps/todo/src/MiniappTodo.Api/MiniappTodo.Api.csproj")
+    .WithTags("小程序")
     .WithEndpoint("http", e => e.Port = 5201)
     .WithReference(keycloak)
     // 2026-11-19：改为等 keycloak-db。扩展 Aspire.Hosting.Keycloak 13.6.1-preview 的
@@ -236,6 +261,7 @@ _ = miniappTodo;
 // WaitFor(keycloak) 是必须的，原因同 miniapp-todo：
 // JwtBearer + OIDC handler 启动时拉 discovery 文档，KC 未就绪会导致首次登录 500（IDX20803）。
 var retailApi = builder.AddDotnetProject("retail-api", "../../OctopusRetail/src/OctopusRetail.Api/OctopusRetail.Api.csproj")
+    .WithTags("零售")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5010)
     .WithReference(keycloak)
@@ -252,6 +278,7 @@ var retailApi = builder.AddDotnetProject("retail-api", "../../OctopusRetail/src/
     .WithReplicas(1);
 
 builder.AddViteApp("retail-web", "../../OctopusRetail/web/OctopusRetail.Web")
+    .WithTags("零售")
     .WithEndpoint("http", e => e.Port = 5186)
     .WithEnvironment("PORT", "5186")
     .WaitFor(retailApi);
@@ -261,6 +288,7 @@ builder.AddViteApp("retail-web", "../../OctopusRetail/web/OctopusRetail.Web")
 // 按用户限流 + 请求日志）。路由配置见 OctopusGateway.Api/appsettings.json。
 // 不 WaitFor 下游业务系统：下游未就绪时网关转发返回 502/503，不影响网关启动。
 var gatewayApi = builder.AddDotnetProject("gateway-api", "../../OctopusGateway/src/OctopusGateway.Api/OctopusGateway.Api.csproj")
+    .WithTags("网关")
     .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5100)
     .WithReplicas(1)
