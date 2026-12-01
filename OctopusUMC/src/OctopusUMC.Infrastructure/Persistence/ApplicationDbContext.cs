@@ -28,6 +28,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<LoginInfo> LoginInfos => Set<LoginInfo>();
     public DbSet<OidcClient> OidcClients => Set<OidcClient>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
+    public DbSet<SmsSendRecord> SmsSendRecords => Set<SmsSendRecord>();
 
     // 关联表
     public DbSet<UserDept> UserDepts => Set<UserDept>();
@@ -177,6 +178,16 @@ public class ApplicationDbContext : DbContext
             e.Property(n => n.NotificationId).ValueGeneratedOnAdd();
             e.HasIndex(n => new { n.UserId, n.IsRead });
             e.HasIndex(n => n.CreatedAt);
+        });
+
+        // ── SmsSendRecord (FR-09 短信发送记录) ─────────────────
+        modelBuilder.Entity<SmsSendRecord>(e =>
+        {
+            e.ToTable("sys_sms_send_record");
+            e.HasKey(r => r.RecordId);
+            e.Property(r => r.RecordId).ValueGeneratedOnAdd();
+            e.HasIndex(r => r.Phone);
+            e.HasIndex(r => r.SentAt);
         });
 
         // ── Job ──────────────────────────────────────────────

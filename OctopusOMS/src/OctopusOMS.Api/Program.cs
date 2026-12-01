@@ -91,6 +91,9 @@ builder.Services.AddSingleton<PddChannelAdapter>();
 builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<PddChannelAdapter>());
 builder.Services.AddSingleton<DouyinChannelAdapter>();
 builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<DouyinChannelAdapter>());
+// FR-16：京东 JOS adapter（仿真模式，凭证到位后切真实 API）
+builder.Services.AddSingleton<JosChannelAdapter>();
+builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<JosChannelAdapter>());
 builder.Services.AddSingleton<ChannelAdapterFactory>();
 builder.Services.AddScoped<ChannelSyncService>();
 builder.Services.AddScoped<IInventoryPushClient>(sp => sp.GetRequiredService<ChannelSyncService>());

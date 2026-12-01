@@ -22,13 +22,16 @@ public class AccountController : ControllerBase
     private readonly IEmailService _email;
     private readonly IMemoryCache _cache;
     private readonly IDistributedCache _distributedCache;
+    private readonly SmsService _sms;
 
-    public AccountController(ApplicationDbContext context, IEmailService email, IMemoryCache cache, IDistributedCache distributedCache)
+    public AccountController(ApplicationDbContext context, IEmailService email, IMemoryCache cache,
+        IDistributedCache distributedCache, SmsService sms)
     {
         _context = context;
         _email = email;
         _cache = cache;
         _distributedCache = distributedCache;
+        _sms = sms;
     }
 
     /// <summary>登录（颁发 Cookie）</summary>
@@ -140,6 +143,12 @@ public class AccountController : ControllerBase
 <p>如果您没有发起此请求，请忽略本邮件。</p>";
 
         await _email.SendAsync(user.Email, user.NickName, "重置您的 OctopusERP 密码", html);
+
+        // FR-09：账户有手机号时同步下发短信提醒（不含 token 明文，敏感链接仍走邮件）
+        if (!string.IsNullOrWhiteSpace(user.PhoneNumber))
+            await _sms.SendNotificationAsync(user.PhoneNumber, "reset_password",
+                "您提交了 OctopusERP 密码重置申请，重置链接已发送至邮箱，如非本人操作请忽略。");
+
         return ApiResponse<object?>.Success(null, "重置邮件已发送，请查收");
     }
 

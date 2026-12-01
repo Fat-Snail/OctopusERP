@@ -91,6 +91,20 @@
 - ✅ **旧库兼容**：ADR-007 自愈创建 `oms_order_rule` 并补齐订单 lineage 与赠品列
 - 📈 测试：OMS 10 → **38/38** 全绿（新增 5 个规则引擎集成测试）；OMS.Web `vue-tsc -b && vite build` 通过
 
+### 2026-12-01 FR-09 短信发送服务（仿真框架 + 发送记录）
+- ✅ **通道抽象**：`ISmsProvider` + `SimulatedSmsProvider`（无凭证默认，发送落日志）+ `CloudSmsProvider` 框架（凭证到位后接阿里云/腾讯云 SDK）
+- ✅ **验证码全链路**：`SmsService` 生成 6 位验证码存分布式缓存（TTL 可配），校验后即失效防重放；`POST /api/sms/send-code` / `verify-code`，仿真模式回传验证码便于端到端验证
+- ✅ **发送记录**：`sys_sms_send_record` 表（手机号脱敏、验证码明文不落库、provider/状态/错误/时间），`GET /api/sms/records` 可查；`GET /api/sms/provider` 诊断当前通道
+- ✅ **业务接入**：忘记密码时若账户有手机号，同步下发短信提醒（重置链接仍只走邮件，不进短信）
+- 📈 测试：UMC 168 → **172/172** 全绿（新增 4 项：通道诊断、发送/校验/防重放/脱敏记录、非法手机号、记录端点）
+- ⏳ 待外部条件：短信服务账号 + 签名 + 模板 ID，接入 `CloudSmsProvider.SendAsync` 即切真实通道
+
+### 2026-12-01 FR-16 京东 JOS adapter（仿真框架）
+- ✅ `JosChannelAdapter`（渠道码 `JD`）派生自 `SimulatedChannelAdapter`，覆盖拉单/发货回传/库存回写，注册进 `ChannelAdapterFactory`；诊断接口返回 `simulated`
+- ✅ 原"不支持渠道"测试改用 AMAZON（FR-18 跨境待落地），避免与 JD 新支持状态冲突
+- 📈 测试：OMS 59 → **61/61** 全绿（新增京东专项 + 诊断验证 + Theory 加 JD）
+- ⏳ 待外部条件：京东开放平台凭证 → 接真实 JOS API
+
 ### 2026-12-01 FR-17 拼多多 / 抖音小店 adapter（仿真框架）
 
 - ✅ **通用仿真 adapter**：`SimulatedChannelAdapter` 覆盖 `IChannelAdapter` 全契约（确定性 3 笔订单 + 发货/库存回写记录），派生 `PddChannelAdapter` / `DouyinChannelAdapter` 并注册进工厂；凭证到位后可覆写方法接真实 API

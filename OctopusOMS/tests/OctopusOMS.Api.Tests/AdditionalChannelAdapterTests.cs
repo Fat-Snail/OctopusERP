@@ -6,7 +6,7 @@ using OctopusOMS.Api.Channels;
 
 namespace OctopusOMS.Api.Tests;
 
-/// <summary>FR-17 拼多多 / 抖音小店 adapter：诊断注册、仿真拉单与发货/库存回写全链路。</summary>
+/// <summary>FR-16 京东 / FR-17 拼多多、抖音小店 adapter：诊断注册、仿真拉单与发货/库存回写全链路。</summary>
 public class AdditionalChannelAdapterTests : IClassFixture<OmsTestFactory>
 {
     private readonly HttpClient _client;
@@ -20,12 +20,15 @@ public class AdditionalChannelAdapterTests : IClassFixture<OmsTestFactory>
     }
 
     [Fact]
-    public async Task Diagnostics_ShowPddAndDouyinAsSimulated()
+    public async Task Diagnostics_ShowJdPddAndDouyinAsSimulated()
     {
         var resp = await _client.GetAsync("/api/channel-sync/adapters");
         var doc = (await resp.Content.ReadFromJsonAsync<JsonDocument>(Json))!;
         var adapters = doc.RootElement.GetProperty("data").EnumerateArray().ToList();
 
+        adapters.Should().Contain(a =>
+            a.GetProperty("channelCode").GetString() == "JD" &&
+            a.GetProperty("mode").GetString() == "simulated");
         adapters.Should().Contain(a =>
             a.GetProperty("channelCode").GetString() == "PDD" &&
             a.GetProperty("mode").GetString() == "simulated");
@@ -34,7 +37,17 @@ public class AdditionalChannelAdapterTests : IClassFixture<OmsTestFactory>
             a.GetProperty("mode").GetString() == "simulated");
     }
 
+    [Fact]
+    public void Jd_ChannelResolvesToJosAdapter()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var factory = scope.ServiceProvider.GetRequiredService<ChannelAdapterFactory>();
+        factory.IsSupported("JD").Should().BeTrue();
+        factory.GetAdapter("JD").Should().BeOfType<JosChannelAdapter>();
+    }
+
     [Theory]
+    [InlineData("JD")]
     [InlineData("PDD")]
     [InlineData("DOUYIN")]
     public async Task Adapter_FetchesDeterministicOrders_AndRecordsPush(string code)

@@ -183,6 +183,15 @@ builder.Services.Configure<OctopusUMC.Api.Services.EmailSettings>(
 builder.Services.AddTransient<OctopusUMC.Api.Services.IEmailService,
     OctopusUMC.Api.Services.SmtpEmailService>();
 
+// FR-09 短信服务：无凭证时自动进入仿真模式（与淘宝 adapter 一致策略）
+builder.Services.Configure<OctopusUMC.Api.Services.SmsSettings>(
+    builder.Configuration.GetSection("SmsSettings"));
+builder.Services.AddSingleton<OctopusUMC.Api.Services.ISmsProvider,
+    OctopusUMC.Api.Services.SimulatedSmsProvider>();
+builder.Services.AddSingleton<OctopusUMC.Api.Services.ISmsProvider,
+    OctopusUMC.Api.Services.CloudSmsProvider>();
+builder.Services.AddScoped<OctopusUMC.Api.Services.SmsService>();
+
 // 微信 OAuth 服务
 builder.Services.Configure<OctopusUMC.Api.Services.WechatSettings>(
     builder.Configuration.GetSection("WechatSettings"));

@@ -79,7 +79,7 @@ public class ChannelSyncController(ChannelSyncService syncService, ChannelAdapte
             description = a is TaobaoAdapter t
                 ? (t.IsSimulated ? "未配置开放平台凭证，使用确定性仿真订单" : "已连接淘宝开放平台 TOP API")
                 : a is SimulatedChannelAdapter
-                    ? "凭证到位前使用确定性仿真订单（FR-17）"
+                    ? "凭证到位前使用确定性仿真订单（FR-16/FR-17）"
                     : "本地沙箱适配器",
         }).ToList();
         return Ok(new { code = 200, msg = "ok", data });

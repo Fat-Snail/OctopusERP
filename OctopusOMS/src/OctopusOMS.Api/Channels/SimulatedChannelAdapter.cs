@@ -82,3 +82,7 @@ public sealed class PddChannelAdapter(ILogger<PddChannelAdapter> logger)
 /// <summary>抖音小店 adapter（FR-17）：仿真模式落地，凭证到位后接入抖音开放平台 API。</summary>
 public sealed class DouyinChannelAdapter(ILogger<DouyinChannelAdapter> logger)
     : SimulatedChannelAdapter("DOUYIN", logger);
+
+/// <summary>京东 JOS adapter（FR-16）：仿真模式落地，凭证到位后接入京东开放平台 JOS API。</summary>
+public sealed class JosChannelAdapter(ILogger<JosChannelAdapter> logger)
+    : SimulatedChannelAdapter("JD", logger);

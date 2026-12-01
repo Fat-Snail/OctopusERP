@@ -134,17 +134,17 @@ public class ChannelSyncTests : IClassFixture<OmsTestFactory>
     [Fact]
     public async Task Sync_ShopOnUnsupportedChannel_ReturnsFriendlyError()
     {
-        // JD 尚无适配器实现，验证未知渠道的明确报错
+        // AMAZON 尚未注册适配器（FR-18 跨境渠道待落地），验证未知渠道的明确报错
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<OmsDbContext>();
-        var jdShopId = await db.Shops.Where(s => s.Channel!.ChannelCode == "JD")
+        var shopId = await db.Shops.Where(s => s.Channel!.ChannelCode == "AMAZON")
             .Select(s => s.ShopId).FirstAsync();
 
-        var resp = await _client.PostAsync($"/api/channel-sync/sync/{jdShopId}", null);
+        var resp = await _client.PostAsync($"/api/channel-sync/sync/{shopId}", null);
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(_json);
         doc!.RootElement.GetProperty("code").GetInt32().Should().Be(400);
-        doc.RootElement.GetProperty("msg").GetString().Should().Contain("JD");
+        doc.RootElement.GetProperty("msg").GetString().Should().Contain("AMAZON");
         doc.RootElement.GetProperty("msg").GetString().Should().Contain("适配器");
     }
 

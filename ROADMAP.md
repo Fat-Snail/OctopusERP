@@ -988,7 +988,7 @@ oms_risk_review          风控人工复核队列（FR-08 已建）
 | 渠道 | 接入方式 | 优先级 |
 |---|---|---|
 | 淘宝/天猫 | 顶级开放平台（top.taobao.com）；adapter 已就绪（含仿真模式） | ★★★ |
-| 京东 | JOS 开放平台 | ★★★ |
+| 京东 | JOS 开放平台；FR-16 仿真 adapter 已就绪，真实 API 待凭证 | ★★★ |
 | 拼多多 | 开放平台；FR-17 仿真 adapter 已就绪，真实 API 待凭证 | ★★ |
 | 抖音小店 | 抖店开放平台；FR-17 仿真 adapter 已就绪，真实 API 待凭证 | ★★ |
 | 独立站（Shopify） | REST + Webhook | ★ |
