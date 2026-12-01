@@ -93,6 +93,8 @@ export interface OrderItem {
   quantity: number
   unitPrice: number
   amount: number
+  isGift: boolean
+  sourceRuleId: number | null
 }
 
 export interface Order {
@@ -105,6 +107,10 @@ export interface Order {
   paidAmount: number
   currency: string
   status: string
+  orderType: string
+  splitGroup: string | null
+  warehouseCode: string | null
+  allocationRuleId: number | null
   orderDate: string
   shippedAt: string | null
   remark: string | null
@@ -132,7 +138,238 @@ export async function cancelOrder(id: number, reason: string): Promise<Order> {
   return unwrap(await http.put<ApiResponse<Order>>(`/order/${id}/cancel`, { reason }))
 }
 
+export async function activatePresale(id: number): Promise<Order> {
+  return unwrap(await http.put<ApiResponse<Order>>(`/order/${id}/activate-presale`))
+}
+
+// ── 订单规则（FR-04）───────────────────────────────────────────
+export interface OrderRule {
+  ruleId: number
+  ruleName: string
+  ruleType: 'merge' | 'split' | 'presale' | 'gift'
+  shopId: number | null
+  channelId: number | null
+  priority: number
+  isActive: boolean
+  conditionsJson: string
+  actionsJson: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OrderRuleInput {
+  ruleName: string
+  ruleType: string
+  shopId: number | null
+  channelId: number | null
+  priority: number
+  isActive: boolean
+  conditionsJson: string
+  actionsJson: string
+}
+
+export async function getOrderRules(): Promise<OrderRule[]> {
+  return unwrap(await http.get<ApiResponse<OrderRule[]>>('/order-rules'))
+}
+
+export async function createOrderRule(data: OrderRuleInput): Promise<OrderRule> {
+  return unwrap(await http.post<ApiResponse<OrderRule>>('/order-rules', data))
+}
+
+export async function updateOrderRule(id: number, data: OrderRuleInput): Promise<OrderRule> {
+  return unwrap(await http.put<ApiResponse<OrderRule>>(`/order-rules/${id}`, data))
+}
+
+export async function deleteOrderRule(id: number): Promise<boolean> {
+  return unwrap(await http.delete<ApiResponse<boolean>>(`/order-rules/${id}`))
+}
+
+// ── 库存分配 / 同步规则（FR-05）────────────────────────────────
+export interface InventoryRule {
+  ruleId: number
+  ruleName: string
+  ruleType: 'allocate' | 'sync'
+  shopId: number | null
+  channelId: number | null
+  priority: number
+  isActive: boolean
+  conditionsJson: string
+  actionsJson: string
+  version: number
+  remark: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface InventoryRuleInput {
+  ruleName: string
+  ruleType: string
+  shopId: number | null
+  channelId: number | null
+  priority: number
+  isActive: boolean
+  conditionsJson: string
+  actionsJson: string
+  remark: string | null
+}
+
+export interface InventoryStock {
+  stockId: number
+  channelSkuCode: string
+  plmProductId: number | null
+  warehouseCode: string
+  availableQty: number
+  lockedQty: number
+  updatedAt: string
+}
+
+export interface InventoryAudit {
+  auditId: number
+  ruleId: number
+  action: string
+  version: number
+  snapshotJson: string
+  operator: string | null
+  createdAt: string
+}
+
+export async function getInventoryRules(shopId?: number): Promise<InventoryRule[]> {
+  return unwrap(await http.get<ApiResponse<InventoryRule[]>>('/inventory/rules', { params: { shopId } }))
+}
+export async function createInventoryRule(data: InventoryRuleInput): Promise<InventoryRule> {
+  return unwrap(await http.post<ApiResponse<InventoryRule>>('/inventory/rules', data))
+}
+export async function updateInventoryRule(id: number, data: InventoryRuleInput): Promise<InventoryRule> {
+  return unwrap(await http.put<ApiResponse<InventoryRule>>(`/inventory/rules/${id}`, data))
+}
+export async function deleteInventoryRule(id: number): Promise<boolean> {
+  return unwrap(await http.delete<ApiResponse<boolean>>(`/inventory/rules/${id}`))
+}
+export async function getInventoryAudit(ruleId: number): Promise<InventoryAudit[]> {
+  return unwrap(await http.get<ApiResponse<InventoryAudit[]>>(`/inventory/rules/${ruleId}/audit`))
+}
+export async function getInventoryStocks(skuCode?: string): Promise<InventoryStock[]> {
+  return unwrap(await http.get<ApiResponse<InventoryStock[]>>('/inventory/stocks', { params: { skuCode } }))
+}
+export async function upsertInventoryStock(data: {
+  channelSkuCode: string; plmProductId: number | null; warehouseCode: string; availableQty: number; lockedQty: number
+}): Promise<boolean> {
+  return unwrap(await http.post<ApiResponse<boolean>>('/inventory/stocks', data))
+}
+export async function applyWmsStock(data: {
+  channelSkuCode: string; warehouseCode: string; availableQty: number; plmProductId: number | null
+}): Promise<boolean> {
+  return unwrap(await http.post<ApiResponse<boolean>>('/inventory/wms/apply', data))
+}
+export async function pushChannelStock(shopId: number, skuCodes?: string[]): Promise<{
+  channelSkuCode: string; quantity: number; success: boolean; message: string
+}[]> {
+  return unwrap(await http.post<ApiResponse<{ channelSkuCode: string; quantity: number; success: boolean; message: string }[]>>(
+    `/inventory/push/${shopId}`, { skuCodes }))
+}
+
+export interface InventorySyncEvent {
+  eventId: number
+  shopId: number
+  channelSkuCode: string
+  quantity: number
+  status: string
+  retryCount: number
+  nextRetryAt: string | null
+  leaseUntil: string | null
+  errorMessage: string | null
+  ruleId: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export async function getInventorySyncEvents(shopId?: number, status?: string): Promise<InventorySyncEvent[]> {
+  return unwrap(await http.get<ApiResponse<InventorySyncEvent[]>>('/inventory/sync-events', { params: { shopId, status } }))
+}
+export async function retryInventorySyncEvent(id: number): Promise<boolean> {
+  return unwrap(await http.post<ApiResponse<boolean>>(`/inventory/sync-events/${id}/retry`, {}))
+}
+
+// ── 风控（FR-08）───────────────────────────────────────────────
+export interface RiskBlacklist {
+  blacklistId: number
+  matchType: string
+  matchValue: string
+  reason: string | null
+  isActive: boolean
+  expiresAt: string | null
+  createdBy: string | null
+  createdAt: string
+}
+export interface RiskRule {
+  ruleId: number
+  ruleName: string
+  ruleType: string
+  shopId: number | null
+  priority: number
+  isActive: boolean
+  action: string
+  conditionsJson: string
+  createdAt: string
+  updatedAt: string
+}
+export interface RiskReview {
+  reviewId: number
+  orderId: number
+  source: string
+  reason: string
+  status: string
+  operator: string | null
+  operatorNote: string | null
+  createdAt: string
+  reviewedAt: string | null
+}
+
+export async function getBlacklist(matchType?: string): Promise<RiskBlacklist[]> {
+  return unwrap(await http.get<ApiResponse<RiskBlacklist[]>>('/risk/blacklist', { params: { matchType } }))
+}
+export async function addBlacklist(data: {
+  matchType: string; matchValue: string; reason?: string; expiresAt?: string | null
+}): Promise<RiskBlacklist> {
+  return unwrap(await http.post<ApiResponse<RiskBlacklist>>('/risk/blacklist', data))
+}
+export async function deleteBlacklist(id: number): Promise<boolean> {
+  return unwrap(await http.delete<ApiResponse<boolean>>(`/risk/blacklist/${id}`))
+}
+export async function getRiskRules(ruleType?: string): Promise<RiskRule[]> {
+  return unwrap(await http.get<ApiResponse<RiskRule[]>>('/risk/rules', { params: { ruleType } }))
+}
+export async function createRiskRule(data: {
+  ruleName: string; ruleType: string; shopId: number | null; priority: number;
+  isActive: boolean; action: string; conditionsJson: string
+}): Promise<RiskRule> {
+  return unwrap(await http.post<ApiResponse<RiskRule>>('/risk/rules', data))
+}
+export async function deleteRiskRule(id: number): Promise<boolean> {
+  return unwrap(await http.delete<ApiResponse<boolean>>(`/risk/rules/${id}`))
+}
+export async function getRiskReviews(status?: string): Promise<RiskReview[]> {
+  return unwrap(await http.get<ApiResponse<RiskReview[]>>('/risk/reviews', { params: { status } }))
+}
+export async function approveRiskReview(id: number, note: string): Promise<RiskReview> {
+  return unwrap(await http.post<ApiResponse<RiskReview>>(`/risk/reviews/${id}/approve`, { note }))
+}
+export async function rejectRiskReview(id: number, note: string): Promise<RiskReview> {
+  return unwrap(await http.post<ApiResponse<RiskReview>>(`/risk/reviews/${id}/reject`, { note }))
+}
+
 // ── 售后 ──────────────────────────────────────────────────────
+export interface AfterSaleItem {
+  itemId: number
+  afterSaleId: number
+  orderItemId: number | null
+  channelSkuCode: string
+  plmProductId: number | null
+  productName: string
+  quantity: number
+  amount: number
+}
+
 export interface AfterSale {
   afterSaleId: number
   afterSaleNo: string
@@ -143,14 +380,41 @@ export interface AfterSale {
   status: string
   customerNote: string | null
   operatorNote: string | null
+  financeVoucherNo: string | null
+  wmsOutboundOrderId: number | null
+  approvedAt: string | null
+  completedAt: string | null
+  items?: AfterSaleItem[]
   createdAt: string
 }
 
-export async function getAfterSales(status?: string): Promise<AfterSale[]> {
-  return unwrap(await http.get<ApiResponse<AfterSale[]>>('/after-sale', { params: { status } }))
+export interface AfterSaleAudit {
+  auditId: number
+  afterSaleId: number
+  fromStatus: string
+  toStatus: string
+  action: string
+  operator: string | null
+  note: string | null
+  createdAt: string
 }
 
-export async function createAfterSale(data: { orderId: number; type: string; amount: number; reason?: string; note?: string }): Promise<AfterSale> {
+export async function getAfterSales(status?: string, type?: string): Promise<AfterSale[]> {
+  return unwrap(await http.get<ApiResponse<AfterSale[]>>('/after-sale', { params: { status, type } }))
+}
+
+export async function getAfterSale(id: number): Promise<AfterSale> {
+  return unwrap(await http.get<ApiResponse<AfterSale>>(`/after-sale/${id}`))
+}
+
+export async function getAfterSaleAudit(id: number): Promise<AfterSaleAudit[]> {
+  return unwrap(await http.get<ApiResponse<AfterSaleAudit[]>>(`/after-sale/${id}/audit`))
+}
+
+export async function createAfterSale(data: {
+  orderId: number; type: string; amount: number; reason?: string; note?: string
+  items?: { channelSkuCode: string; quantity: number; amount?: number }[]
+}): Promise<AfterSale> {
   return unwrap(await http.post<ApiResponse<AfterSale>>('/after-sale', data))
 }
 
@@ -158,6 +422,20 @@ export async function approveAfterSale(id: number, note: string): Promise<AfterS
   return unwrap(await http.put<ApiResponse<AfterSale>>(`/after-sale/${id}/approve`, { note }))
 }
 
-export async function completeAfterSale(id: number): Promise<AfterSale> {
-  return unwrap(await http.put<ApiResponse<AfterSale>>(`/after-sale/${id}/complete`))
+export async function rejectAfterSale(id: number, note: string): Promise<AfterSale> {
+  return unwrap(await http.put<ApiResponse<AfterSale>>(`/after-sale/${id}/reject`, { note }))
+}
+
+export async function processAfterSale(id: number, note: string): Promise<AfterSale> {
+  return unwrap(await http.put<ApiResponse<AfterSale>>(`/after-sale/${id}/process`, { note }))
+}
+
+export async function cancelAfterSale(id: number, note: string): Promise<AfterSale> {
+  return unwrap(await http.put<ApiResponse<AfterSale>>(`/after-sale/${id}/cancel`, { note }))
+}
+
+export async function completeAfterSale(id: number, financeVoucherNo?: string, wmsOutboundOrderId?: number): Promise<AfterSale> {
+  return unwrap(await http.put<ApiResponse<AfterSale>>(`/after-sale/${id}/complete`, {
+    financeVoucherNo: financeVoucherNo ?? null, wmsOutboundOrderId: wmsOutboundOrderId ?? null, note: '',
+  }))
 }

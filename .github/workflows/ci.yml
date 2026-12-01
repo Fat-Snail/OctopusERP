@@ -60,8 +60,12 @@ jobs:
         include:
           - name: OctopusUMC.Web
             path: OctopusUMC/web/OctopusUMC.Web
+          - name: OctopusUMC.H5
+            path: OctopusUMC/web/OctopusUMC.H5
           - name: OctopusOA.Web
             path: OctopusOA/web/OctopusOA.Web
+          - name: OctopusOA.H5
+            path: OctopusOA/web/OctopusOA.H5
           - name: OctopusPLM.Web
             path: OctopusPLM/web/OctopusPLM.Web
           - name: OctopusCRM.Web

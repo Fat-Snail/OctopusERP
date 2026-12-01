@@ -52,6 +52,16 @@ public class OmsOrder
     public long? WmsOutboundOrderId { get; set; }
     /// <summary>关联 CRM 合同（B2B 订单）</summary>
     public long? CrmContractId { get; set; }
+    /// <summary>normal / merged / split / presale</summary>
+    public string OrderType { get; set; } = "normal";
+    public long? ParentOrderId { get; set; }
+    /// <summary>拆单分组标识，同组订单来自同一外部订单</summary>
+    public string? SplitGroup { get; set; }
+    public DateTime? PresaleActivatedAt { get; set; }
+    /// <summary>FR-05 库存分配命中的仓库</summary>
+    public string? WarehouseCode { get; set; }
+    /// <summary>FR-05 库存分配命中的规则</summary>
+    public long? AllocationRuleId { get; set; }
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -75,6 +85,9 @@ public class OmsOrderItem
     public decimal Quantity { get; set; }
     public decimal UnitPrice { get; set; }
     public decimal Amount { get; set; }
+    /// <summary>赠品行：金额为 0，不参与订单金额计算</summary>
+    public bool IsGift { get; set; }
+    public long? SourceRuleId { get; set; }
 
     public OmsOrder? Order { get; set; }
 }
@@ -100,13 +113,182 @@ public class OmsAfterSale
     public string AfterSaleType { get; set; } = "refund";
     public decimal Amount { get; set; }
     public string Reason { get; set; } = string.Empty;
-    /// <summary>pending / approved / rejected / completed</summary>
+    /// <summary>
+    /// FR-07 状态机：pending → approved → processing → completed；任意未完成后置 rejected/cancelled。
+    /// 退货需 receiving（收货）后再 completed；换货需 replaced（换出）后再 completed。
+    /// </summary>
     public string Status { get; set; } = "pending";
     public string? CustomerNote { get; set; }
     public string? OperatorNote { get; set; }
+    /// <summary>关联的财务凭证号（退款/退货金额联动，由财务侧回写或运营登记）</summary>
+    public string? FinanceVoucherNo { get; set; }
+    /// <summary>换货/补发出库关联 WMS 单号</summary>
+    public long? WmsOutboundOrderId { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime? ApprovedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    public List<OmsAfterSaleItem> Items { get; set; } = new();
+}
+
+/// <summary>FR-07 售后明细：涉及退/换/补的 SKU 与数量，用于库存回补与出库。</summary>
+public class OmsAfterSaleItem
+{
+    public long ItemId { get; set; }
+    public long AfterSaleId { get; set; }
+    public long? OrderItemId { get; set; }
+    public string ChannelSkuCode { get; set; } = string.Empty;
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal Amount { get; set; }
+    public OmsAfterSale? AfterSale { get; set; }
+}
+
+/// <summary>FR-07 售后状态变更审计：追加写，记录每次状态流转的操作人、备注与快照。</summary>
+public class OmsAfterSaleAudit
+{
+    public long AuditId { get; set; }
+    public long AfterSaleId { get; set; }
+    public string FromStatus { get; set; } = string.Empty;
+    public string ToStatus { get; set; } = string.Empty;
+    public string Action { get; set; } = string.Empty;
+    public string? Operator { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>订单规则（合单/拆单/预售/赠品）。Conditions/Actions 为 JSON，字段见 OrderRuleService。</summary>
+public class OmsOrderRule
+{
+    public long RuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+    /// <summary>merge / split / presale / gift</summary>
+    public string RuleType { get; set; } = "merge";
+    public long? ShopId { get; set; }
+    public long? ChannelId { get; set; }
+    /// <summary>数值越大越先执行</summary>
+    public int Priority { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string ConditionsJson { get; set; } = "{}";
+    public string ActionsJson { get; set; } = "{}";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// FR-05 库存分配 / 同步规则。仓库优先级与不足策略以 JSON 存储，字段见 InventoryRuleConditions / InventoryRuleActions。
+/// </summary>
+public class OmsInventorySyncRule
+{
+    public long RuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+    /// <summary>allocate（库存分配）/ sync（渠道库存回写）</summary>
+    public string RuleType { get; set; } = "allocate";
+    public long? ShopId { get; set; }
+    public long? ChannelId { get; set; }
+    public int Priority { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string ConditionsJson { get; set; } = "{}";
+    public string ActionsJson { get; set; } = "{}";
+    /// <summary>规则版本号，每次更新 +1（审计留痕）</summary>
+    public int Version { get; set; } = 1;
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>FR-05 规则变更审计：追加写，记录每次创建/更新/删除前后的完整规则快照。</summary>
+public class OmsInventoryRuleAudit
+{
+    public long AuditId { get; set; }
+    public long RuleId { get; set; }
+    public string Action { get; set; } = string.Empty;
+    public int Version { get; set; }
+    public string SnapshotJson { get; set; } = "{}";
+    public string? Operator { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>FR-05 库存账：SKU + 仓库维度的可售/锁定库存。WMS 同步更新 AvailableQty。</summary>
+public class OmsInventoryStock
+{
+    public long StockId { get; set; }
+    public string ChannelSkuCode { get; set; } = string.Empty;
+    public long? PlmProductId { get; set; }
+    public string WarehouseCode { get; set; } = string.Empty;
+    public int AvailableQty { get; set; }
+    public int LockedQty { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>FR-08 风控黑名单：按买家/电话/地址关键词拦截，支持到期时间。</summary>
+public class OmsRiskBlacklist
+{
+    public long BlacklistId { get; set; }
+    /// <summary>buyer / phone / address</summary>
+    public string MatchType { get; set; } = "buyer";
+    public string MatchValue { get; set; } = string.Empty;
+    public string? Reason { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime? ExpiresAt { get; set; }
+    public string? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>FR-08 风控规则：高频/大额/异地等异常检测，条件以 JSON 存储。</summary>
+public class OmsRiskRule
+{
+    public long RuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+    /// <summary>high_frequency / large_amount / cross_region</summary>
+    public string RuleType { get; set; } = "high_frequency";
+    public long? ShopId { get; set; }
+    public int Priority { get; set; }
+    public bool IsActive { get; set; } = true;
+    /// <summary>命中动作：block（直接拦截）/ review（转人工复核）</summary>
+    public string Action { get; set; } = "review";
+    public string ConditionsJson { get; set; } = "{}";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>FR-08 风控复核队列：命中风控后生成，运营 approve/reject 后写审计。</summary>
+public class OmsRiskReview
+{
+    public long ReviewId { get; set; }
+    public long OrderId { get; set; }
+    /// <summary>blacklist / rule:{ruleId}</summary>
+    public string Source { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    /// <summary>pending / approved / rejected</summary>
+    public string Status { get; set; } = "pending";
+    public string? Operator { get; set; }
+    public string? OperatorNote { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+}
+
+/// <summary>
+/// FR-06 渠道库存回写事件：每次回写尝试都落一条，失败进入重试队列（pending → syncing → retry_waiting → success/manual_action）。
+/// </summary>
+public class OmsInventorySyncEvent
+{
+    public long EventId { get; set; }
+    public long ShopId { get; set; }
+    public string ChannelSkuCode { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    /// <summary>pending / syncing / retry_waiting / success / manual_action</summary>
+    public string Status { get; set; } = "pending";
+    public int RetryCount { get; set; }
+    public DateTime? NextRetryAt { get; set; }
+    /// <summary>并发租约，避免多个 worker 实例重复处理同一事件</summary>
+    public DateTime? LeaseUntil { get; set; }
+    public string? ErrorMessage { get; set; }
+    /// <summary>本次回写使用的库存规则（便于差异追溯）</summary>
+    public long? RuleId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
 }
 
 public class OmsSyncUser

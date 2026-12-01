@@ -183,8 +183,14 @@ public class OmsTests : IClassFixture<OmsTestFactory>
         var apDoc = await approve.Content.ReadFromJsonAsync<JsonDocument>(_json);
         apDoc!.RootElement.GetProperty("data").GetProperty("status").GetString().Should().Be("approved");
 
+        // FR-07 新状态机：approved → processing → completed
+        var processing = await _client.PutAsJsonAsync($"/api/after-sale/{asId}/process", new { note = "开始处理退款" });
+        var pDoc = await processing.Content.ReadFromJsonAsync<JsonDocument>(_json);
+        pDoc!.RootElement.GetProperty("data").GetProperty("status").GetString().Should().Be("processing");
+
         // 完成 → 订单标 refunded
-        var done = await _client.PutAsync($"/api/after-sale/{asId}/complete", null);
+        var done = await _client.PutAsJsonAsync($"/api/after-sale/{asId}/complete",
+            new { financeVoucherNo = "FIN-RF-001", note = "已退款" });
         var doneDoc = await done.Content.ReadFromJsonAsync<JsonDocument>(_json);
         doneDoc!.RootElement.GetProperty("data").GetProperty("status").GetString().Should().Be("completed");
 

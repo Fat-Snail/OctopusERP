@@ -1,4 +1,7 @@
 #pragma warning disable ASPIRERESOURCETRAITS001 // WithTags 为 Aspire 17 实验性 API
+using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.JavaScript;
+
 // OctopusAspire.AppHost — 一键启动十二服务编排
 // 启动顺序：后端先行，前端等待后端就绪后再起
 //
@@ -294,5 +297,18 @@ var gatewayApi = builder.AddDotnetProject("gateway-api", "../../OctopusGateway/s
     .WithReplicas(1)
     .WaitFor(umcApi);
 _ = gatewayApi;
+
+// ── 面板整洁：npm installer 置底 + 成功后自动隐藏 ─────────────────────
+// Aspire 17 会为每个 AddViteApp 生成一个独立的 JavaScriptInstallerResource
+// （xxx-web-installer），默认夹在各前端资源之间，启动成功后其实不再有作用。
+// DisplayOrderAnnotation：数值越大越靠前，负数把它们排到默认列表最下面。
+// HiddenAnnotation(OnCompletion)：安装中仍可见（失败可排查），成功后从默认列表消失。
+// 需要查看隐藏资源时：Resources → 顶部滑块菜单 → Show hidden resources。
+// 注意：这不改变 npm ci/install 行为，只改变资源在面板中的可见性与排序。
+foreach (var installer in builder.Resources.OfType<JavaScriptInstallerResource>())
+{
+    installer.Annotations.Add(new DisplayOrderAnnotation(-100));
+    installer.Annotations.Add(new HiddenAnnotation(HiddenBehavior.OnCompletion));
+}
 
 builder.Build().Run();

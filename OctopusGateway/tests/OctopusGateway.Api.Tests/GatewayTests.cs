@@ -54,6 +54,45 @@ public class GatewayTests : IClassFixture<GatewayTestFactory>
             .GetString().Should().Be("stub");
     }
 
+    // ── FR-10：新增 5 条系统路由（UMC/OA/PLM/HRM/OMS）────────────────
+    [Theory]
+    [InlineData("umc")]
+    [InlineData("oa")]
+    [InlineData("plm")]
+    [InlineData("hrm")]
+    [InlineData("oms")]
+    public async Task NewRoute_WithAuth_ForwardsToDownstream_StrippingPrefix(string system)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "test-token");
+        // 每条路由用独立用户，避免与类内共享限流 partition 冲突
+        client.DefaultRequestHeaders.Add("X-Test-UserId", $"route-{system}");
+
+        var resp = await client.GetAsync($"/gw/{system}/api/echo");
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(_json);
+        doc!.RootElement.GetProperty("msg").GetString().Should().Be("echo from stub");
+        // 前缀 /gw/{system} 被剥离，下游只收到 /api/echo
+        doc.RootElement.GetProperty("data").GetProperty("path").GetString().Should().Be("/api/echo");
+    }
+
+    [Theory]
+    [InlineData("umc")]
+    [InlineData("oa")]
+    [InlineData("plm")]
+    [InlineData("hrm")]
+    [InlineData("oms")]
+    public async Task NewRoute_WithoutToken_Returns401(string system)
+    {
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+        });
+        var resp = await client.GetAsync($"/gw/{system}/api/echo");
+        resp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task RateLimit_ExceedsPermitLimit_Returns429()
     {

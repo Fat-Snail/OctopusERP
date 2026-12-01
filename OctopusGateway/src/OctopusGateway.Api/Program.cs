@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using System.Diagnostics;
+using System.Reflection;
 using System.Threading.RateLimiting;
 using Yarp.ReverseProxy.Transforms;
 using OctopusGateway.Api.Services;
@@ -61,15 +65,40 @@ builder.Services.AddReverseProxy()
 builder.Services.AddHttpClient("gateway-health", c => c.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddSingleton<ObservabilityService>();
 
+// FR-12：统一审计日志（网关统一落库，追加写不可篡改）
+builder.Services.AddSingleton<AuditLogService>();
+
+// FR-13：OpenTelemetry —— Traces + Metrics，OTLP 导出。
+// Aspire AppHost 会自动注入 OTEL_EXPORTER_OTLP_ENDPOINT 指向 Dashboard；
+// 本地直接 dotnet run 无 endpoint 时 OtlpExporter 静默跳过，不影响启动。
+var otelBuilder = builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService(
+        serviceName: "octopus-gateway",
+        serviceVersion: Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0"))
+    .WithTracing(t =>
+    {
+        t.AddAspNetCoreInstrumentation(o =>
+         {
+             // 不记录 query string，避免 token/password 入 trace
+             o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/health")
+                            && !ctx.Request.Path.StartsWithSegments("/octopus");
+         })
+         .AddHttpClientInstrumentation()
+         .AddSource("Yarp.ReverseProxy")
+         .AddOtlpExporter();
+    })
+    .WithMetrics(m => m
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddRuntimeInstrumentation()
+        .AddOtlpExporter());
+
 var app = builder.Build();
 
-// ── 请求访问日志（P16：网关统一日志）─────────────────────────────
+// ── 请求访问日志 + FR-12 统一审计落库 ─────────────────────────────
 app.Use(async (ctx, next) =>
 {
     var sw = Stopwatch.StartNew();
-    var user = ctx.User.FindFirst("sub")?.Value
-        ?? ctx.Connection.RemoteIpAddress?.ToString()
-        ?? "anon";
     try
     {
         await next();
@@ -77,14 +106,54 @@ app.Use(async (ctx, next) =>
     finally
     {
         sw.Stop();
+        // 必须在 next() 之后读 user —— 认证中间件位于本中间件下游，此时 sub 已填充
+        var user = ctx.User.FindFirst("sub")?.Value
+            ?? ctx.Connection.RemoteIpAddress?.ToString()
+            ?? "anon";
         app.Logger.LogInformation(
             "[gateway] {Method} {Path} -> {Status} {Elapsed}ms user={User}",
             ctx.Request.Method, ctx.Request.Path, ctx.Response.StatusCode,
             sw.ElapsedMilliseconds, user);
+
+        // 只审计经网关转发的 /gw/** 请求；自身健康/诊断端点不入库。
+        // 审计写入失败绝不影响主链路。
+        if (ctx.Request.Path.StartsWithSegments("/gw"))
+        {
+            try
+            {
+                var audit = ctx.RequestServices.GetRequiredService<AuditLogService>();
+                var operation = ctx.Request.Method switch
+                {
+                    "POST" => "create",
+                    "PUT" or "PATCH" => "update",
+                    "DELETE" => "delete",
+                    _ => "read",
+                };
+                audit.Append(new AuditEvent(
+                    EventId: 0,
+                    Tenant: ctx.Request.Headers["X-Tenant-Id"].FirstOrDefault() ?? "",
+                    System: AuditLogService.ExtractSystem(ctx.Request.Path),
+                    UserId: user,
+                    Operation: operation,
+                    Method: ctx.Request.Method,
+                    Path: ctx.Request.Path,
+                    Params: AuditLogService.MaskParams(ctx.Request.QueryString.Value),
+                    Result: ctx.Response.StatusCode.ToString(),
+                    Status: ctx.Response.StatusCode >= 400 ? 0 : 1,
+                    Error: null,
+                    OccurredAt: DateTimeOffset.UtcNow,
+                    CostMs: sw.ElapsedMilliseconds,
+                    TraceId: Activity.Current?.TraceId.ToString() ?? ""));
+            }
+            catch (Exception ex)
+            {
+                app.Logger.LogWarning(ex, "[audit] 审计落库失败（不影响请求）");
+            }
+        }
     }
 });
 
-app.UseCors();
+app.UseCors("GatewayPolicy"); // 必须指定命名策略，否则注册的白名单不生效
 app.UseAuthentication();
 app.UseAuthorization();
 // 限流放在认证之后：per-user key 依赖已填充的 sub claim，未认证请求回落到 IP 维度
@@ -123,6 +192,18 @@ app.MapGet("/health/full", async (ObservabilityService svc, CancellationToken ct
 app.MapGet("/octopus/diagnostics", (ObservabilityService svc) =>
     Results.Ok(new { code = 200, msg = "ok", data = svc.GetDiagnostics() }))
     .AllowAnonymous();
+
+// FR-12：跨系统审计查询（需认证，防止审计数据匿名可读）
+app.MapGet("/octopus/audit", (
+    AuditLogService audit,
+    string? system, string? userId, string? operation, int? status,
+    string? from, string? to, int pageNum = 1, int pageSize = 50) =>
+{
+    DateTimeOffset? fromDt = DateTimeOffset.TryParse(from, out var f) ? f : null;
+    DateTimeOffset? toDt = DateTimeOffset.TryParse(to, out var t) ? t : null;
+    var (rows, total) = audit.Query(new AuditQuery(system, userId, operation, status, fromDt, toDt, pageNum, pageSize));
+    return Results.Ok(new { code = 200, msg = "ok", data = new { rows, total } });
+}).RequireAuthorization();
 
 // 门户 API 转发：所有 /gw/{system}/** 路由强制认证 + 统一限流
 app.MapReverseProxy()

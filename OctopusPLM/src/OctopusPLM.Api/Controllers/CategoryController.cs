@@ -1,3 +1,4 @@
+using OctopusPLM.Api.Filters;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusPLM.Api.Services;
@@ -96,6 +97,7 @@ public class CategoryController : ControllerBase
 
     /// <summary>创建类目</summary>
     [HttpPost]
+    [OperationLog("创建类目")]
     public async Task<IActionResult> Create([FromBody] CreateCategoryRequest req)
     {
         var (cat, err) = await _service.CreateCategoryAsync(req.Name, req.ParentId, req.OrderNum);
@@ -107,6 +109,7 @@ public class CategoryController : ControllerBase
 
     /// <summary>更新类目</summary>
     [HttpPut("{id:long}")]
+    [OperationLog("更新类目")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateCategoryRequest req)
     {
         var err = await _service.UpdateCategoryAsync(id, req.Name, req.OrderNum);
@@ -116,6 +119,7 @@ public class CategoryController : ControllerBase
 
     /// <summary>删除类目（无子节点且无关联商品才允许）</summary>
     [HttpDelete("{id:long}")]
+    [OperationLog("删除类目")]
     public async Task<IActionResult> Delete(long id)
     {
         var err = await _service.DeleteCategoryAsync(id);
@@ -186,6 +190,7 @@ public class CategoryController : ControllerBase
 
     /// <summary>发布草稿版本（将其设为 active，归档旧 active）</summary>
     [HttpPost("{id:long}/model/versions/{versionId:long}/publish")]
+    [OperationLog("发布模板版本")]
     public async Task<IActionResult> PublishModelVersion(long id, long versionId)
     {
         var (uid, name) = GetCurrentUserInfo();
@@ -196,6 +201,7 @@ public class CategoryController : ControllerBase
 
     /// <summary>删除草稿版本</summary>
     [HttpDelete("{id:long}/model/versions/{versionId:long}")]
+    [OperationLog("删除模板版本")]
     public async Task<IActionResult> DeleteModelVersion(long id, long versionId)
     {
         var err = await _service.DeleteModelVersionAsync(id, versionId);
@@ -253,6 +259,7 @@ public class AttributeController : ControllerBase
 
     /// <summary>创建属性</summary>
     [HttpPost]
+    [OperationLog("创建属性")]
     public async Task<IActionResult> Create([FromBody] CreateAttributeRequest req)
     {
         var (attr, err) = await _service.CreateAttributeAsync(

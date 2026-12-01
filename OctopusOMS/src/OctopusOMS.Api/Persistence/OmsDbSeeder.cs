@@ -1,9 +1,17 @@
+using Microsoft.EntityFrameworkCore;
+using System.Data;
+
 namespace OctopusOMS.Api.Persistence;
 
 public static class OmsDbSeeder
 {
     public static void Seed(OmsDbContext db)
     {
+        // FR-04/FR-05：旧库增量建表/补列（ADR-007），必须在任何查询新字段之前
+        EnsureSchema(db);
+        SeedOrderRules(db);
+        SeedInventoryRules(db);
+
         if (db.Channels.Any()) return;
         var now = DateTime.UtcNow;
 
@@ -68,5 +76,255 @@ public static class OmsDbSeeder
         db.Orders.Add(seedOrder);
 
         db.SaveChanges();
+    }
+
+    /// <summary>FR-04：订单规则模板（默认关闭，避免影响既有测试与演示数据）</summary>
+    private static void SeedOrderRules(OmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        if (!db.OrderRules.Any())
+        {
+            db.OrderRules.AddRange(
+                new OmsOrderRule
+                {
+                    RuleName = "同买家同地址 30 分钟内合单",
+                    RuleType = "merge", Priority = 100, IsActive = false,
+                    ConditionsJson = "{\"sameCustomerAddress\":true,\"timeWindowMinutes\":30}",
+                    ActionsJson = "{}", CreatedAt = now, UpdatedAt = now
+                },
+                new OmsOrderRule
+                {
+                    RuleName = "满 500 元赠品演示",
+                    RuleType = "gift", Priority = 50, IsActive = false,
+                    ConditionsJson = "{\"minAmount\":500}",
+                    ActionsJson = "{\"giftSkuCode\":\"GIFT-PEN\",\"giftProductName\":\"章鱼定制签字笔\",\"giftSpec\":\"黑色\",\"giftQuantity\":1}",
+                    CreatedAt = now, UpdatedAt = now
+                });
+            db.SaveChanges();
+        }
+    }
+
+    /// <summary>FR-05 库存分配模板（默认停用，避免影响既有测试与演示数据）</summary>
+    private static void SeedInventoryRules(OmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        if (!db.InventorySyncRules.Any())
+        {
+            db.InventorySyncRules.Add(new OmsInventorySyncRule
+            {
+                RuleName = "默认多仓分配（库存不足转预售）",
+                RuleType = "allocate",
+                Priority = 100,
+                IsActive = false,
+                ConditionsJson = "{\"skuCodes\":[],\"minAvailableQty\":1}",
+                ActionsJson = "{\"warehousePriority\":[\"WH-HZ\",\"WH-SH\"],\"allowMultiWarehouse\":true,\"shortageStrategy\":\"presale\"}",
+                Remark = "启用后按仓库优先级分配可售库存；不足时转预售（可改 block 拦截）",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
+        if (!db.InventoryStocks.Any())
+        {
+            db.InventoryStocks.AddRange(
+                new OmsInventoryStock { ChannelSkuCode = "TB-IPH15PRO-256", PlmProductId = 1, WarehouseCode = "WH-HZ", AvailableQty = 50, LockedQty = 0, UpdatedAt = now },
+                new OmsInventoryStock { ChannelSkuCode = "TB-IPH15PRO-256", PlmProductId = 1, WarehouseCode = "WH-SH", AvailableQty = 30, LockedQty = 0, UpdatedAt = now },
+                new OmsInventoryStock { ChannelSkuCode = "TB-MI14-256", PlmProductId = 2, WarehouseCode = "WH-HZ", AvailableQty = 100, LockedQty = 0, UpdatedAt = now });
+        }
+        db.SaveChanges();
+    }
+
+    /// <summary>
+    /// FR-04/FR-05 列级自愈：EnsureCreated 只对新库建全表/全列，存量库需补齐规则表与订单 lineage、库存字段（ADR-007）。
+    /// </summary>
+    private static void EnsureSchema(OmsDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS oms_order_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RuleName TEXT NOT NULL,
+    RuleType TEXT NOT NULL,
+    ShopId INTEGER NULL,
+    ChannelId INTEGER NULL,
+    Priority INTEGER NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    ConditionsJson TEXT NOT NULL DEFAULT '{}',
+    ActionsJson TEXT NOT NULL DEFAULT '{}',
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_order_rule_type_active ON oms_order_rule(RuleType, IsActive, Priority);
+
+CREATE TABLE IF NOT EXISTS oms_inventory_sync_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RuleName TEXT NOT NULL,
+    RuleType TEXT NOT NULL DEFAULT 'allocate',
+    ShopId INTEGER NULL,
+    ChannelId INTEGER NULL,
+    Priority INTEGER NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    ConditionsJson TEXT NOT NULL DEFAULT '{}',
+    ActionsJson TEXT NOT NULL DEFAULT '{}',
+    Version INTEGER NOT NULL DEFAULT 1,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_inv_rule_type_active ON oms_inventory_sync_rule(RuleType, IsActive, Priority);
+
+CREATE TABLE IF NOT EXISTS oms_inventory_rule_audit (
+    AuditId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RuleId INTEGER NOT NULL,
+    Action TEXT NOT NULL,
+    Version INTEGER NOT NULL,
+    SnapshotJson TEXT NOT NULL DEFAULT '{}',
+    Operator TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_inv_rule_audit_rule ON oms_inventory_rule_audit(RuleId);
+
+CREATE TABLE IF NOT EXISTS oms_inventory_stock (
+    StockId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ChannelSkuCode TEXT NOT NULL,
+    PlmProductId INTEGER NULL,
+    WarehouseCode TEXT NOT NULL,
+    AvailableQty INTEGER NOT NULL DEFAULT 0,
+    LockedQty INTEGER NOT NULL DEFAULT 0,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_inv_stock_sku_wh ON oms_inventory_stock(ChannelSkuCode, WarehouseCode);
+
+CREATE TABLE IF NOT EXISTS oms_inventory_sync_event (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ShopId INTEGER NOT NULL,
+    ChannelSkuCode TEXT NOT NULL,
+    Quantity INTEGER NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    RetryCount INTEGER NOT NULL DEFAULT 0,
+    NextRetryAt TEXT NULL,
+    LeaseUntil TEXT NULL,
+    ErrorMessage TEXT NULL,
+    RuleId INTEGER NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_inv_sync_event_queue ON oms_inventory_sync_event(Status, NextRetryAt, LeaseUntil);
+
+CREATE TABLE IF NOT EXISTS oms_after_sale_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AfterSaleId INTEGER NOT NULL,
+    OrderItemId INTEGER NULL,
+    ChannelSkuCode TEXT NOT NULL,
+    PlmProductId INTEGER NULL,
+    ProductName TEXT NOT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Amount DECIMAL(18,2) NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS IX_oms_after_sale_item_as ON oms_after_sale_item(AfterSaleId);
+
+CREATE TABLE IF NOT EXISTS oms_after_sale_audit (
+    AuditId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AfterSaleId INTEGER NOT NULL,
+    FromStatus TEXT NOT NULL,
+    ToStatus TEXT NOT NULL,
+    Action TEXT NOT NULL,
+    Operator TEXT NULL,
+    Note TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_after_sale_audit_as ON oms_after_sale_audit(AfterSaleId);
+
+CREATE TABLE IF NOT EXISTS oms_risk_blacklist (
+    BlacklistId INTEGER PRIMARY KEY AUTOINCREMENT,
+    MatchType TEXT NOT NULL DEFAULT 'buyer',
+    MatchValue TEXT NOT NULL,
+    Reason TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    ExpiresAt TEXT NULL,
+    CreatedBy TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_risk_blacklist_match ON oms_risk_blacklist(MatchType, MatchValue);
+
+CREATE TABLE IF NOT EXISTS oms_risk_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RuleName TEXT NOT NULL,
+    RuleType TEXT NOT NULL DEFAULT 'high_frequency',
+    ShopId INTEGER NULL,
+    Priority INTEGER NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    Action TEXT NOT NULL DEFAULT 'review',
+    ConditionsJson TEXT NOT NULL DEFAULT '{}',
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_risk_rule_type_active ON oms_risk_rule(RuleType, IsActive, Priority);
+
+CREATE TABLE IF NOT EXISTS oms_risk_review (
+    ReviewId INTEGER PRIMARY KEY AUTOINCREMENT,
+    OrderId INTEGER NOT NULL,
+    Source TEXT NOT NULL,
+    Reason TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    Operator TEXT NULL,
+    OperatorNote TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    ReviewedAt TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_risk_review_status ON oms_risk_review(Status, CreatedAt);";
+                cmd.ExecuteNonQuery();
+            }
+
+            foreach (var (table, col, def) in new[]
+            {
+                ("oms_order", "OrderType", "TEXT NOT NULL DEFAULT 'normal'"),
+                ("oms_order", "ParentOrderId", "INTEGER NULL"),
+                ("oms_order", "SplitGroup", "TEXT NULL"),
+                ("oms_order", "PresaleActivatedAt", "TEXT NULL"),
+                ("oms_order", "WarehouseCode", "TEXT NULL"),
+                ("oms_order", "AllocationRuleId", "INTEGER NULL"),
+                ("oms_after_sale", "FinanceVoucherNo", "TEXT NULL"),
+                ("oms_after_sale", "WmsOutboundOrderId", "INTEGER NULL"),
+                ("oms_after_sale", "ApprovedAt", "TEXT NULL"),
+                ("oms_order_item", "IsGift", "INTEGER NOT NULL DEFAULT 0"),
+                ("oms_order_item", "SourceRuleId", "INTEGER NULL"),
+            })
+            {
+                if (!TableExists(conn, table) || ColumnExists(conn, table, col)) continue;
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {col} {def}";
+                cmd.ExecuteNonQuery();
+                Console.WriteLine($"[OmsDbSeeder] 列级自愈：{table}.{col} 已补齐");
+            }
+        }
+        finally
+        {
+            if (!wasOpen) conn.Close();
+        }
+    }
+
+    private static bool TableExists(IDbConnection conn, string table)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name";
+        var p = cmd.CreateParameter(); p.ParameterName = "$name"; p.Value = table; cmd.Parameters.Add(p);
+        return Convert.ToInt64(cmd.ExecuteScalar()) > 0;
+    }
+
+    private static bool ColumnExists(IDbConnection conn, string table, string column)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info({table})";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            if (string.Equals(r["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 }

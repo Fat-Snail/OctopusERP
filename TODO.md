@@ -84,6 +84,50 @@
   - `appsettings.json` 已预留 `TaxCloud`（MercNumber/MerchantKey/BaseUrl/TaxNo）和 `ICBC`（AppId/AppSecret/BaseUrl）配置节，凭证到位后填空即可
 - 📈 测试：新增 `FinDimensionAndIntegrationTests` 18 个用例、`FinAdapterSwitchTests` 3 个用例，覆盖四任务全链路与配置驱动切换；FIN 总测试 **50/50** 全绿
 
+### 2026-11-30 FR-04 OMS 订单规则引擎
+
+- ✅ **规则模型与执行器**：新增 `oms_order_rule`（JSON 条件/动作）+ `OrderRuleService`，按优先级/店铺/渠道匹配；`OrderService.CreateAsync` 接入合单（同买家同地址时间窗，同 SKU 加权均价累加）、拆单（件数/金额上限贪心分组）、预售（`presale` 状态 + `/activate-presale` 转正式）、赠品（金额为 0、不参与总额）
+- ✅ **配置入口**：`/api/order-rules` CRUD + 启停；OMS.Web 新增「订单规则」页面（JSON 模板提示），订单页增加「预售转正式」按钮与赠品/订单类型展示
+- ✅ **旧库兼容**：ADR-007 自愈创建 `oms_order_rule` 并补齐订单 lineage 与赠品列
+- 📈 测试：OMS 10 → **38/38** 全绿（新增 5 个规则引擎集成测试）；OMS.Web `vue-tsc -b && vite build` 通过
+
+### 2026-12-01 FR-17 拼多多 / 抖音小店 adapter（仿真框架）
+
+- ✅ **通用仿真 adapter**：`SimulatedChannelAdapter` 覆盖 `IChannelAdapter` 全契约（确定性 3 笔订单 + 发货/库存回写记录），派生 `PddChannelAdapter` / `DouyinChannelAdapter` 并注册进工厂；凭证到位后可覆写方法接真实 API
+- ✅ **诊断**：`/api/channel-sync/adapters` 识别仿真渠道返回 `simulated` 模式与说明
+- 📈 测试：OMS 56 → **59/59** 全绿（新增 3 项：诊断显示、PDD/抖音拉单与回写理论验证）；OMS.Web 无需改动
+- ⏳ 待外部条件：拼多多/抖店开放平台凭证到位后接入真实 API
+
+### 2026-12-01 FR-08 风控 / 黑名单与人工复核
+
+- ✅ **风控引擎**：新增 `oms_risk_blacklist`（买家/电话/地址，支持到期）、`oms_risk_rule`（高频/大额/异地，JSON 条件，动作 block/review）、`oms_risk_review`（复核队列）三表 + ADR-007 自愈
+- ✅ **订单拦截**：`RiskService.EvaluateAsync` 接入 `OrderService.CreateAsync`；黑名单直接拦截，规则 block 拒绝下单、review 置订单 `risk_hold` 并生成复核单；复核通过放行到 created（需再支付才能下推 WMS），驳回取消订单
+- ✅ **配置入口**：`/api/risk` 黑名单/规则/复核全套端点；OMS.Web 新增「风控复核」页（三 Tab），订单列表显示风控待复核状态
+- 📈 测试：OMS 51 → **56/56** 全绿（新增 5 个 FR-08 用例：黑名单拦截、大额复核放行、block 直接拦截、异地复核驳回、非法配置）；OMS.Web 构建通过
+
+### 2026-12-01 FR-07 售后流程细化（退/换/补/退款状态机）
+
+- ✅ **状态机**：`AfterSaleService` 重写为 `pending → approved → processing → completed`，支持 rejected/cancelled；非法转移被拒。四类型金额校验（补发=0、换货可 0、退款/退货 >0 且不超已付款）
+- ✅ **联动**：全额退款/退货把订单标 refunded 并登记 `FinanceVoucherNo`；退货按明细回补库存，换货/补发扣减库存并记录 `WmsOutboundOrderId`；部分退款不改订单状态
+- ✅ **审计与配置**：新增 `oms_after_sale_item` / `oms_after_sale_audit` 两表 + ADR-007 自愈；`/api/after-sale` 增加驳回/处理/取消/详情/审计端点；OMS.Web 售后页全状态机操作 + 详情/审计视图
+- 📈 测试：OMS 47 → **51/51** 全绿（新增 4 个 FR-07 用例：类型/金额校验、退货回补+订单联动、换货补发扣库存、非法转移+审计）；OMS.Web 构建通过
+
+### 2026-12-01 FR-06 渠道库存回写失败重试与告警
+
+- ✅ **回写事件落库**：新增 `oms_inventory_sync_event` 表，每次渠道回写逐 SKU 落事件（成功 success / 失败 pending），失败不丢事件；重试时重新汇总当前可售库存，避免旧快照回写
+- ✅ **重试队列**：`InventorySyncRetryCoordinator` + `InventorySyncRetryWorker`（BackgroundService，租约防并发，1/5/15/30/60 分钟指数退避，超 5 次转 manual_action）；配置 `Inventory:SyncWorkerEnabled` / `SyncPollSeconds`
+- ✅ **差异告警**：`IInventorySyncAlertSink` 默认 Warning 日志，配置 `Inventory:AlertWebhook` 后 POST webhook；连续 3 次失败或转人工才告警
+- ✅ **配置入口**：`/api/inventory/sync-events` 查询 + `/retry` 手动重试；OMS.Web 库存页新增「回写事件」Tab；抽取 `IInventoryPushClient` 便于失败路径测试
+- 📈 测试：OMS 43 → **47/47** 全绿（新增 4 个 FR-06 用例：成功事件、失败退避+告警、手动重试恢复、退避序列）；OMS.Web 构建通过
+
+### 2026-11-30 FR-05 OMS 库存分配规则引擎
+
+- ✅ **规则与库存模型**：新增 `oms_inventory_sync_rule`（带 Version）、`oms_inventory_rule_audit`（追加写版本快照）、`oms_inventory_stock`（SKU×仓库可售/锁定）三表；ADR-007 旧库自愈补表 + 订单 `WarehouseCode/AllocationRuleId` 列
+- ✅ **分配执行器**：`InventoryRuleService` 按店铺/渠道/SKU/优先级匹配 allocate 规则，按仓库优先级贪心分配并在订单创建事务内锁定库存；不足时 `block` 拦截下单或 `presale` 转预售且不锁库存
+- ✅ **反向同步基础链路**：`InventorySyncService` 接入 WMS 库存变动 → 库存账 → `IChannelAdapter.PushStockAsync` 渠道回写，回写批次可查 `/api/channel-sync/mock/pushed-stocks`（FR-06 重试/告警待补）
+- ✅ **配置入口**：`/api/inventory` 规则 CRUD/审计/库存账/WMS 回写/渠道回写端点；OMS.Web 新增「库存规则」页（规则 + 库存账两个 Tab），订单详情显示分配仓库
+- 📈 测试：OMS 38 → **43/43** 全绿（新增 5 个库存规则集成测试）；OMS.Web `vue-tsc -b && vite build` 通过
+
 ### 2026-11-20 网关 + v1.5.5 可观测性
 
 - ✅ **OctopusGateway（YARP 网关，:5100）**：`/gw/{crm,wms,mes,fin}/**` 前缀剥离转发、UMC JWT FallbackPolicy 全局验签、按用户固定窗口限流、请求访问日志；5 集成测试。Aspire 编排 + CI matrix 已接入（commit `d9fe267`）

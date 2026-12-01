@@ -4,7 +4,7 @@ import { Search, Eye, Wallet, Warehouse, Ban, Truck } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
-import { getOrders, getOrder, getShops, payOrder, pushWms, cancelOrder, pushShipment, type Order, type Shop } from '@/api'
+import { getOrders, getOrder, getShops, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop } from '@/api'
 
 const rows = ref<Order[]>([])
 const shops = ref<Shop[]>([])
@@ -26,7 +26,7 @@ const shipForm = ref({ id: 0, trackingNo: '', carrier: '顺丰速运' })
 const message = ref('')
 
 const statusLabels: Record<string, string> = {
-  created: '已创建', paid: '已支付', processing: '处理中', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款',
+  created: '已创建', presale: '预售中', paid: '已支付', processing: '处理中', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款', risk_hold: '风控待复核',
 }
 
 async function load() {
@@ -47,6 +47,7 @@ async function doPay() {
   catch (e) { message.value = (e as Error).message }
 }
 async function doPushWms(id: number) { try { await pushWms(id); await load() } catch (e) { message.value = (e as Error).message } }
+async function doActivatePresale(id: number) { try { await activatePresale(id); await load() } catch (e) { message.value = (e as Error).message } }
 async function doCancel() { try { await cancelOrder(cancelForm.value.id, cancelForm.value.reason); cancelOpen.value = false; await load() } catch (e) { message.value = (e as Error).message } }
 async function doShip() { try { await pushShipment(shipForm.value.id, shipForm.value.trackingNo, shipForm.value.carrier); shipOpen.value = false; await load() } catch (e) { message.value = (e as Error).message } }
 function fmt(v: number) { return Number(v ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 }) }
@@ -95,9 +96,10 @@ onMounted(async () => {
                 <div class="flex items-center justify-end gap-1">
                   <button title="详情" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="openDetail(r.orderId)"><Eye :size="14" /></button>
                   <button v-if="r.status === 'created'" title="标记支付" class="p-1 rounded text-muted-foreground hover:text-[var(--success)] hover:bg-muted cursor-pointer border-0 bg-transparent" @click="payForm = { id: r.orderId, amount: Number(r.totalAmount) }; payOpen = true"><Wallet :size="14" /></button>
+                  <button v-if="r.status === 'presale'" title="预售转正式" class="h-6 px-2 rounded text-[11px] border border-border bg-card cursor-pointer hover:text-primary" @click="doActivatePresale(r.orderId)">转正式</button>
                   <button v-if="r.status === 'paid'" title="下推 WMS" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doPushWms(r.orderId)"><Warehouse :size="14" /></button>
                   <button v-if="r.status === 'processing'" title="发货回传" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="shipForm = { id: r.orderId, trackingNo: '', carrier: '顺丰速运' }; shipOpen = true"><Truck :size="14" /></button>
-                  <button v-if="['created', 'paid'].includes(r.status)" title="取消" class="p-1 rounded text-muted-foreground hover:text-danger hover:bg-muted cursor-pointer border-0 bg-transparent" @click="cancelForm = { id: r.orderId, reason: '' }; cancelOpen = true"><Ban :size="14" /></button>
+                  <button v-if="['created', 'presale', 'paid', 'risk_hold'].includes(r.status)" title="取消" class="p-1 rounded text-muted-foreground hover:text-danger hover:bg-muted cursor-pointer border-0 bg-transparent" @click="cancelForm = { id: r.orderId, reason: '' }; cancelOpen = true"><Ban :size="14" /></button>
                 </div>
               </td>
             </tr>
@@ -119,6 +121,8 @@ onMounted(async () => {
         <div class="grid grid-cols-2 gap-3 text-[12px]">
           <div><span class="text-muted-foreground">平台订单号：</span>{{ detail.externalOrderNo }}</div>
           <div><span class="text-muted-foreground">状态：</span><StatusBadge :value="detail.status" :labels="statusLabels" /></div>
+          <div><span class="text-muted-foreground">订单类型：</span>{{ detail.orderType || 'normal' }}</div>
+          <div><span class="text-muted-foreground">分配仓库：</span>{{ detail.warehouseCode || '—' }}</div>
           <div><span class="text-muted-foreground">客户：</span>{{ detail.customerName || '—' }}</div>
           <div><span class="text-muted-foreground">金额：</span>¥ {{ fmt(detail.totalAmount) }} / 已付 ¥ {{ fmt(detail.paidAmount) }}</div>
         </div>
@@ -126,7 +130,7 @@ onMounted(async () => {
           <thead class="bg-muted text-muted-foreground"><tr><th class="text-left px-2 py-1.5">SKU</th><th class="text-left px-2 py-1.5">商品</th><th class="text-right px-2 py-1.5">数量</th><th class="text-right px-2 py-1.5">单价</th><th class="text-right px-2 py-1.5">小计</th></tr></thead>
           <tbody>
             <tr v-for="it in detail.items ?? []" :key="it.itemId" class="border-t border-border">
-              <td class="px-2 py-1.5 font-mono-tnum">{{ it.channelSkuCode }}</td><td class="px-2 py-1.5">{{ it.productName }}</td>
+              <td class="px-2 py-1.5 font-mono-tnum">{{ it.channelSkuCode }}</td><td class="px-2 py-1.5">{{ it.productName }}<span v-if="it.isGift" class="ml-1 text-[10px] text-success">赠品</span></td>
               <td class="px-2 py-1.5 text-right font-mono-tnum">{{ it.quantity }}</td><td class="px-2 py-1.5 text-right font-mono-tnum">{{ fmt(it.unitPrice) }}</td>
               <td class="px-2 py-1.5 text-right font-mono-tnum">{{ fmt(it.amount) }}</td>
             </tr>

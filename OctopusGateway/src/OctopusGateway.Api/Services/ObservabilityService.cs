@@ -114,6 +114,15 @@ public class ObservabilityService(
                 permitLimit = config.GetValue("RateLimit:PermitLimit", 120),
                 windowSeconds = config.GetValue("RateLimit:WindowSeconds", 10),
             },
+            // FR-13：可观测性配置快照（只暴露开关与端点，不含密钥）
+            telemetry = new
+            {
+                serviceName = "octopus-gateway",
+                tracesEnabled = true,
+                metricsEnabled = true,
+                otlpEndpointConfigured = !string.IsNullOrWhiteSpace(
+                    config["OTEL_EXPORTER_OTLP_ENDPOINT"] ?? Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")),
+            },
             routes,
             clusters,
         };

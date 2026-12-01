@@ -21,6 +21,9 @@ const groups: NavGroup[] = [
     group: '订单',
     items: [
       { label: '订单管理', path: '/orders' },
+      { label: '订单规则', path: '/order-rules' },
+      { label: '库存规则', path: '/inventory' },
+      { label: '风控复核', path: '/risk' },
       { label: '售后管理', path: '/after-sales' },
     ],
   },

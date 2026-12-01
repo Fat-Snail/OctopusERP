@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using OctopusPLM.Infrastructure.Persistence;
 using Serilog;
 using System.Reflection;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,7 +25,8 @@ else
     builder.Services.AddDistributedMemoryCache();
 }
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options =>
+        options.Filters.Add<OctopusPLM.Api.Filters.OperationLogFilter>())
     .AddJsonOptions(opt =>
         opt.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles);
 builder.Services.AddEndpointsApiExplorer();
@@ -69,6 +72,19 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("BomTemplateManage", policy => policy.RequireRole("admin", "editor"));
     options.AddPolicy("BomTemplateApply", policy => policy.RequireRole("admin", "editor"));
     options.AddPolicy("BomTemplateExtract", policy => policy.RequireRole("admin", "editor"));
+});
+
+// FR-11 限流：固定窗口，参数可由配置覆盖；与其它子系统一致的 100 次/分钟/IP 默认口径
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddFixedWindowLimiter("api", opt =>
+    {
+        opt.Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimit:WindowSeconds", 60));
+        opt.PermitLimit = builder.Configuration.GetValue("RateLimit:PermitLimit", 100);
+        opt.QueueLimit = 0;
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+    });
 });
 
 // EF Core：优先使用 MySQL（ConnectionStrings:DefaultConnection），无则回退 SQLite
@@ -132,7 +148,8 @@ app.UseSwagger();
 app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "OctopusPLM v1"));
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapControllers();
+app.UseRateLimiter();
+app.MapControllers().RequireRateLimiting("api");
 
 app.Run();
 

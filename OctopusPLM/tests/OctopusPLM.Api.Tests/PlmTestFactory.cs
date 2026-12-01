@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -28,6 +29,14 @@ public class PlmTestFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // FR-11：测试环境放宽限流，避免 38 个用例共享窗口时被 429 干扰；
+        // 专门的限流验收用 PlmLowRateLimitFactory 覆盖为小值。
+        builder.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["RateLimit:PermitLimit"] = "1000",
+            ["RateLimit:WindowSeconds"] = "60",
+        }));
+
         builder.ConfigureServices(services =>
         {
             var descriptor = services.SingleOrDefault(

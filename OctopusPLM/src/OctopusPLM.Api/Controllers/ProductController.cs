@@ -1,3 +1,4 @@
+using OctopusPLM.Api.Filters;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -96,6 +97,7 @@ public class ProductController : ControllerBase
 
     /// <summary>创建商品</summary>
     [HttpPost]
+    [OperationLog("创建商品")]
     public async Task<IActionResult> Create([FromBody] CreateProductRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.ProductName)) return Ok(new { code = 400, msg = "商品名称不能为空" });
@@ -111,6 +113,7 @@ public class ProductController : ControllerBase
 
     /// <summary>修改商品（仅草稿/已驳回可编辑）</summary>
     [HttpPut("{id:long}")]
+    [OperationLog("更新商品")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateProductRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.ProductName)) return Ok(new { code = 400, msg = "商品名称不能为空" });
@@ -127,6 +130,7 @@ public class ProductController : ControllerBase
 
     /// <summary>提交审核（草稿/已驳回 → 待审核）</summary>
     [HttpPut("{id:long}/submit")]
+    [OperationLog("提交商品审核")]
     public async Task<IActionResult> SubmitForReview(long id)
     {
         var err = await _service.SubmitForReviewAsync(id);
@@ -136,6 +140,7 @@ public class ProductController : ControllerBase
 
     /// <summary>删除商品（仅草稿可删除）</summary>
     [HttpDelete("{id:long}")]
+    [OperationLog("删除商品")]
     public async Task<IActionResult> Delete(long id)
     {
         var err = await _service.DeleteAsync(id);
@@ -177,6 +182,7 @@ public class ProductController : ControllerBase
 
     /// <summary>审核通过（待审核 → 已通过）</summary>
     [HttpPut("{id:long}/approve")]
+    [OperationLog("审核通过商品")]
     public async Task<IActionResult> Approve(long id, [FromBody] ReviewActionRequest req)
     {
         var (uid, name) = GetCurrentUserInfo();
@@ -187,6 +193,7 @@ public class ProductController : ControllerBase
 
     /// <summary>审核驳回（待审核 → 已驳回）</summary>
     [HttpPut("{id:long}/reject")]
+    [OperationLog("审核驳回商品")]
     public async Task<IActionResult> Reject(long id, [FromBody] ReviewActionRequest req)
     {
         var (uid, name) = GetCurrentUserInfo();
@@ -197,6 +204,7 @@ public class ProductController : ControllerBase
 
     /// <summary>上架（已通过 → 已上架）</summary>
     [HttpPut("{id:long}/publish")]
+    [OperationLog("上架商品")]
     public async Task<IActionResult> Publish(long id)
     {
         var (uid, name) = GetCurrentUserInfo();
@@ -207,6 +215,7 @@ public class ProductController : ControllerBase
 
     /// <summary>下架（已上架 → 已下架）</summary>
     [HttpPut("{id:long}/discontinue")]
+    [OperationLog("停产商品")]
     public async Task<IActionResult> Discontinue(long id, [FromBody] ReviewActionRequest req)
     {
         var (uid, name) = GetCurrentUserInfo();

@@ -5,7 +5,8 @@ using OctopusOMS.Api.Persistence;
 
 namespace OctopusOMS.Api.Services;
 
-public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConfiguration config, ILogger<OrderService> logger)
+public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConfiguration config,
+    ILogger<OrderService> logger, OrderRuleService rules, InventoryRuleService inventory, RiskService risk)
 {
     public async Task<(List<OmsOrder> rows, int total)> GetListAsync(long? shopId, string? status, int pageNum, int pageSize)
     {
@@ -20,62 +21,149 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
     public async Task<OmsOrder?> GetByIdAsync(long id) =>
         await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OrderId == id);
 
-    /// <summary>从渠道平台拉单（或人工录入）</summary>
+    /// <summary>从渠道平台拉单（或人工录入），并执行 FR-04 订单规则</summary>
     public async Task<(OmsOrder? order, string? error)> CreateAsync(CreateOrderInput input, long createdBy)
     {
         var shop = await db.Shops.FirstOrDefaultAsync(x => x.ShopId == input.ShopId);
         if (shop == null) return (null, "店铺不存在");
         if (input.Items == null || input.Items.Count == 0) return (null, "明细不能为空");
 
-        // 幂等：(ShopId, ExternalOrderNo) 唯一
+        // 幂等：(ShopId, ExternalOrderNo) 唯一；拆单子单用 外部单号-序号，也要一并识别
         if (!string.IsNullOrEmpty(input.ExternalOrderNo))
         {
             var existing = await db.Orders.FirstOrDefaultAsync(x => x.ShopId == input.ShopId && x.ExternalOrderNo == input.ExternalOrderNo);
             if (existing != null) return (existing, null);
+            var prefix = input.ExternalOrderNo + "-";
+            var splitExisting = await db.Orders.FirstOrDefaultAsync(x =>
+                x.ShopId == input.ShopId && x.SplitGroup != null && x.ExternalOrderNo.StartsWith(prefix));
+            if (splitExisting != null) return (splitExisting, null);
         }
 
-        // 自动 SKU 映射
+        // FR-08：风控评估（黑名单直接拦截；异常规则按动作转人工复核）
+        var riskDecision = await risk.EvaluateAsync(shop.ShopId, input,
+            input.Items.Sum(i => i.Quantity * i.UnitPrice));
+        if (riskDecision.Blocked) return (null, $"风控拦截：{riskDecision.Reason}");
+
         var channelId = shop.ChannelId;
         var skuCodes = input.Items.Select(i => i.ChannelSkuCode).Distinct().ToList();
         var mappings = await db.SkuMappings
             .Where(m => m.ChannelId == channelId && skuCodes.Contains(m.ChannelSkuCode))
             .ToDictionaryAsync(m => m.ChannelSkuCode, m => m.PlmProductId);
 
-        var order = new OmsOrder
+        var totalAmount = input.Items.Sum(i => i.Quantity * i.UnitPrice);
+        var decision = await rules.EvaluateAsync(shop.ShopId, channelId, input, totalAmount);
+
+        // FR-05：库存分配与锁定（启用规则时才生效；无规则维持原逻辑）
+        var allocation = await inventory.AllocateAsync(shop.ShopId, channelId,
+            input.Items.Select(i => new AllocationItem(i.ChannelSkuCode, i.Quantity)).ToList());
+        if (allocation.Blocked) return (null, allocation.Message);
+        if (allocation.ForcePresale) decision = decision with { IsPresale = true };
+
+        var now = DateTime.UtcNow;
+
+        // 合单：命中后把明细并入已有 created 订单，金额按非赠品行重算
+        if (decision.MergeTarget != null)
         {
-            OrderNo = $"OMS-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}",
-            ShopId = input.ShopId,
-            ChannelId = channelId,
-            ExternalOrderNo = input.ExternalOrderNo ?? "",
-            CustomerName = input.CustomerName ?? "未知",
-            CustomerPhone = input.CustomerPhone,
-            ShipAddress = input.ShipAddress,
-            TotalAmount = input.Items.Sum(i => i.Quantity * i.UnitPrice),
-            PaidAmount = 0,
-            Currency = shop.Currency ?? "CNY",
-            Status = "created",
-            OrderDate = input.OrderDate ?? DateTime.UtcNow,
-            CreatedBy = createdBy,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow,
-        };
-        foreach (var it in input.Items)
-        {
-            mappings.TryGetValue(it.ChannelSkuCode, out var plmProductId);
-            order.Items.Add(new OmsOrderItem
+            var target = decision.MergeTarget;
+            AppendItems(target, input.Items, mappings);
+            target.TotalAmount = NonGiftTotal(target.Items);
+            target.OrderType = "merged";
+            target.WarehouseCode = allocation.PrimaryWarehouse;
+            target.AllocationRuleId = allocation.RuleId;
+            target.Remark = AppendRemark(target.Remark, input.ExternalOrderNo, decision.AppliedRuleIds);
+            target.UpdatedAt = now;
+            if (riskDecision.NeedsReview)
             {
-                ChannelSkuCode = it.ChannelSkuCode,
-                PlmProductId = plmProductId == 0 ? null : plmProductId,
-                ProductName = it.ProductName,
-                Spec = it.Spec,
-                Quantity = it.Quantity,
-                UnitPrice = it.UnitPrice,
-                Amount = it.Quantity * it.UnitPrice,
-            });
+                target.Status = "risk_hold";
+                db.RiskReviews.Add(new OmsRiskReview
+                {
+                    OrderId = target.OrderId, Source = riskDecision.Source,
+                    Reason = riskDecision.Reason, Status = "pending", CreatedAt = now,
+                });
+            }
+            await db.SaveChangesAsync();
+            return (target, null);
         }
-        db.Orders.Add(order);
+
+        var splitGroup = decision.ItemGroups.Count > 1 ? $"SPLIT-{Guid.NewGuid():N}" : null;
+        var created = new List<OmsOrder>();
+        for (var i = 0; i < decision.ItemGroups.Count; i++)
+        {
+            var group = decision.ItemGroups[i];
+            var externalNo = string.IsNullOrEmpty(input.ExternalOrderNo)
+                ? $"OMS-{Guid.NewGuid():N}"
+                : splitGroup == null ? input.ExternalOrderNo : $"{input.ExternalOrderNo}-{i + 1}";
+
+            var order = new OmsOrder
+            {
+                OrderNo = $"OMS-{now:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}",
+                ShopId = shop.ShopId,
+                ChannelId = channelId,
+                ExternalOrderNo = externalNo,
+                CustomerName = input.CustomerName ?? "未知",
+                CustomerPhone = input.CustomerPhone,
+                ShipAddress = input.ShipAddress,
+                PaidAmount = 0,
+                Currency = shop.Currency ?? "CNY",
+                Status = riskDecision.NeedsReview ? "risk_hold" : decision.IsPresale ? "presale" : "created",
+                OrderType = splitGroup != null ? "split" : decision.IsPresale ? "presale" : "normal",
+                SplitGroup = splitGroup,
+                WarehouseCode = allocation.PrimaryWarehouse,
+                AllocationRuleId = allocation.RuleId,
+                OrderDate = input.OrderDate ?? now,
+                CreatedBy = createdBy,
+                CreatedAt = now,
+                UpdatedAt = now,
+                Remark = AppendRemark(null, splitGroup == null ? input.ExternalOrderNo : externalNo, decision.AppliedRuleIds),
+            };
+            AppendItems(order, group, mappings);
+
+            // 赠品只加在第一张单上；同 SKU 去重，金额恒为 0
+            if (i == 0)
+            {
+                foreach (var gift in decision.Gifts)
+                {
+                    if (order.Items.Any(x => x.ChannelSkuCode.Equals(gift.SkuCode, StringComparison.OrdinalIgnoreCase))) continue;
+                    mappings.TryGetValue(gift.SkuCode, out var giftProductId);
+                    order.Items.Add(new OmsOrderItem
+                    {
+                        ChannelSkuCode = gift.SkuCode,
+                        PlmProductId = giftProductId == 0 ? null : giftProductId,
+                        ProductName = gift.ProductName,
+                        Spec = gift.Spec,
+                        Quantity = gift.Quantity,
+                        UnitPrice = 0,
+                        Amount = 0,
+                        IsGift = true,
+                        SourceRuleId = gift.RuleId,
+                    });
+                }
+            }
+
+            order.TotalAmount = NonGiftTotal(order.Items);
+            db.Orders.Add(order);
+            created.Add(order);
+        }
+
         await db.SaveChangesAsync();
-        return (order, null);
+
+        // FR-08：命中风控规则（review 动作）→ 为每张子单生成人工复核任务
+        if (riskDecision.NeedsReview)
+        {
+            foreach (var order in created)
+            {
+                db.RiskReviews.Add(new OmsRiskReview
+                {
+                    OrderId = order.OrderId,
+                    Source = riskDecision.Source,
+                    Reason = riskDecision.Reason,
+                    Status = "pending",
+                    CreatedAt = now,
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+        return (created.First(), null);
     }
 
     /// <summary>支付完成（通常由渠道 webhook 触发）</summary>
@@ -86,8 +174,23 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         if (order.Status == "cancelled" || order.Status == "refunded") return (null, "已取消/已退款的订单不能支付");
 
         order.PaidAmount = amount;
-        order.Status = "paid";
+        // 预售单已付款也不能进入待发货，状态保持 presale，等 ActivatePresale 后再放行
+        if (order.Status != "presale") order.Status = "paid";
         order.PaidAt = DateTime.UtcNow;
+        order.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return (order, null);
+    }
+
+    /// <summary>预售转正式：到货/有库存后由运营触发，进入 paid 后才能下推 WMS</summary>
+    public async Task<(OmsOrder? order, string? error)> ActivatePresaleAsync(long orderId)
+    {
+        var order = await db.Orders.FindAsync(orderId);
+        if (order == null) return (null, "订单不存在");
+        if (order.Status != "presale") return (null, $"订单状态 {order.Status} 不是预售，无需激活");
+        order.Status = "paid";
+        order.OrderType = "normal";
+        order.PresaleActivatedAt = DateTime.UtcNow;
         order.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return (order, null);
@@ -168,6 +271,49 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         order.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return (order, null);
+    }
+
+    private static decimal NonGiftTotal(IEnumerable<OmsOrderItem> items) =>
+        items.Where(i => !i.IsGift).Sum(i => i.Amount);
+
+    private static void AppendItems(OmsOrder order, IEnumerable<CreateOrderItemInput> items,
+        IReadOnlyDictionary<string, long> mappings)
+    {
+        foreach (var it in items)
+        {
+            // 合单时相同 SKU 累加数量，避免重复行
+            var existing = order.Items.FirstOrDefault(x => !x.IsGift &&
+                x.ChannelSkuCode.Equals(it.ChannelSkuCode, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                var mergedAmount = existing.Amount + it.Quantity * it.UnitPrice;
+                var mergedQty = existing.Quantity + it.Quantity;
+                existing.UnitPrice = mergedQty == 0 ? 0 : Math.Round(mergedAmount / mergedQty, 2);
+                existing.Quantity = mergedQty;
+                existing.Amount = mergedAmount;
+                continue;
+            }
+            mappings.TryGetValue(it.ChannelSkuCode, out var plmProductId);
+            order.Items.Add(new OmsOrderItem
+            {
+                ChannelSkuCode = it.ChannelSkuCode,
+                PlmProductId = plmProductId == 0 ? null : plmProductId,
+                ProductName = it.ProductName,
+                Spec = it.Spec,
+                Quantity = it.Quantity,
+                UnitPrice = it.UnitPrice,
+                Amount = it.Quantity * it.UnitPrice,
+            });
+        }
+    }
+
+    private static string? AppendRemark(string? old, string? externalNo, List<long> ruleIds)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(old)) parts.Add(old);
+        if (!string.IsNullOrWhiteSpace(externalNo)) parts.Add($"来源单号:{externalNo}");
+        if (ruleIds.Count > 0) parts.Add($"规则:{string.Join(",", ruleIds)}");
+        return parts.Count == 0 ? null : string.Join(" | ", parts);
     }
 
     private static string ComputeHmac(string body, string secret)

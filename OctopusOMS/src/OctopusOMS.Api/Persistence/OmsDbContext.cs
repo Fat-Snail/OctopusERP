@@ -12,6 +12,16 @@ public class OmsDbContext : DbContext
     public DbSet<OmsOrderItem> OrderItems => Set<OmsOrderItem>();
     public DbSet<OmsSkuMapping> SkuMappings => Set<OmsSkuMapping>();
     public DbSet<OmsAfterSale> AfterSales => Set<OmsAfterSale>();
+    public DbSet<OmsAfterSaleItem> AfterSaleItems => Set<OmsAfterSaleItem>();
+    public DbSet<OmsAfterSaleAudit> AfterSaleAudits => Set<OmsAfterSaleAudit>();
+    public DbSet<OmsOrderRule> OrderRules => Set<OmsOrderRule>();
+    public DbSet<OmsInventorySyncRule> InventorySyncRules => Set<OmsInventorySyncRule>();
+    public DbSet<OmsInventoryRuleAudit> InventoryRuleAudits => Set<OmsInventoryRuleAudit>();
+    public DbSet<OmsInventoryStock> InventoryStocks => Set<OmsInventoryStock>();
+    public DbSet<OmsInventorySyncEvent> InventorySyncEvents => Set<OmsInventorySyncEvent>();
+    public DbSet<OmsRiskBlacklist> RiskBlacklists => Set<OmsRiskBlacklist>();
+    public DbSet<OmsRiskRule> RiskRules => Set<OmsRiskRule>();
+    public DbSet<OmsRiskReview> RiskReviews => Set<OmsRiskReview>();
     public DbSet<OmsSyncUser> SyncUsers => Set<OmsSyncUser>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -46,11 +56,63 @@ public class OmsDbContext : DbContext
         b.Entity<OmsSkuMapping>().Property(x => x.MappingId).ValueGeneratedOnAdd();
         b.Entity<OmsSkuMapping>().HasIndex(x => new { x.ChannelId, x.ChannelSkuCode }).IsUnique();
 
+        b.Entity<OmsOrderRule>().ToTable("oms_order_rule");
+        b.Entity<OmsOrderRule>().HasKey(x => x.RuleId);
+        b.Entity<OmsOrderRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<OmsOrderRule>().HasIndex(x => new { x.RuleType, x.IsActive, x.Priority });
+
+        b.Entity<OmsInventorySyncRule>().ToTable("oms_inventory_sync_rule");
+        b.Entity<OmsInventorySyncRule>().HasKey(x => x.RuleId);
+        b.Entity<OmsInventorySyncRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<OmsInventorySyncRule>().HasIndex(x => new { x.RuleType, x.IsActive, x.Priority });
+
+        b.Entity<OmsInventoryRuleAudit>().ToTable("oms_inventory_rule_audit");
+        b.Entity<OmsInventoryRuleAudit>().HasKey(x => x.AuditId);
+        b.Entity<OmsInventoryRuleAudit>().Property(x => x.AuditId).ValueGeneratedOnAdd();
+        b.Entity<OmsInventoryRuleAudit>().HasIndex(x => x.RuleId);
+
+        b.Entity<OmsInventoryStock>().ToTable("oms_inventory_stock");
+        b.Entity<OmsInventoryStock>().HasKey(x => x.StockId);
+        b.Entity<OmsInventoryStock>().Property(x => x.StockId).ValueGeneratedOnAdd();
+        b.Entity<OmsInventoryStock>().HasIndex(x => new { x.ChannelSkuCode, x.WarehouseCode }).IsUnique();
+
+        b.Entity<OmsInventorySyncEvent>().ToTable("oms_inventory_sync_event");
+        b.Entity<OmsInventorySyncEvent>().HasKey(x => x.EventId);
+        b.Entity<OmsInventorySyncEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<OmsInventorySyncEvent>().HasIndex(x => new { x.Status, x.NextRetryAt, x.LeaseUntil });
+
+        b.Entity<OmsRiskBlacklist>().ToTable("oms_risk_blacklist");
+        b.Entity<OmsRiskBlacklist>().HasKey(x => x.BlacklistId);
+        b.Entity<OmsRiskBlacklist>().Property(x => x.BlacklistId).ValueGeneratedOnAdd();
+        b.Entity<OmsRiskBlacklist>().HasIndex(x => new { x.MatchType, x.MatchValue });
+
+        b.Entity<OmsRiskRule>().ToTable("oms_risk_rule");
+        b.Entity<OmsRiskRule>().HasKey(x => x.RuleId);
+        b.Entity<OmsRiskRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<OmsRiskRule>().HasIndex(x => new { x.RuleType, x.IsActive, x.Priority });
+
+        b.Entity<OmsRiskReview>().ToTable("oms_risk_review");
+        b.Entity<OmsRiskReview>().HasKey(x => x.ReviewId);
+        b.Entity<OmsRiskReview>().Property(x => x.ReviewId).ValueGeneratedOnAdd();
+        b.Entity<OmsRiskReview>().HasIndex(x => new { x.Status, x.CreatedAt });
+
         b.Entity<OmsAfterSale>().ToTable("oms_after_sale");
         b.Entity<OmsAfterSale>().HasKey(x => x.AfterSaleId);
         b.Entity<OmsAfterSale>().Property(x => x.AfterSaleId).ValueGeneratedOnAdd();
         b.Entity<OmsAfterSale>().HasIndex(x => x.AfterSaleNo).IsUnique();
         b.Entity<OmsAfterSale>().Property(x => x.Amount).HasColumnType("decimal(18,2)");
+
+        b.Entity<OmsAfterSaleItem>().ToTable("oms_after_sale_item");
+        b.Entity<OmsAfterSaleItem>().HasKey(x => x.ItemId);
+        b.Entity<OmsAfterSaleItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<OmsAfterSaleItem>().HasIndex(x => x.AfterSaleId);
+        b.Entity<OmsAfterSaleItem>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+        b.Entity<OmsAfterSaleItem>().Property(x => x.Amount).HasColumnType("decimal(18,2)");
+
+        b.Entity<OmsAfterSaleAudit>().ToTable("oms_after_sale_audit");
+        b.Entity<OmsAfterSaleAudit>().HasKey(x => x.AuditId);
+        b.Entity<OmsAfterSaleAudit>().Property(x => x.AuditId).ValueGeneratedOnAdd();
+        b.Entity<OmsAfterSaleAudit>().HasIndex(x => x.AfterSaleId);
 
         b.Entity<OmsSyncUser>().ToTable("oms_sync_user");
         b.Entity<OmsSyncUser>().HasKey(x => x.Id);
@@ -67,6 +129,12 @@ public class OmsDbContext : DbContext
             .HasMany(x => x.Items)
             .WithOne(x => x.Order)
             .HasForeignKey(x => x.OrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<OmsAfterSale>()
+            .HasMany(x => x.Items)
+            .WithOne(x => x.AfterSale)
+            .HasForeignKey(x => x.AfterSaleId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

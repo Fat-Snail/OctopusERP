@@ -74,10 +74,13 @@ public class ChannelSyncController(ChannelSyncService syncService, ChannelAdapte
         var data = factory.GetAll().Select(a => new
         {
             channelCode = a.ChannelCode,
-            mode = a is TaobaoAdapter taobao ? taobao.Mode : "sandbox",
+            mode = a is TaobaoAdapter taobao ? taobao.Mode
+                 : a is SimulatedChannelAdapter sim ? sim.Mode : "sandbox",
             description = a is TaobaoAdapter t
                 ? (t.IsSimulated ? "未配置开放平台凭证，使用确定性仿真订单" : "已连接淘宝开放平台 TOP API")
-                : "本地沙箱适配器",
+                : a is SimulatedChannelAdapter
+                    ? "凭证到位前使用确定性仿真订单（FR-17）"
+                    : "本地沙箱适配器",
         }).ToList();
         return Ok(new { code = 200, msg = "ok", data });
     }
@@ -99,6 +102,20 @@ public class ChannelSyncController(ChannelSyncService syncService, ChannelAdapte
                 carrier = kv.Value.Carrier,
             }).ToList(),
         });
+    }
+
+    /// <summary>Mock 沙箱：已回传的库存批次（验证 FR-05 渠道库存同步结果）</summary>
+    [HttpGet("mock/pushed-stocks")]
+    public IActionResult MockPushedStocks()
+    {
+        var mock = factory.GetAll().OfType<MockChannelAdapter>().FirstOrDefault();
+        var taobao = factory.GetAll().OfType<TaobaoAdapter>().FirstOrDefault();
+        var batches = new Dictionary<string, object>();
+        foreach (var kv in mock?.PushedStocks ?? new Dictionary<string, List<ChannelStockSyncItem>>())
+            batches[kv.Key] = kv.Value.Select(x => new { skuCode = x.ChannelSkuCode, quantity = x.Quantity }).ToList();
+        foreach (var kv in taobao?.PushedStocks ?? new Dictionary<string, List<ChannelStockSyncItem>>())
+            batches[kv.Key] = kv.Value.Select(x => new { skuCode = x.ChannelSkuCode, quantity = x.Quantity }).ToList();
+        return Ok(new { code = 200, msg = "ok", data = batches });
     }
 
     public record PushShipmentRequest(string TrackingNo, string Carrier);

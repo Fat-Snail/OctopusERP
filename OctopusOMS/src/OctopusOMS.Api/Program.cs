@@ -70,6 +70,13 @@ builder.Services.AddRateLimiter(o =>
     });
 });
 
+builder.Services.AddScoped<OrderRuleService>();
+builder.Services.AddScoped<RiskService>();
+builder.Services.AddScoped<InventoryRuleService>();
+builder.Services.AddScoped<InventorySyncService>();
+builder.Services.AddScoped<InventorySyncRetryCoordinator>();
+builder.Services.AddScoped<IInventorySyncAlertSink, InventorySyncAlertSink>();
+builder.Services.AddHostedService<InventorySyncRetryWorker>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<AfterSaleService>();
@@ -79,8 +86,14 @@ builder.Services.AddSingleton<MockChannelAdapter>();
 builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<MockChannelAdapter>());
 builder.Services.AddSingleton<TaobaoAdapter>();
 builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<TaobaoAdapter>());
+// FR-17：拼多多 / 抖音小店 adapter（仿真模式，凭证到位后接真实开放平台 API）
+builder.Services.AddSingleton<PddChannelAdapter>();
+builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<PddChannelAdapter>());
+builder.Services.AddSingleton<DouyinChannelAdapter>();
+builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<DouyinChannelAdapter>());
 builder.Services.AddSingleton<ChannelAdapterFactory>();
 builder.Services.AddScoped<ChannelSyncService>();
+builder.Services.AddScoped<IInventoryPushClient>(sp => sp.GetRequiredService<ChannelSyncService>());
 
 var app = builder.Build();
 

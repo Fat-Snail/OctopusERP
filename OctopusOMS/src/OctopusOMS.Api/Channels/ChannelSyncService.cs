@@ -17,7 +17,15 @@ public record ChannelShipmentPushOutcome(OmsOrder Order);
 /// P2 渠道同步编排：拉单幂等入库（DB 唯一索引 ShopId+ExternalOrderNo 兜底）+ 发货回传。
 /// 发货回传先走适配器（渠道平台确认），成功后本地状态机置 shipped。
 /// </summary>
+/// <summary>库存回写客户端抽象：便于 FR-06 重试链路测试时注入失败实现。</summary>
+public interface IInventoryPushClient
+{
+    Task<(bool Success, string Message)> PushStockAsync(
+        long shopId, IReadOnlyList<ChannelStockSyncItem> items, CancellationToken ct = default);
+}
+
 public class ChannelSyncService(OmsDbContext db, ChannelAdapterFactory factory, ILogger<ChannelSyncService> logger)
+    : IInventoryPushClient
 {
     /// <summary>从渠道拉单并幂等入库。SKU 映射未配置的明细 PlmProductId 置空（人工映射后补）。</summary>
     public async Task<ChannelSyncOutcome> SyncOrdersAsync(long shopId, DateTime? since, CancellationToken ct = default)

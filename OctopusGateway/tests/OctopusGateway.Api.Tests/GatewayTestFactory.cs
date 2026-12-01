@@ -22,7 +22,12 @@ namespace OctopusGateway.Api.Tests;
 /// </summary>
 public class GatewayTestFactory : WebApplicationFactory<Program>
 {
+    /// <summary>全部集群清单；健康聚合测试需覆盖全部，避免工厂默认 stub 干扰断言。</summary>
+    public static readonly string[] AllSystems =
+        ["umc", "oa", "plm", "crm", "wms", "mes", "fin", "hrm", "oms", "self"];
+
     private WebApplication? _stub;
+    private readonly string _auditDbPath = Path.Combine(Path.GetTempPath(), $"gw_audit_test_{Guid.NewGuid():N}.db");
 
     public GatewayTestFactory()
     {
@@ -35,7 +40,7 @@ public class GatewayTestFactory : WebApplicationFactory<Program>
         {
             code = 200,
             msg = "echo from stub",
-            data = new { path = req.Path.Value, downstream = "stub", forwarded = req.Headers["X-Forwarded-For"].ToString() },
+            data = new { path = req.Path.Value, query = req.QueryString.Value, downstream = "stub", forwarded = req.Headers["X-Forwarded-For"].ToString(), traceparent = req.Headers["traceparent"].ToString() },
         }));
         stubApp.MapGet("/health", () => Results.Ok(new { status = "ok" }));
         stubApp.StartAsync().GetAwaiter().GetResult();
@@ -51,7 +56,15 @@ public class GatewayTestFactory : WebApplicationFactory<Program>
         {
             ["RateLimit:PermitLimit"] = "3",
             ["RateLimit:WindowSeconds"] = "60",
+            ["Audit:DbPath"] = _auditDbPath,
             ["ReverseProxy:Clusters:self:Destinations:d1:Address"] = StubUrl + "/",
+            // FR-10：全部系统集群指向同一 stub，验证 5 条新路由的匹配与前缀剥离
+            ["ReverseProxy:Clusters:crm:Destinations:d1:Address"] = StubUrl + "/",
+            ["ReverseProxy:Clusters:umc:Destinations:d1:Address"] = StubUrl + "/",
+            ["ReverseProxy:Clusters:oa:Destinations:d1:Address"] = StubUrl + "/",
+            ["ReverseProxy:Clusters:plm:Destinations:d1:Address"] = StubUrl + "/",
+            ["ReverseProxy:Clusters:hrm:Destinations:d1:Address"] = StubUrl + "/",
+            ["ReverseProxy:Clusters:oms:Destinations:d1:Address"] = StubUrl + "/",
         }));
 
         builder.ConfigureTestServices(services =>
@@ -71,7 +84,11 @@ public class GatewayTestFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) _stub?.StopAsync().GetAwaiter().GetResult();
+        if (disposing)
+        {
+            _stub?.StopAsync().GetAwaiter().GetResult();
+            try { File.Delete(_auditDbPath); } catch { /* 临时库清理失败可忽略 */ }
+        }
     }
 }
 

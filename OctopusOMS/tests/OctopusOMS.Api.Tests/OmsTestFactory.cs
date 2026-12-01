@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,6 +25,12 @@ public class OmsTestFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // FR-06：测试中禁用库存回写重试后台任务，避免时序干扰断言
+        builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Inventory:SyncWorkerEnabled"] = "false",
+            }));
         builder.ConfigureServices(services =>
         {
             var d = services.SingleOrDefault(s => s.ServiceType == typeof(DbContextOptions<OmsDbContext>));

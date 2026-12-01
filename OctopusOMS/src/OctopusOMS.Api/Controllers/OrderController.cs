@@ -55,6 +55,15 @@ public class OrderController(OrderService svc) : ControllerBase
         return Ok(new { code = 200, msg = "已下推", data });
     }
 
+    [HttpPut("{id:long}/activate-presale")]
+    [OperationLog("预售转正式")]
+    public async Task<IActionResult> ActivatePresale(long id)
+    {
+        var (data, error) = await svc.ActivatePresaleAsync(id);
+        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "预售已激活", data });
+    }
+
     [HttpPut("{id:long}/cancel")]
     [OperationLog("取消订单")]
     public async Task<IActionResult> Cancel(long id, [FromBody] CancelRequest req)

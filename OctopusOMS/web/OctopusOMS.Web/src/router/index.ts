@@ -37,6 +37,24 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/AfterSalesView.vue'),
         meta: { title: '售后管理' }
       },
+      {
+        path: 'order-rules',
+        name: 'OrderRules',
+        component: () => import('@/views/OrderRulesView.vue'),
+        meta: { title: '订单规则' }
+      },
+      {
+        path: 'inventory',
+        name: 'Inventory',
+        component: () => import('@/views/InventoryRulesView.vue'),
+        meta: { title: '库存规则' }
+      },
+      {
+        path: 'risk',
+        name: 'Risk',
+        component: () => import('@/views/RiskControlView.vue'),
+        meta: { title: '风控复核' }
+      },
     ]
   },
   { path: '/:pathMatch(.*)*', redirect: '/home' }

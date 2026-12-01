@@ -19,18 +19,14 @@ public class ObservabilityTests : IClassFixture<GatewayTestFactory>
     [Fact]
     public async Task HealthFull_AllDownstreamsUp_Returns200Healthy()
     {
-        // 所有集群（crm/wms/mes/fin/self）全部指向健康的 stub，且探测路径命中 stub 的 /health。
-        // 注意：必须覆盖全部集群——CI/容器环境里没有真实下游（localhost:5004 等），
+        // 全部 10 个集群显式指向健康 stub，探测路径命中 stub 的 /health。
+        // 注意：必须覆盖全部集群——CI/容器环境里没有真实下游（localhost:5001 等），
         // 未覆盖的集群探测会失败，导致 /health/full 返回 degraded 而非 healthy。
+        var overrides = new Dictionary<string, string?> { ["HealthCheck:TimeoutMs"] = "1500" };
+        foreach (var system in GatewayTestFactory.AllSystems)
+            overrides[$"ReverseProxy:Clusters:{system}:Destinations:d1:Address"] = _factory.StubUrl + "/";
         var client = _factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, cfg) =>
-            cfg.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ReverseProxy:Clusters:crm:Destinations:d1:Address"] = _factory.StubUrl + "/",
-                ["ReverseProxy:Clusters:wms:Destinations:d1:Address"] = _factory.StubUrl + "/",
-                ["ReverseProxy:Clusters:mes:Destinations:d1:Address"] = _factory.StubUrl + "/",
-                ["ReverseProxy:Clusters:fin:Destinations:d1:Address"] = _factory.StubUrl + "/",
-                ["HealthCheck:TimeoutMs"] = "1500",
-            }))).CreateClient();
+            cfg.AddInMemoryCollection(overrides))).CreateClient();
 
         var resp = await client.GetAsync("/health/full");
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -69,16 +65,14 @@ public class ObservabilityTests : IClassFixture<GatewayTestFactory>
     [Fact]
     public async Task HealthFull_AllDown_Returns503Unhealthy()
     {
+        // 全部 10 个集群指向必然连接失败的地址（工厂默认把 5 个新集群指向健康 stub，
+        // 若不覆盖它们会得到 degraded 而非 unhealthy）。
+        var overrides = new Dictionary<string, string?> { ["HealthCheck:TimeoutMs"] = "200" };
+        var port = 1;
+        foreach (var system in GatewayTestFactory.AllSystems)
+            overrides[$"ReverseProxy:Clusters:{system}:Destinations:d1:Address"] = $"http://127.0.0.1:{port++}/";
         var client = _factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, cfg) =>
-            cfg.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ReverseProxy:Clusters:crm:Destinations:d1:Address"] = "http://127.0.0.1:1/",
-                ["ReverseProxy:Clusters:wms:Destinations:d1:Address"] = "http://127.0.0.1:2/",
-                ["ReverseProxy:Clusters:mes:Destinations:d1:Address"] = "http://127.0.0.1:3/",
-                ["ReverseProxy:Clusters:fin:Destinations:d1:Address"] = "http://127.0.0.1:4/",
-                ["ReverseProxy:Clusters:self:Destinations:d1:Address"] = "http://127.0.0.1:5/",
-                ["HealthCheck:TimeoutMs"] = "200",
-            }))).CreateClient();
+            cfg.AddInMemoryCollection(overrides))).CreateClient();
 
         var resp = await client.GetAsync("/health/full");
         resp.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
