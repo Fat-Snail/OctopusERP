@@ -37,6 +37,34 @@ public class InventoryTests : IClassFixture<WmsTestFactory>
     }
 
     [Fact]
+    public async Task GetInventoryList_ReturnsDisplayFieldsForFrontend()
+    {
+        var resp = await _client.GetAsync("/api/inventory?pageSize=50");
+        var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(_json);
+        var rows = doc!.RootElement.GetProperty("data").GetProperty("rows").EnumerateArray().ToList();
+        rows.Should().NotBeEmpty();
+        foreach (var row in rows)
+        {
+            row.GetProperty("warehouseName").GetString().Should().NotBeNullOrWhiteSpace();
+            row.GetProperty("sku").GetString().Should().NotBeNullOrWhiteSpace();
+            var quantity = row.GetProperty("quantity").GetDecimal();
+            var reserved = row.GetProperty("reservedQuantity").GetDecimal();
+            row.GetProperty("availableQuantity").GetDecimal().Should().Be(quantity - reserved);
+        }
+    }
+
+    [Fact]
+    public async Task FilterByWarehouseName_ReturnsMatchingItems()
+    {
+        var resp = await _client.GetAsync("/api/inventory?keyword=" + Uri.EscapeDataString("华南"));
+        var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(_json);
+        var data = doc!.RootElement.GetProperty("data");
+        data.GetProperty("total").GetInt32().Should().BeGreaterThan(0);
+        foreach (var row in data.GetProperty("rows").EnumerateArray())
+            row.GetProperty("warehouseName").GetString().Should().Contain("华南");
+    }
+
+    [Fact]
     public async Task GetInventorySummary_ReturnsStats()
     {
         var resp = await _client.GetAsync("/api/inventory/summary");

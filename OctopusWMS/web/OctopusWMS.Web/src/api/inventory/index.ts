@@ -18,9 +18,10 @@ export async function getInventorySummary(): Promise<InventorySummary> {
 }
 
 export async function getLowStock(): Promise<InventoryRow[]> {
-  return unwrap(await http.get<ApiResponse<InventoryRow[]>>('/lowstock'))
+  return unwrap(await http.get<ApiResponse<InventoryRow[]>>('/low-stock'))
 }
 
 export async function adjustInventory(data: AdjustInventoryRequest): Promise<void> {
-  return unwrap(await http.post<ApiResponse<void>>('/adjust', data))
+  const { inventoryId, ...body } = data
+  return unwrap(await http.put<ApiResponse<void>>(`/${inventoryId}/adjust`, body))
 }

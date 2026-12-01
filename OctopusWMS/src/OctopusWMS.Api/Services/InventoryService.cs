@@ -7,14 +7,37 @@ public class InventoryService(WmsDbContext db)
 {
     public async Task<object> GetListAsync(long? warehouseId, string? keyword, int pageNum, int pageSize)
     {
-        var q = db.Inventories.AsQueryable();
+        // 列表页需要仓库名/SKU/占用/可用量，实体本身没有这些字段，必须投影成前端契约 DTO。
+        var q = from inv in db.Inventories
+                join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
+                from wh in whs.DefaultIfEmpty()
+                select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName };
         if (warehouseId.HasValue)
-            q = q.Where(x => x.WarehouseId == warehouseId.Value);
+            q = q.Where(x => x.Inv.WarehouseId == warehouseId.Value);
         if (!string.IsNullOrWhiteSpace(keyword))
-            q = q.Where(x => x.ProductName.Contains(keyword) || (x.ProductCode != null && x.ProductCode.Contains(keyword)));
+            q = q.Where(x => x.Inv.ProductName.Contains(keyword)
+                          || (x.Inv.ProductCode != null && x.Inv.ProductCode.Contains(keyword))
+                          || x.WarehouseName.Contains(keyword));
 
         var total = await q.CountAsync();
-        var list = await q.OrderByDescending(x => x.UpdatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        var list = await q.OrderByDescending(x => x.Inv.UpdatedAt)
+            .Skip((pageNum - 1) * pageSize).Take(pageSize)
+            .Select(x => new InventoryListItem
+            {
+                InventoryId = x.Inv.InventoryId,
+                WarehouseId = x.Inv.WarehouseId,
+                WarehouseName = x.WarehouseName,
+                PlmProductId = x.Inv.PlmProductId,
+                ProductName = x.Inv.ProductName,
+                Sku = x.Inv.ProductCode,
+                Quantity = x.Inv.Quantity,
+                ReservedQuantity = x.Inv.LockedQuantity,
+                AvailableQuantity = x.Inv.Quantity - x.Inv.LockedQuantity,
+                Unit = x.Inv.Unit,
+                SafetyStock = x.Inv.SafetyStock,
+                UpdatedAt = x.Inv.UpdatedAt,
+            })
+            .ToListAsync();
         return new { rows = list, total };
     }
 
@@ -27,8 +50,25 @@ public class InventoryService(WmsDbContext db)
         return new { warehouseCount, skuCount, totalQty, lowStockCount };
     }
 
-    public async Task<List<WmsInventory>> GetLowStockAsync() =>
-        await db.Inventories.Where(x => x.Quantity <= x.SafetyStock).ToListAsync();
+    public async Task<List<InventoryListItem>> GetLowStockAsync() =>
+        await (from inv in db.Inventories.Where(x => x.Quantity <= x.SafetyStock)
+               join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
+               from wh in whs.DefaultIfEmpty()
+               select new InventoryListItem
+               {
+                   InventoryId = inv.InventoryId,
+                   WarehouseId = inv.WarehouseId,
+                   WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
+                   PlmProductId = inv.PlmProductId,
+                   ProductName = inv.ProductName,
+                   Sku = inv.ProductCode,
+                   Quantity = inv.Quantity,
+                   ReservedQuantity = inv.LockedQuantity,
+                   AvailableQuantity = inv.Quantity - inv.LockedQuantity,
+                   Unit = inv.Unit,
+                   SafetyStock = inv.SafetyStock,
+                   UpdatedAt = inv.UpdatedAt,
+               }).ToListAsync();
 
     public async Task<WmsInventory?> AdjustAsync(long inventoryId, decimal delta, string reason)
     {
@@ -63,6 +103,23 @@ public class InventoryService(WmsDbContext db)
             })
             .ToList();
     }
+}
+
+/// <summary>库存列表前端契约：补齐实体上没有的仓库名/SKU/占用/可用量字段</summary>
+public record InventoryListItem
+{
+    public long InventoryId { get; set; }
+    public long WarehouseId { get; set; }
+    public string WarehouseName { get; set; } = string.Empty;
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? Sku { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal ReservedQuantity { get; set; }
+    public decimal AvailableQuantity { get; set; }
+    public string? Unit { get; set; }
+    public decimal SafetyStock { get; set; }
+    public DateTime UpdatedAt { get; set; }
 }
 
 public record ProductStockSummary
