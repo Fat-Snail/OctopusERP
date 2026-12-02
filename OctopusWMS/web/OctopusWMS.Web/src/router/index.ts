@@ -104,6 +104,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/shipping-label/ShippingLabelView.vue'),
         meta: { title: '国际面单' }
       },
+      {
+        path: 'tracking',
+        name: 'Tracking',
+        component: () => import('@/views/tracking/TrackingView.vue'),
+        meta: { title: '物流轨迹' }
+      },
     ]
   },
   {

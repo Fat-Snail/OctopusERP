@@ -47,6 +47,7 @@ const groups: NavGroup[] = [
       { label: '跨境库存总览', path: '/cross-border-stock' },
       { label: '履约路由', path: '/fulfillment' },
       { label: '国际面单', path: '/shipping-labels' },
+      { label: '物流轨迹', path: '/tracking' },
     ],
   },
 ]

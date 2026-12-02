@@ -22,6 +22,24 @@ public class WebhookSender(IHttpClientFactory factory, IConfiguration config, IL
         FireAndForget(baseUrl + path, payload, "X-Mes-Signature", secret);
     }
 
+    /// <summary>CB-04 — 双金额过账到 FIN 凭证。未配置地址时静默跳过。</summary>
+    public void PostToFin(string path, object payload)
+    {
+        var baseUrl = config["Webhooks:FinBaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl)) return;
+        var secret = config["Webhooks:FinSecret"] ?? "";
+        FireAndForget(baseUrl.TrimEnd('/') + path, payload, "X-Fin-Signature", secret);
+    }
+
+    /// <summary>CB-22 — 物流轨迹回传 OMS（由 OMS 再回传平台）。未配置地址时静默跳过。</summary>
+    public void PostToOms(string path, object payload)
+    {
+        var baseUrl = config["Webhooks:OmsBaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl)) return;
+        var secret = config["Webhooks:OmsSecret"] ?? "";
+        FireAndForget(baseUrl.TrimEnd('/') + path, payload, "X-Oms-Signature", secret);
+    }
+
     /// <summary>P9 — 推送到 UMC 统一通知中心（库存预警/出库完成等业务事件）</summary>
     public void PostToUmcNotify(long userId, string source, string type, string title,
         string? message = null, string? linkUrl = null, string? payloadJson = null)

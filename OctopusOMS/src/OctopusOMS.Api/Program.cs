@@ -105,6 +105,7 @@ builder.Services.AddSingleton<TemuChannelAdapter>();
 builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<TemuChannelAdapter>());
 builder.Services.AddSingleton<ChannelAdapterFactory>();
 builder.Services.AddScoped<ChannelSyncService>();
+builder.Services.AddScoped<TrackingWebhookService>();
 builder.Services.AddScoped<IInventoryPushClient>(sp => sp.GetRequiredService<ChannelSyncService>());
 
 var app = builder.Build();

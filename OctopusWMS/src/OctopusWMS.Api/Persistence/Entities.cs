@@ -345,6 +345,10 @@ public class WmsOutboundOrder
     public int ParcelCount { get; set; } = 1;
     /// <summary>目的国 ISO 两位码（CB-21 面单/报关使用）</summary>
     public string? DestinationCountry { get; set; }
+    // CB-25 税费预估
+    public string? CurrencyCode { get; set; }
+    public decimal EstimatedTaxAmount { get; set; }
+    public string? TaxQuoteJson { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ShippedAt { get; set; }
@@ -508,4 +512,269 @@ public class WmsShippingLabel
     public DateTime? ShippedAt { get; set; }
     public DateTime? DeliveredAt { get; set; }
     public DateTime CreatedAt { get; set; }
+}
+
+// ── CB-22 轨迹追踪与异常告警 ──────────────────────────────────────────
+/// <summary>CB-22 物流轨迹事件：一条面单多事件，按时间顺序留存，驱动面单状态。</summary>
+public class WmsTrackingEvent
+{
+    public long EventId { get; set; }
+    public long LabelId { get; set; }
+    public string TrackingNo { get; set; } = string.Empty;
+    /// <summary>picked_up / in_transit / customs_clearance / out_for_delivery / delivered / exception</summary>
+    public string Status { get; set; } = string.Empty;
+    /// <summary>delay / lost / refused / damage / customs_hold；仅 exception 时有值</summary>
+    public string? ExceptionType { get; set; }
+    public string? Location { get; set; }
+    public string? Description { get; set; }
+    /// <summary>物流商原始回执快照 JSON</summary>
+    public string RawJson { get; set; } = "{}";
+    public DateTime EventAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>CB-22 跨境异常件告警：延误/丢件/拒收等，可登记处理并关闭。</summary>
+public class WmsTrackingAlert
+{
+    public long AlertId { get; set; }
+    public long LabelId { get; set; }
+    public string TrackingNo { get; set; } = string.Empty;
+    /// <summary>delay / lost / refused / damage / customs_hold</summary>
+    public string AlertType { get; set; } = string.Empty;
+    /// <summary>warning / critical</summary>
+    public string Severity { get; set; } = "warning";
+    public string Message { get; set; } = string.Empty;
+    /// <summary>open / closed</summary>
+    public string Status { get; set; } = "open";
+    public DateTime? ClosedAt { get; set; }
+    public string? CloseNote { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+// ── CB-04 多币种与汇率 ────────────────────────────────────────────────
+/// <summary>CB-04 日汇率表：基准币种默认为 CNY，按 (基准币, 币种, 日期) 唯一。</summary>
+public class WmsExchangeRate
+{
+    public long RateId { get; set; }
+    public string BaseCurrency { get; set; } = "CNY";
+    public string CurrencyCode { get; set; } = string.Empty;
+    public DateTime RateDate { get; set; }
+    /// <summary>1 基准币可兑换的目标币数量</summary>
+    public decimal Rate { get; set; }
+    public string? Source { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>CB-04 双金额台账：原币金额 + 本位币金额，供订单/费用/成本与 FIN 凭证联动。</summary>
+public class WmsCurrencyAmount
+{
+    public long AmountId { get; set; }
+    /// <summary>INBOUND / OUTBOUND / HEADWAY / TAX / FEE</summary>
+    public string RefType { get; set; } = string.Empty;
+    public string RefNo { get; set; } = string.Empty;
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal OriginalAmount { get; set; }
+    public string BaseCurrency { get; set; } = "CNY";
+    public decimal BaseAmount { get; set; }
+    public decimal Rate { get; set; }
+    public DateTime RateDate { get; set; }
+    /// <summary>draft / posted</summary>
+    public string Status { get; set; } = "draft";
+    public string? FinVoucherNo { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+// ── CB-08 装箱单与提单 ────────────────────────────────────────────────
+/// <summary>CB-08 装箱单：关联头程单，记录箱号/柜号与逐箱 SKU。</summary>
+public class WmsPackingList
+{
+    public long PackingListId { get; set; }
+    public string PackingListNo { get; set; } = string.Empty;
+    public long? HeadwayShipmentId { get; set; }
+    public long WarehouseId { get; set; }
+    public string? ContainerNo { get; set; }
+    public int PackageCount { get; set; }
+    public decimal GrossWeight { get; set; }
+    public decimal Volume { get; set; }
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public List<WmsPackingItem> Items { get; set; } = new();
+}
+
+/// <summary>装箱明细：一箱一条 SKU，ReceivedQty 支持按箱收货。</summary>
+public class WmsPackingItem
+{
+    public long ItemId { get; set; }
+    public long PackingListId { get; set; }
+    public string BoxNo { get; set; } = string.Empty;
+    public long PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string ProductCode { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal ReceivedQty { get; set; }
+    public decimal GrossWeight { get; set; }
+    public decimal NetWeight { get; set; }
+}
+
+/// <summary>CB-08 提单：MBL / HBL / AWB 统一归档，关联头程单。</summary>
+public class WmsBillOfLading
+{
+    public long BillId { get; set; }
+    public string BlNo { get; set; } = string.Empty;
+    /// <summary>MBL / HBL / AWB</summary>
+    public string BlType { get; set; } = "MBL";
+    public long? HeadwayShipmentId { get; set; }
+    public string? Carrier { get; set; }
+    public string? Shipper { get; set; }
+    public string? Consignee { get; set; }
+    public DateTime? IssueAt { get; set; }
+    /// <summary>issued / surrendered / archived</summary>
+    public string Status { get; set; } = "issued";
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+// ── CB-12 序列号 / 贴标换标 ───────────────────────────────────────────
+/// <summary>CB-12 序列号/IMEI 追溯：一件一码，记录 FNSKU 贴标状态。</summary>
+public class WmsSerialNumber
+{
+    public long SerialId { get; set; }
+    public string SerialNo { get; set; } = string.Empty;
+    public long PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string ProductCode { get; set; } = string.Empty;
+    public long WarehouseId { get; set; }
+    public string StockType { get; set; } = "duty_paid";
+    public string? BatchNo { get; set; }
+    public DateTime? ExpiryDate { get; set; }
+    /// <summary>当前 FNSKU / 条码</summary>
+    public string? Fnsku { get; set; }
+    /// <summary>unlabeled / labeled / relabeled / shipped / returned</summary>
+    public string Status { get; set; } = "unlabeled";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>CB-12 贴标/换标作业单：把指定数量的商品序列号贴上目标 FNSKU。</summary>
+public class WmsLabelingOrder
+{
+    public long LabelOrderId { get; set; }
+    public string LabelOrderNo { get; set; } = string.Empty;
+    /// <summary>label / relabel</summary>
+    public string LabelType { get; set; } = "label";
+    public long WarehouseId { get; set; }
+    public long PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? FromFnsku { get; set; }
+    public string ToFnsku { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    /// <summary>draft / processing / done / cancelled</summary>
+    public string Status { get; set; } = "draft";
+    public int ProcessedQty { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+}
+
+// ── CB-09 报关报检单据 ────────────────────────────────────────────────
+/// <summary>CB-09 报关单据：报关单 / 商业发票 / 装箱单 / 原产地证，含申报要素快照。</summary>
+public class WmsCustomsDocument
+{
+    public long DocId { get; set; }
+    public string DocNo { get; set; } = string.Empty;
+    /// <summary>customs_declaration / commercial_invoice / packing_list / certificate_of_origin</summary>
+    public string DocType { get; set; } = string.Empty;
+    public long? HeadwayShipmentId { get; set; }
+    public long? OutboundId { get; set; }
+    /// <summary>9610 / 9710 / 9810 / 1210</summary>
+    public string CustomsRegime { get; set; } = "9610";
+    public string DestinationCountry { get; set; } = string.Empty;
+    /// <summary>申报明细快照 JSON（HS Code / 中英文品名 / 数量 / 价值 / 重量）</summary>
+    public string DeclareJson { get; set; } = "{}";
+    /// <summary>draft / submitted / archived</summary>
+    public string Status { get; set; } = "draft";
+    public string? FileUrl { get; set; }
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? ArchivedAt { get; set; }
+}
+
+// ── CB-25 关税与增值税 ────────────────────────────────────────────────
+/// <summary>CB-25 HS 税率表：按目的国 + HS Code（支持前缀通配）+ 税种 + 生效日命中。</summary>
+public class WmsTaxRate
+{
+    public long TaxRateId { get; set; }
+    public string CountryCode { get; set; } = string.Empty;
+    /// <summary>HS Code 或前缀（如 61 表示服装类）</summary>
+    public string HsCode { get; set; } = string.Empty;
+    /// <summary>duty / vat / sales_tax / ioss / oss</summary>
+    public string TaxType { get; set; } = "duty";
+    public decimal Rate { get; set; }
+    /// <summary>起征点（申报价值低于此值免征，如美国 800 美元）</summary>
+    public decimal MinValue { get; set; }
+    public string Currency { get; set; } = "USD";
+    public DateTime EffectiveFrom { get; set; }
+    public DateTime? EffectiveTo { get; set; }
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>CB-25 税费预估结果快照（写入出库单 TaxQuoteJson）。</summary>
+public record TaxQuote(
+    string DestinationCountry, string HsCode, string Currency, string Incoterm,
+    decimal DeclareValue, decimal DutyAmount, decimal VatAmount, decimal TotalTax,
+    decimal? BaseTotal, string? BaseCurrency, IReadOnlyList<string> MatchedRates);
+
+// ── CB-26 禁限运规则 ──────────────────────────────────────────────────
+/// <summary>
+/// CB-26 禁限运规则：battery / liquid / powder / brand / origin；
+/// Keyword 匹配商品名或材质用途，DestinationCountry 为空表示全球生效。
+/// </summary>
+public class WmsComplianceRule
+{
+    public long RuleId { get; set; }
+    public string RuleCode { get; set; } = string.Empty;
+    public string RuleType { get; set; } = "brand";
+    public string? Keyword { get; set; }
+    public string? DestinationCountry { get; set; }
+    /// <summary>block / warn</summary>
+    public string Action { get; set; } = "block";
+    public string Message { get; set; } = string.Empty;
+    public string IsActive { get; set; } = "1";
+    public DateTime CreatedAt { get; set; }
+}
+
+// ── CB-27 清关状态与异常 ──────────────────────────────────────────────
+/// <summary>CB-27 清关单：申报→查验→放行→扣关/退运/销毁状态机。</summary>
+public class WmsCustomsClearance
+{
+    public long ClearanceId { get; set; }
+    public string ClearanceNo { get; set; } = string.Empty;
+    public long? CustomsDocumentId { get; set; }
+    public long? HeadwayShipmentId { get; set; }
+    public long? OutboundId { get; set; }
+    public string DestinationCountry { get; set; } = string.Empty;
+    public string CustomsRegime { get; set; } = "9610";
+    /// <summary>declared / inspection / released / detained / returned / destroyed</summary>
+    public string Status { get; set; } = "declared";
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>CB-27 清关异常单：查验异常/扣关等，登记处理记录并关闭。</summary>
+public class WmsClearanceException
+{
+    public long ExceptionId { get; set; }
+    public long ClearanceId { get; set; }
+    public string ExceptionType { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    /// <summary>warning / critical</summary>
+    public string Severity { get; set; } = "warning";
+    /// <summary>open / closed</summary>
+    public string Status { get; set; } = "open";
+    public string? Handler { get; set; }
+    public string? Resolution { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
 }

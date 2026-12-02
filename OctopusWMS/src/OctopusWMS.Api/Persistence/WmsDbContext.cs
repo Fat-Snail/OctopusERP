@@ -20,6 +20,28 @@ public class WmsDbContext : DbContext
     public DbSet<WmsFulfillmentRule> FulfillmentRules => Set<WmsFulfillmentRule>();
     public DbSet<WmsFulfillmentAudit> FulfillmentAudits => Set<WmsFulfillmentAudit>();
     public DbSet<WmsShippingLabel> ShippingLabels => Set<WmsShippingLabel>();
+    // CB-27 清关状态与异常
+    public DbSet<WmsCustomsClearance> Clearances => Set<WmsCustomsClearance>();
+    public DbSet<WmsClearanceException> ClearanceExceptions => Set<WmsClearanceException>();
+    // CB-26 申报要素与禁限运规则
+    public DbSet<WmsComplianceRule> ComplianceRules => Set<WmsComplianceRule>();
+    // CB-25 关税与增值税
+    public DbSet<WmsTaxRate> TaxRates => Set<WmsTaxRate>();
+    // CB-09 报关报检单据
+    public DbSet<WmsCustomsDocument> CustomsDocuments => Set<WmsCustomsDocument>();
+    // CB-12 序列号与贴标换标
+    public DbSet<WmsSerialNumber> SerialNumbers => Set<WmsSerialNumber>();
+    public DbSet<WmsLabelingOrder> LabelingOrders => Set<WmsLabelingOrder>();
+    // CB-08 装箱单与提单
+    public DbSet<WmsPackingList> PackingLists => Set<WmsPackingList>();
+    public DbSet<WmsPackingItem> PackingItems => Set<WmsPackingItem>();
+    public DbSet<WmsBillOfLading> BillOfLadings => Set<WmsBillOfLading>();
+    // CB-04 多币种与汇率
+    public DbSet<WmsExchangeRate> ExchangeRates => Set<WmsExchangeRate>();
+    public DbSet<WmsCurrencyAmount> CurrencyAmounts => Set<WmsCurrencyAmount>();
+    // CB-22 轨迹追踪与异常告警
+    public DbSet<WmsTrackingEvent> TrackingEvents => Set<WmsTrackingEvent>();
+    public DbSet<WmsTrackingAlert> TrackingAlerts => Set<WmsTrackingAlert>();
     public DbSet<WmsLocation> Locations => Set<WmsLocation>();
     public DbSet<WmsInventory> Inventories => Set<WmsInventory>();
     public DbSet<WmsInboundOrder> InboundOrders => Set<WmsInboundOrder>();
@@ -133,6 +155,83 @@ public class WmsDbContext : DbContext
         b.Entity<WmsShippingLabel>().HasKey(x => x.LabelId);
         b.Entity<WmsShippingLabel>().Property(x => x.LabelId).ValueGeneratedOnAdd();
         b.Entity<WmsShippingLabel>().HasIndex(x => x.OutboundId).IsUnique();
+
+        // CB-27 清关单 / 异常单
+        b.Entity<WmsCustomsClearance>().ToTable("wms_customs_clearance");
+        b.Entity<WmsCustomsClearance>().HasKey(x => x.ClearanceId);
+        b.Entity<WmsCustomsClearance>().Property(x => x.ClearanceId).ValueGeneratedOnAdd();
+        b.Entity<WmsCustomsClearance>().HasIndex(x => x.ClearanceNo).IsUnique();
+        b.Entity<WmsClearanceException>().ToTable("wms_clearance_exception");
+        b.Entity<WmsClearanceException>().HasKey(x => x.ExceptionId);
+        b.Entity<WmsClearanceException>().Property(x => x.ExceptionId).ValueGeneratedOnAdd();
+        b.Entity<WmsClearanceException>().HasIndex(x => new { x.ClearanceId, x.Status });
+
+        // CB-26 禁限运规则
+        b.Entity<WmsComplianceRule>().ToTable("wms_compliance_rule");
+        b.Entity<WmsComplianceRule>().HasKey(x => x.RuleId);
+        b.Entity<WmsComplianceRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<WmsComplianceRule>().HasIndex(x => x.RuleCode).IsUnique();
+
+        // CB-25 税率表
+        b.Entity<WmsTaxRate>().ToTable("wms_tax_rate");
+        b.Entity<WmsTaxRate>().HasKey(x => x.TaxRateId);
+        b.Entity<WmsTaxRate>().Property(x => x.TaxRateId).ValueGeneratedOnAdd();
+        b.Entity<WmsTaxRate>().Property(x => x.Rate).HasColumnType("decimal(18,6)");
+        b.Entity<WmsTaxRate>().HasIndex(x => new { x.CountryCode, x.HsCode, x.TaxType, x.EffectiveFrom }).IsUnique();
+
+        // CB-09 报关单据
+        b.Entity<WmsCustomsDocument>().ToTable("wms_customs_document");
+        b.Entity<WmsCustomsDocument>().HasKey(x => x.DocId);
+        b.Entity<WmsCustomsDocument>().Property(x => x.DocId).ValueGeneratedOnAdd();
+        b.Entity<WmsCustomsDocument>().HasIndex(x => x.DocNo).IsUnique();
+        b.Entity<WmsCustomsDocument>().HasIndex(x => new { x.DocType, x.Status });
+
+        // CB-12 序列号 / 贴标换标
+        b.Entity<WmsSerialNumber>().ToTable("wms_serial_number");
+        b.Entity<WmsSerialNumber>().HasKey(x => x.SerialId);
+        b.Entity<WmsSerialNumber>().Property(x => x.SerialId).ValueGeneratedOnAdd();
+        b.Entity<WmsSerialNumber>().HasIndex(x => x.SerialNo).IsUnique();
+        b.Entity<WmsLabelingOrder>().ToTable("wms_labeling_order");
+        b.Entity<WmsLabelingOrder>().HasKey(x => x.LabelOrderId);
+        b.Entity<WmsLabelingOrder>().Property(x => x.LabelOrderId).ValueGeneratedOnAdd();
+        b.Entity<WmsLabelingOrder>().HasIndex(x => x.LabelOrderNo).IsUnique();
+
+        // CB-08 装箱单 / 提单
+        b.Entity<WmsPackingList>().ToTable("wms_packing_list");
+        b.Entity<WmsPackingList>().HasKey(x => x.PackingListId);
+        b.Entity<WmsPackingList>().Property(x => x.PackingListId).ValueGeneratedOnAdd();
+        b.Entity<WmsPackingList>().HasIndex(x => x.PackingListNo).IsUnique();
+        b.Entity<WmsPackingList>().HasMany(x => x.Items).WithOne().HasForeignKey(x => x.PackingListId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsPackingItem>().ToTable("wms_packing_item");
+        b.Entity<WmsPackingItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsPackingItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsBillOfLading>().ToTable("wms_bill_of_lading");
+        b.Entity<WmsBillOfLading>().HasKey(x => x.BillId);
+        b.Entity<WmsBillOfLading>().Property(x => x.BillId).ValueGeneratedOnAdd();
+        b.Entity<WmsBillOfLading>().HasIndex(x => x.BlNo).IsUnique();
+
+        // CB-04 汇率 / 双金额
+        b.Entity<WmsExchangeRate>().ToTable("wms_exchange_rate");
+        b.Entity<WmsExchangeRate>().HasKey(x => x.RateId);
+        b.Entity<WmsExchangeRate>().Property(x => x.RateId).ValueGeneratedOnAdd();
+        b.Entity<WmsExchangeRate>().Property(x => x.Rate).HasColumnType("decimal(18,6)");
+        b.Entity<WmsExchangeRate>().HasIndex(x => new { x.BaseCurrency, x.CurrencyCode, x.RateDate }).IsUnique();
+        b.Entity<WmsCurrencyAmount>().ToTable("wms_currency_amount");
+        b.Entity<WmsCurrencyAmount>().HasKey(x => x.AmountId);
+        b.Entity<WmsCurrencyAmount>().Property(x => x.AmountId).ValueGeneratedOnAdd();
+        b.Entity<WmsCurrencyAmount>().HasIndex(x => new { x.RefType, x.RefNo });
+        b.Entity<WmsCurrencyAmount>().Property(x => x.OriginalAmount).HasColumnType("decimal(18,4)");
+        b.Entity<WmsCurrencyAmount>().Property(x => x.BaseAmount).HasColumnType("decimal(18,4)");
+
+        // CB-22 轨迹事件 / 异常告警
+        b.Entity<WmsTrackingEvent>().ToTable("wms_tracking_event");
+        b.Entity<WmsTrackingEvent>().HasKey(x => x.EventId);
+        b.Entity<WmsTrackingEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<WmsTrackingEvent>().HasIndex(x => new { x.LabelId, x.EventAt });
+        b.Entity<WmsTrackingAlert>().ToTable("wms_tracking_alert");
+        b.Entity<WmsTrackingAlert>().HasKey(x => x.AlertId);
+        b.Entity<WmsTrackingAlert>().Property(x => x.AlertId).ValueGeneratedOnAdd();
+        b.Entity<WmsTrackingAlert>().HasIndex(x => new { x.Status, x.AlertType });
 
         b.Entity<WmsLocation>().HasKey(x => x.LocationId);
         b.Entity<WmsLocation>().Property(x => x.LocationId).ValueGeneratedOnAdd();

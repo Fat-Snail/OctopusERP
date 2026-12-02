@@ -31,6 +31,10 @@ public record ChannelShipmentInfo(string ExternalOrderNo, string TrackingNo, str
 
 public record ChannelShipmentResult(bool Success, string? Message);
 
+/// <summary>CB-22 物流轨迹回传信息（WMS → OMS → 平台）。</summary>
+public record ChannelTrackingInfo(
+    string ExternalOrderNo, string TrackingNo, string Status, string? ExceptionType, DateTime EventAt);
+
 public record ChannelStockSyncItem(string ChannelSkuCode, int Quantity);
 
 /// <summary>
@@ -52,4 +56,8 @@ public interface IChannelAdapter
     /// <summary>库存回写（渠道商品可售数量）。适配器不支持时默认返回成功空操作。</summary>
     Task<ChannelShipmentResult> PushStockAsync(IReadOnlyList<ChannelStockSyncItem> items, CancellationToken ct = default)
         => Task.FromResult(new ChannelShipmentResult(true, "stock sync not supported by this adapter"));
+
+    /// <summary>CB-22 轨迹回传平台。仿真/未实现的适配器默认成功空操作，不阻塞 WMS 回执落库。</summary>
+    Task<ChannelShipmentResult> PushTrackingAsync(ChannelTrackingInfo tracking, CancellationToken ct = default)
+        => Task.FromResult(new ChannelShipmentResult(true, "tracking push not supported by this adapter"));
 }

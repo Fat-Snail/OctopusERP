@@ -327,7 +327,23 @@ CREATE TABLE IF NOT EXISTS oms_risk_review (
     CreatedAt TEXT NOT NULL,
     ReviewedAt TEXT NULL
 );
-CREATE INDEX IF NOT EXISTS IX_oms_risk_review_status ON oms_risk_review(Status, CreatedAt);";
+CREATE INDEX IF NOT EXISTS IX_oms_risk_review_status ON oms_risk_review(Status, CreatedAt);
+
+CREATE TABLE IF NOT EXISTS oms_tracking_event (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    WmsLabelId INTEGER NOT NULL,
+    TrackingNo TEXT NOT NULL,
+    Carrier TEXT NULL,
+    DestinationCountry TEXT NULL,
+    Status TEXT NOT NULL,
+    ExceptionType TEXT NULL,
+    EventAt TEXT NOT NULL,
+    MatchStatus TEXT NOT NULL DEFAULT 'unmatched',
+    PlatformPushStatus TEXT NOT NULL DEFAULT 'skipped',
+    OrderId INTEGER NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_tracking_event_dedup ON oms_tracking_event(WmsLabelId, Status, EventAt);";
                 cmd.ExecuteNonQuery();
             }
 
@@ -343,6 +359,10 @@ CREATE INDEX IF NOT EXISTS IX_oms_risk_review_status ON oms_risk_review(Status, 
                 ("oms_order", "DestinationCountry", "TEXT NULL"),
                 ("oms_order", "CurrencyCode", "TEXT NULL"),
                 ("oms_order", "PlatformOrderNo", "TEXT NULL"),
+                // CB-22 轨迹回执：承运商 / 运单号 / 最新状态
+                ("oms_order", "Carrier", "TEXT NULL"),
+                ("oms_order", "TrackingNo", "TEXT NULL"),
+                ("oms_order", "TrackingStatus", "TEXT NULL"),
                 ("oms_after_sale", "FinanceVoucherNo", "TEXT NULL"),
                 ("oms_after_sale", "WmsOutboundOrderId", "INTEGER NULL"),
                 ("oms_after_sale", "ApprovedAt", "TEXT NULL"),

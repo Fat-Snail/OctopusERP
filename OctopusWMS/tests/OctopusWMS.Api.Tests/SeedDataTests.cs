@@ -36,6 +36,19 @@ public class SeedDataTests : IClassFixture<WmsTestFactory>
         "/api/asn",                // ASN 预约到货
         "/api/stock-ledger",       // 库存流水账
         "/api/inventory/cross-border-view", // 跨境库存总览
+        "/api/shipping-labels",    // 国际面单
+        "/api/tracking/alerts",    // 轨迹异常告警
+        "/api/currency/rates",     // 多币种汇率
+        "/api/currency/amounts",   // 双金额台账
+        "/api/packing/lists",      // 装箱单
+        "/api/packing/bills",      // 提单
+        "/api/serials",            // 序列号追溯
+        "/api/serials/orders",     // 贴标换标作业
+        "/api/customs-documents",  // 报关报检单据
+        "/api/tax/rates",          // 关税税率表
+        "/api/compliance/rules",   // 禁限运规则
+        "/api/customs-clearance",  // 清关单
+        "/api/customs-clearance/exceptions", // 清关异常单
     };
 
     [Theory]
@@ -78,6 +91,20 @@ public class SeedDataTests : IClassFixture<WmsTestFactory>
             ["asn"] = db.Asns.Count(x => x.AsnNo == "ASN-DEMO-0003" || x.AsnNo == "ASN-DEMO-0004"),
             ["diff"] = db.ReceivingDiffs.Count(x => x.Reason == "承运商装卸短装（演示）"),
             ["ledger"] = db.BondedLedgers.Count(x => x.RefNo.Contains("DEMO-")),
+            ["label"] = db.ShippingLabels.Count(x => x.LabelNo == "LBL-DEMO-0001"),
+            ["track_event"] = db.TrackingEvents.Count(x => x.TrackingNo == "SIM-DEMO-TRACK-0001"),
+            ["track_alert"] = db.TrackingAlerts.Count(x => x.TrackingNo == "SIM-DEMO-TRACK-0001"),
+            ["fx_rate"] = db.ExchangeRates.Count(x => x.Source == "SIM-FX（演示）"),
+            ["currency_amount"] = db.CurrencyAmounts.Count(x => x.RefNo == "OUT-DEMO-CB04"),
+            ["packing"] = db.PackingLists.Count(x => x.PackingListNo == "PL-DEMO-0001"),
+            ["bill"] = db.BillOfLadings.Count(x => x.BlNo == "MBL-DEMO-0001"),
+            ["serial"] = db.SerialNumbers.Count(x => x.SerialNo.StartsWith("SN-DEMO-")),
+            ["label_order"] = db.LabelingOrders.Count(x => x.LabelOrderNo == "LB-DEMO-0001"),
+            ["customs_doc"] = db.CustomsDocuments.Count(x => x.DocNo.EndsWith("-DEMO-0001")),
+            ["tax_rate"] = db.TaxRates.Count(x => x.Remark == "演示税率"),
+            ["compliance_rule"] = db.ComplianceRules.Count(x => x.Message.EndsWith("（演示规则）")),
+            ["clearance"] = db.Clearances.Count(x => x.ClearanceNo == "CLR-DEMO-0001"),
+            ["clearance_ex"] = db.ClearanceExceptions.Count(x => x.Severity == "critical"),
         };
     }
 

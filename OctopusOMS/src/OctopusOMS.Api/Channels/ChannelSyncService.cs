@@ -130,6 +130,9 @@ public class ChannelSyncService(OmsDbContext db, ChannelAdapterFactory factory, 
 
         order.Status = "shipped";
         order.ShippedAt = DateTime.UtcNow;
+        order.Carrier = carrier;
+        order.TrackingNo = trackingNo;
+        order.TrackingStatus = "in_transit";
         order.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         logger.LogInformation("[channel-sync] shipment pushed: order={OrderNo} tracking={Tracking}",

@@ -68,6 +68,10 @@ public class OmsOrder
     public string? CurrencyCode { get; set; }
     /// <summary>CB-18 跨境平台原始订单号（可能与 ExternalOrderNo 不同）</summary>
     public string? PlatformOrderNo { get; set; }
+    /// <summary>CB-22 物流轨迹：承运商、运单号与最新轨迹状态</summary>
+    public string? Carrier { get; set; }
+    public string? TrackingNo { get; set; }
+    public string? TrackingStatus { get; set; }
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -305,4 +309,23 @@ public class OmsSyncUser
     public string? NickName { get; set; }
     public string? Email { get; set; }
     public DateTime LastSyncAt { get; set; }
+}
+
+/// <summary>CB-22 OMS 接收 WMS 轨迹回执，并按渠道回传平台（仿真默认成功）。</summary>
+public class OmsTrackingEvent
+{
+    public long EventId { get; set; }
+    public long WmsLabelId { get; set; }
+    public string TrackingNo { get; set; } = string.Empty;
+    public string? Carrier { get; set; }
+    public string? DestinationCountry { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string? ExceptionType { get; set; }
+    public DateTime EventAt { get; set; }
+    /// <summary>matched / unmatched；是否成功匹配到 OMS 订单</summary>
+    public string MatchStatus { get; set; } = "unmatched";
+    /// <summary>sent / skipped / failed；平台回传结果</summary>
+    public string PlatformPushStatus { get; set; } = "skipped";
+    public long? OrderId { get; set; }
+    public DateTime CreatedAt { get; set; }
 }

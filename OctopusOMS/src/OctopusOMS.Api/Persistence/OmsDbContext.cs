@@ -23,6 +23,8 @@ public class OmsDbContext : DbContext
     public DbSet<OmsRiskRule> RiskRules => Set<OmsRiskRule>();
     public DbSet<OmsRiskReview> RiskReviews => Set<OmsRiskReview>();
     public DbSet<OmsSyncUser> SyncUsers => Set<OmsSyncUser>();
+    // CB-22 物流轨迹回执
+    public DbSet<OmsTrackingEvent> TrackingEvents => Set<OmsTrackingEvent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -118,6 +120,11 @@ public class OmsDbContext : DbContext
         b.Entity<OmsSyncUser>().HasKey(x => x.Id);
         b.Entity<OmsSyncUser>().Property(x => x.Id).ValueGeneratedOnAdd();
         b.Entity<OmsSyncUser>().HasIndex(x => x.UmcUserId).IsUnique();
+
+        b.Entity<OmsTrackingEvent>().ToTable("oms_tracking_event");
+        b.Entity<OmsTrackingEvent>().HasKey(x => x.EventId);
+        b.Entity<OmsTrackingEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<OmsTrackingEvent>().HasIndex(x => new { x.WmsLabelId, x.Status, x.EventAt }).IsUnique();
 
         b.Entity<OmsShop>()
             .HasOne(x => x.Channel)

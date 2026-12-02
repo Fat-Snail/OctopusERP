@@ -24,7 +24,7 @@
 | 栏目 | 路由 | 数据表 | 演示标识 | 数量 |
 |---|---|---|---|---|
 | 仓库管理 | `/warehouse` | `wms_warehouse` | `WH-DE01` / `WH-CN-NINGBO` | 2 |
-| 库存查询 | `/inventory` | `wms_inventory` | `SKU-WATCH-S2` / `SKU-POWERBANK-01` | 2 |
+| 库存查询 | `/inventory` | `wms_inventory` | `TS-RED-M` / `DR-WHT-S`（锚定 PLM SkuCode） | 2 |
 | 入库管理 | `/inbound` | `wms_inbound_order` | `IN-2024-0001` 等 | 3 |
 | 出库管理 | `/outbound` | `wms_outbound_order` | `OUT-2024-0001` 等 | 2 |
 | 盘点管理 | `/stocktake` | `wms_stocktake` | `ST-2024-0001` 等 | 2 |
@@ -35,6 +35,20 @@
 | ASN 差异收货 | `/asn`（差异区） | `wms_receiving_diff` | 短装 2 件（待确认） | 1 |
 | 库存流水账 | `/stock-ledger` | `wms_bonded_ledger` | `*-DEMO-*` 单号 | 5 |
 | 跨境库存总览 | `/cross-border-stock` | 聚合视图 | 由库存 + 在途头程派生 | — |
+| 国际面单 | `/shipping-labels` | `wms_shipping_label` | `LBL-DEMO-0001` / `SIM-DEMO-TRACK-0001` | 1 |
+| 物流轨迹 | `/tracking`（面单详情） | `wms_tracking_event` | `SIM-DEMO-TRACK-0001` | 3 |
+| 轨迹异常告警 | `/tracking/alerts` | `wms_tracking_alert` | `SIM-DEMO-TRACK-0001` 的 `delay` | 1 |
+| 多币种汇率 | `/currency/rates` | `wms_exchange_rate` | CNY→USD / CNY→EUR（2026-01-01） | 2 |
+| 双金额台账 | `/currency/amounts` | `wms_currency_amount` | `OUT-DEMO-CB04` | 1 |
+| 装箱单 | `/packing/lists` | `wms_packing_list` / `wms_packing_item` | `PL-DEMO-0001`（`BOX-DEMO-01/02`） | 1 / 2 |
+| 提单 | `/packing/bills` | `wms_bill_of_lading` | `MBL-DEMO-0001` | 1 |
+| 序列号追溯 | `/serials` | `wms_serial_number` | `SN-DEMO-0001` / `0002` | 2 |
+| 贴标换标作业 | `/serials/orders` | `wms_labeling_order` | `LB-DEMO-0001` | 1 |
+| 报关报检单据 | `/customs-documents` | `wms_customs_document` | `DEC-DEMO-0001` / `INV-DEMO-0001` | 2 |
+| 关税税率表 | `/tax/rates` | `wms_tax_rate` | DE 12%/19%、US 16%/7%（2026-01-01） | 4 |
+| 禁限运规则 | `/compliance/rules` | `wms_compliance_rule` | `BATTERY-ALL` / `LIQUID-DE` / `BRAND-DEMO` | 3 |
+| 清关单 | `/customs-clearance` | `wms_customs_clearance` | `CLR-DEMO-0001`（detained） | 1 |
+| 清关异常单 | `/customs-clearance/exceptions` | `wms_clearance_exception` | `CLR-DEMO-0001` 的 `detained` | 1 |
 
 > 演示数据统一使用独立编号段：`*-DEMO-*`；PLM 商品引用**真实主数据** `4`（纯棉圆领 T 恤 / `TS-RED-M`）、`5`（法式碎花连衣裙 / `DR-WHT-S`），集中声明于 `DemoPlmCatalog`（PLM `3` 刻意不建档，用于 `/validate` 缺档案拦截演示）；独立仓号 `WH-DE01` / `WH-CN-NINGBO`。**主键不固定**，由数据库自增生成。
 

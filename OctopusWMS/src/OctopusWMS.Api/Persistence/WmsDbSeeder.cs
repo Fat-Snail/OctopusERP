@@ -511,6 +511,197 @@ public static class WmsDbSeeder
                 });
         }
 
+        // 栏目：序列号 / 贴标换标 —— 按 SerialNo 与 LabelOrderNo 幂等
+        if (!db.SerialNumbers.Any(x => x.SerialNo == "SN-DEMO-0001"))
+            db.SerialNumbers.AddRange(
+                new WmsSerialNumber
+                {
+                    SerialNo = "SN-DEMO-0001", PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                    ProductCode = dress.SkuCode, WarehouseId = bondedWarehouse.WarehouseId, StockType = "bonded",
+                    BatchNo = "BATCH-DEMO-01", ExpiryDate = now.AddMonths(6), Status = "unlabeled",
+                    CreatedAt = now, UpdatedAt = now,
+                },
+                new WmsSerialNumber
+                {
+                    SerialNo = "SN-DEMO-0002", PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                    ProductCode = dress.SkuCode, WarehouseId = bondedWarehouse.WarehouseId, StockType = "bonded",
+                    BatchNo = "BATCH-DEMO-01", ExpiryDate = now.AddMonths(3), Status = "labeled",
+                    Fnsku = "X002025DRESS", CreatedAt = now, UpdatedAt = now,
+                });
+        if (!db.LabelingOrders.Any(x => x.LabelOrderNo == "LB-DEMO-0001"))
+            db.LabelingOrders.Add(new WmsLabelingOrder
+            {
+                LabelOrderNo = "LB-DEMO-0001", LabelType = "label", WarehouseId = bondedWarehouse.WarehouseId,
+                PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                ToFnsku = "X002025DRESS", Quantity = 1, Status = "draft", CreatedAt = now,
+            });
+
+        // 栏目：装箱单 / 提单 —— 关联演示头程与 ASN，按箱号幂等
+        if (!db.PackingLists.Any(x => x.PackingListNo == "PL-DEMO-0001"))
+            db.PackingLists.Add(new WmsPackingList
+            {
+                PackingListNo = "PL-DEMO-0001", HeadwayShipmentId = headway?.ShipmentId,
+                WarehouseId = bondedWarehouse.WarehouseId, ContainerNo = "CSNU-DEMO-0001",
+                PackageCount = 2, GrossWeight = 620m, Volume = 3.6m,
+                Remark = "中欧班列装箱演示", CreatedAt = now,
+                Items = new List<WmsPackingItem>
+                {
+                    new() { BoxNo = "BOX-DEMO-01", PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                        ProductCode = dress.SkuCode, Quantity = 100, GrossWeight = 400m, NetWeight = 380m },
+                    new() { BoxNo = "BOX-DEMO-02", PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                        ProductCode = dress.SkuCode, Quantity = 50, GrossWeight = 220m, NetWeight = 205m },
+                },
+            });
+        if (!db.BillOfLadings.Any(x => x.BlNo == "MBL-DEMO-0001"))
+            db.BillOfLadings.Add(new WmsBillOfLading
+            {
+                BlNo = "MBL-DEMO-0001", BlType = "MBL", HeadwayShipmentId = headway?.ShipmentId,
+                Carrier = "SIM-Rail", Shipper = "Ningbo Bonded Warehouse", Consignee = "Düsseldorf Hub",
+                IssueAt = now.AddDays(-3), Status = "issued", Remark = "中欧班列提单演示", CreatedAt = now,
+            });
+
+        // 栏目：多币种汇率 / 双金额台账 —— 按 (基准币, 币种, 日期) 与 (RefType, RefNo, 币种) 幂等
+        var rateDate = new DateTime(2026, 1, 1);
+        foreach (var (currency, rate) in new[] { ("USD", 0.14m), ("EUR", 0.13m) })
+        {
+            if (!db.ExchangeRates.Any(x => x.BaseCurrency == "CNY" && x.CurrencyCode == currency && x.RateDate == rateDate))
+                db.ExchangeRates.Add(new WmsExchangeRate
+                {
+                    BaseCurrency = "CNY", CurrencyCode = currency, RateDate = rateDate,
+                    Rate = rate, Source = "SIM-FX（演示）", CreatedAt = now, UpdatedAt = now,
+                });
+        }
+        if (!db.CurrencyAmounts.Any(x => x.RefType == "OUTBOUND" && x.RefNo == "OUT-DEMO-CB04" && x.CurrencyCode == "USD"))
+            db.CurrencyAmounts.Add(new WmsCurrencyAmount
+            {
+                RefType = "OUTBOUND", RefNo = "OUT-DEMO-CB04", CurrencyCode = "USD",
+                OriginalAmount = 100m, BaseCurrency = "CNY", BaseAmount = 100m / 0.14m,
+                Rate = 0.14m, RateDate = rateDate, Status = "draft", CreatedAt = now,
+            });
+
+        // 栏目：国际面单 / 轨迹追踪 / 异常告警 —— 面单按 LabelNo 幂等，事件按 TrackingNo+Status 幂等
+        var demoOutbound = db.OutboundOrders.FirstOrDefault(x => x.OutboundCode == "OUT-2024-0001")
+            ?? db.OutboundOrders.FirstOrDefault(x => x.Status == "shipped");
+        if (demoOutbound != null && !db.ShippingLabels.Any(x => x.LabelNo == "LBL-DEMO-0001"))
+        {
+            var demoLabel = new WmsShippingLabel
+            {
+                LabelNo = "LBL-DEMO-0001", OutboundId = demoOutbound.OutboundId,
+                OutboundCode = demoOutbound.OutboundCode, TrackingNo = "SIM-DEMO-TRACK-0001",
+                Carrier = "SIM-DHL", LabelUrl = "sim://label/LBL-DEMO-0001", CustomsDocsJson = "{}",
+                DestinationCountry = "DE", Status = "in_transit", ShippedAt = now.AddDays(-2), CreatedAt = now.AddDays(-3),
+            };
+            db.ShippingLabels.Add(demoLabel);
+            db.SaveChanges();
+        }
+        var label = db.ShippingLabels.FirstOrDefault(x => x.LabelNo == "LBL-DEMO-0001");
+        if (label != null)
+        {
+            foreach (var (status, location, description, daysAgo) in new[]
+            {
+                ("picked_up", "宁波保税仓", "承运商揽收（演示）", 2d),
+                ("in_transit", "法兰克福转运中心", "干线运输中（演示）", 1d),
+                ("customs_clearance", "法兰克福海关", "进口清关中（演示）", 0.5d),
+            })
+            {
+                if (db.TrackingEvents.Any(x => x.LabelId == label.LabelId && x.Status == status)) continue;
+                db.TrackingEvents.Add(new WmsTrackingEvent
+                {
+                    LabelId = label.LabelId, TrackingNo = label.TrackingNo, Status = status,
+                    Location = location, Description = description, RawJson = "{}",
+                    EventAt = now.AddDays(-daysAgo), CreatedAt = now,
+                });
+            }
+            if (!db.TrackingAlerts.Any(x => x.LabelId == label.LabelId && x.AlertType == "delay"))
+                db.TrackingAlerts.Add(new WmsTrackingAlert
+                {
+                    LabelId = label.LabelId, TrackingNo = label.TrackingNo, AlertType = "delay",
+                    Severity = "warning", Message = "清关超时预警，已联系承运商（演示）",
+                    Status = "open", CreatedAt = now.AddHours(-6),
+                });
+        }
+
+        // 栏目：清关单与异常 —— 按 ClearanceNo 幂等；异常按 (ClearanceId, ExceptionType) 幂等
+        var clearance = db.Clearances.FirstOrDefault(x => x.ClearanceNo == "CLR-DEMO-0001");
+        if (clearance is null)
+        {
+            clearance = new WmsCustomsClearance
+            {
+                ClearanceNo = "CLR-DEMO-0001", HeadwayShipmentId = headway?.ShipmentId,
+                DestinationCountry = "DE", CustomsRegime = "1210", Status = "detained",
+                Remark = "德国海关查验待处理（演示）", CreatedAt = now, UpdatedAt = now,
+            };
+            db.Clearances.Add(clearance);
+            db.SaveChanges();
+        }
+        if (!db.ClearanceExceptions.Any(x => x.ClearanceId == clearance.ClearanceId && x.ExceptionType == "detained"))
+            db.ClearanceExceptions.Add(new WmsClearanceException
+            {
+                ClearanceId = clearance.ClearanceId, ExceptionType = "detained",
+                Description = "申报要素与实物不符，海关扣关待补充资料（演示）",
+                Severity = "critical", Status = "open", CreatedAt = now.AddHours(-8),
+            });
+
+        // 栏目：禁限运规则 —— 按 RuleCode 幂等
+        foreach (var (code, type, keyword, country, message) in new[]
+        {
+            ("BATTERY-ALL", "battery", (string?)null, (string?)null, "含电池商品禁止空运（演示规则）"),
+            ("LIQUID-DE", "liquid", (string?)null, (string?)"DE", "液体类商品德国禁运（演示规则）"),
+            ("BRAND-DEMO", "brand", (string?)"NIKE", (string?)null, "品牌侵权：NIKE（演示规则）"),
+        })
+        {
+            if (!db.ComplianceRules.Any(x => x.RuleCode == code))
+                db.ComplianceRules.Add(new WmsComplianceRule
+                {
+                    RuleCode = code, RuleType = type, Keyword = keyword, DestinationCountry = country,
+                    Action = "block", Message = message, IsActive = "1", CreatedAt = now,
+                });
+        }
+
+        // 栏目：关税与增值税税率 —— 按 (目的国, HS, 税种, 生效日) 幂等
+        var taxFrom = new DateTime(2026, 1, 1);
+        foreach (var (country, hs, type, rate, minValue) in new[]
+        {
+            ("DE", dress.HsCode, "duty", 0.12m, 0m),
+            ("DE", dress.HsCode, "vat", 0.19m, 0m),
+            ("US", tshirt.HsCode, "duty", 0.16m, 800m),
+            ("US", tshirt.HsCode, "sales_tax", 0.07m, 800m),
+        })
+        {
+            if (!db.TaxRates.Any(x => x.CountryCode == country && x.HsCode == hs && x.TaxType == type && x.EffectiveFrom == taxFrom))
+                db.TaxRates.Add(new WmsTaxRate
+                {
+                    CountryCode = country, HsCode = hs, TaxType = type, Rate = rate,
+                    MinValue = minValue, Currency = "USD", EffectiveFrom = taxFrom,
+                    Remark = "演示税率", CreatedAt = now,
+                });
+        }
+
+        // 栏目：报关报检单据 —— 按单号幂等，申报要素来自 PLM 真实商品档案
+        if (!db.CustomsDocuments.Any(x => x.DocNo == "DEC-DEMO-0001"))
+        {
+            var declareJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                docType = "customs_declaration", regime = "1210", destinationCountry = "DE",
+                lines = new[] { new { dress.ProductId, dress.ProductName, Quantity = 150, dress.HsCode,
+                    dress.DeclareNameEn, dress.DeclareValue, dress.GrossWeight } },
+            });
+            db.CustomsDocuments.AddRange(
+                new WmsCustomsDocument
+                {
+                    DocNo = "DEC-DEMO-0001", DocType = "customs_declaration",
+                    HeadwayShipmentId = headway?.ShipmentId, CustomsRegime = "1210", DestinationCountry = "DE",
+                    DeclareJson = declareJson, Status = "archived", FileUrl = "sim://docs/DEC-DEMO-0001",
+                    Remark = "中欧班列报关单演示", CreatedAt = now, ArchivedAt = now.AddDays(-1),
+                },
+                new WmsCustomsDocument
+                {
+                    DocNo = "INV-DEMO-0001", DocType = "commercial_invoice", OutboundId = demoOutbound?.OutboundId,
+                    CustomsRegime = "9610", DestinationCountry = "DE", DeclareJson = declareJson,
+                    Status = "draft", FileUrl = "sim://docs", Remark = "商业发票演示", CreatedAt = now,
+                });
+        }
+
         db.SaveChanges();
     }
 
@@ -739,6 +930,256 @@ CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_shipping_label_outbound ON wms_shipping
                 cmd.ExecuteNonQuery();
             }
 
+            // CB-27：存量库新建清关单与异常单表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_customs_clearance (
+    ClearanceId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ClearanceNo TEXT NOT NULL,
+    CustomsDocumentId INTEGER NULL,
+    HeadwayShipmentId INTEGER NULL,
+    OutboundId INTEGER NULL,
+    DestinationCountry TEXT NOT NULL,
+    CustomsRegime TEXT NOT NULL DEFAULT '9610',
+    Status TEXT NOT NULL DEFAULT 'declared',
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_customs_clearance_no ON wms_customs_clearance(ClearanceNo);
+CREATE TABLE IF NOT EXISTS wms_clearance_exception (
+    ExceptionId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ClearanceId INTEGER NOT NULL,
+    ExceptionType TEXT NOT NULL,
+    Description TEXT NOT NULL,
+    Severity TEXT NOT NULL DEFAULT 'warning',
+    Status TEXT NOT NULL DEFAULT 'open',
+    Handler TEXT NULL,
+    Resolution TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    ClosedAt TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_clearance_exception_status ON wms_clearance_exception(ClearanceId, Status);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-26：存量库新建禁限运规则表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_compliance_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RuleCode TEXT NOT NULL,
+    RuleType TEXT NOT NULL,
+    Keyword TEXT NULL,
+    DestinationCountry TEXT NULL,
+    Action TEXT NOT NULL DEFAULT 'block',
+    Message TEXT NOT NULL,
+    IsActive TEXT NOT NULL DEFAULT '1',
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_compliance_rule_code ON wms_compliance_rule(RuleCode);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-25：存量库新建税率表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_tax_rate (
+    TaxRateId INTEGER PRIMARY KEY AUTOINCREMENT,
+    CountryCode TEXT NOT NULL,
+    HsCode TEXT NOT NULL,
+    TaxType TEXT NOT NULL,
+    Rate DECIMAL(18,6) NOT NULL,
+    MinValue DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Currency TEXT NOT NULL DEFAULT 'USD',
+    EffectiveFrom TEXT NOT NULL,
+    EffectiveTo TEXT NULL,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_tax_rate_unique ON wms_tax_rate(CountryCode, HsCode, TaxType, EffectiveFrom);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-09：存量库新建报关单据表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_customs_document (
+    DocId INTEGER PRIMARY KEY AUTOINCREMENT,
+    DocNo TEXT NOT NULL,
+    DocType TEXT NOT NULL,
+    HeadwayShipmentId INTEGER NULL,
+    OutboundId INTEGER NULL,
+    CustomsRegime TEXT NOT NULL DEFAULT '9610',
+    DestinationCountry TEXT NOT NULL,
+    DeclareJson TEXT NOT NULL DEFAULT '{}',
+    Status TEXT NOT NULL DEFAULT 'draft',
+    FileUrl TEXT NULL,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    ArchivedAt TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_customs_document_no ON wms_customs_document(DocNo);
+CREATE INDEX IF NOT EXISTS IX_wms_customs_document_type_status ON wms_customs_document(DocType, Status);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-12：存量库新建序列号与贴标换标表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_serial_number (
+    SerialId INTEGER PRIMARY KEY AUTOINCREMENT,
+    SerialNo TEXT NOT NULL,
+    PlmProductId INTEGER NOT NULL,
+    ProductName TEXT NOT NULL,
+    ProductCode TEXT NOT NULL,
+    WarehouseId INTEGER NOT NULL,
+    StockType TEXT NOT NULL DEFAULT 'duty_paid',
+    BatchNo TEXT NULL,
+    ExpiryDate TEXT NULL,
+    Fnsku TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'unlabeled',
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_serial_number_no ON wms_serial_number(SerialNo);
+CREATE TABLE IF NOT EXISTS wms_labeling_order (
+    LabelOrderId INTEGER PRIMARY KEY AUTOINCREMENT,
+    LabelOrderNo TEXT NOT NULL,
+    LabelType TEXT NOT NULL DEFAULT 'label',
+    WarehouseId INTEGER NOT NULL,
+    PlmProductId INTEGER NOT NULL,
+    ProductName TEXT NOT NULL,
+    FromFnsku TEXT NULL,
+    ToFnsku TEXT NOT NULL,
+    Quantity INTEGER NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'draft',
+    ProcessedQty INTEGER NOT NULL DEFAULT 0,
+    CreatedAt TEXT NOT NULL,
+    CompletedAt TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_labeling_order_no ON wms_labeling_order(LabelOrderNo);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-08：存量库新建装箱单/明细/提单表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_packing_list (
+    PackingListId INTEGER PRIMARY KEY AUTOINCREMENT,
+    PackingListNo TEXT NOT NULL,
+    HeadwayShipmentId INTEGER NULL,
+    WarehouseId INTEGER NOT NULL,
+    ContainerNo TEXT NULL,
+    PackageCount INTEGER NOT NULL DEFAULT 0,
+    GrossWeight DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Volume DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_packing_list_no ON wms_packing_list(PackingListNo);
+CREATE TABLE IF NOT EXISTS wms_packing_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    PackingListId INTEGER NOT NULL,
+    BoxNo TEXT NOT NULL,
+    PlmProductId INTEGER NOT NULL,
+    ProductName TEXT NOT NULL,
+    ProductCode TEXT NOT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ReceivedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    GrossWeight DECIMAL(18,4) NOT NULL DEFAULT 0,
+    NetWeight DECIMAL(18,4) NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS IX_wms_packing_item_list ON wms_packing_item(PackingListId, BoxNo);
+CREATE TABLE IF NOT EXISTS wms_bill_of_lading (
+    BillId INTEGER PRIMARY KEY AUTOINCREMENT,
+    BlNo TEXT NOT NULL,
+    BlType TEXT NOT NULL DEFAULT 'MBL',
+    HeadwayShipmentId INTEGER NULL,
+    Carrier TEXT NULL,
+    Shipper TEXT NULL,
+    Consignee TEXT NULL,
+    IssueAt TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'issued',
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_bill_of_lading_no ON wms_bill_of_lading(BlNo);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-04：存量库新建汇率与双金额台账表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_exchange_rate (
+    RateId INTEGER PRIMARY KEY AUTOINCREMENT,
+    BaseCurrency TEXT NOT NULL DEFAULT 'CNY',
+    CurrencyCode TEXT NOT NULL,
+    RateDate TEXT NOT NULL,
+    Rate DECIMAL(18,6) NOT NULL,
+    Source TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_exchange_rate_unique ON wms_exchange_rate(BaseCurrency, CurrencyCode, RateDate);
+CREATE TABLE IF NOT EXISTS wms_currency_amount (
+    AmountId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RefType TEXT NOT NULL,
+    RefNo TEXT NOT NULL,
+    CurrencyCode TEXT NOT NULL,
+    OriginalAmount DECIMAL(18,4) NOT NULL,
+    BaseCurrency TEXT NOT NULL DEFAULT 'CNY',
+    BaseAmount DECIMAL(18,4) NOT NULL,
+    Rate DECIMAL(18,6) NOT NULL,
+    RateDate TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'draft',
+    FinVoucherNo TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_currency_amount_ref ON wms_currency_amount(RefType, RefNo);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-22：存量库新建轨迹事件与异常告警表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_tracking_event (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    LabelId INTEGER NOT NULL,
+    TrackingNo TEXT NOT NULL,
+    Status TEXT NOT NULL,
+    ExceptionType TEXT NULL,
+    Location TEXT NULL,
+    Description TEXT NULL,
+    RawJson TEXT NOT NULL DEFAULT '{}',
+    EventAt TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_tracking_event_label ON wms_tracking_event(LabelId, EventAt);
+CREATE TABLE IF NOT EXISTS wms_tracking_alert (
+    AlertId INTEGER PRIMARY KEY AUTOINCREMENT,
+    LabelId INTEGER NOT NULL,
+    TrackingNo TEXT NOT NULL,
+    AlertType TEXT NOT NULL,
+    Severity TEXT NOT NULL DEFAULT 'warning',
+    Message TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'open',
+    ClosedAt TEXT NULL,
+    CloseNote TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_tracking_alert_status ON wms_tracking_alert(Status, AlertType);";
+                cmd.ExecuteNonQuery();
+            }
+
             foreach (var (table, col, def) in new[]
             {
                 ("wms_warehouse", "WarehouseType", "TEXT NOT NULL DEFAULT 'domestic'"),
@@ -762,6 +1203,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_shipping_label_outbound ON wms_shipping
                 ("wms_outbound_order", "PackageVolume", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
                 ("wms_outbound_order", "ParcelCount", "INTEGER NOT NULL DEFAULT 1"),
                 ("wms_outbound_order", "DestinationCountry", "TEXT NULL"),
+                // CB-25 税费预估：原币 + 预估值 + 快照
+                ("wms_outbound_order", "CurrencyCode", "TEXT NULL"),
+                ("wms_outbound_order", "EstimatedTaxAmount", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
+                ("wms_outbound_order", "TaxQuoteJson", "TEXT NULL"),
             })
             {
                 if (!TableExists(conn, table) || ColumnExists(conn, table, col)) continue;

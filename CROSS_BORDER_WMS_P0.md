@@ -130,23 +130,23 @@
 
 ### B3 · 履约闭环（10–14）
 
-#### 10. ⬜ CB-18 跨境平台订单接入
+#### 10. ✅ CB-18 跨境平台订单接入
 - **交付**：OMS `ChannelAdapterFactory` 新增 Amazon SP-API / Shopify / TikTok Shop / Temu 的 `simulated` adapter（派生 `SimulatedChannelAdapter`）；`oms_order` 加 `DestinationCountry`、`CurrencyCode`、`PlatformOrderNo`；拉单时按 CB-03 映射解析 SKU。
 - **验收**：仿真拉单可生成带目的国与币种的跨境订单，未映射 SKU 明确报错并落异常单；`GET /api/channel-sync/adapters` 诊断能识别新渠道为 `simulated`；OMS 现有 61 项测试不回归。
 
-#### 11. ⬜ CB-19 履约路由规则 ★关键
+#### 11. ✅ CB-19 履约路由规则 ★关键
 - **交付**：`wms_fulfillment_rule`（目的国、仓型、优先级、时效/运费/税费权重、启停）+ `FulfillmentRouteService`（按候选仓库存、时效、成本打分选仓）+ 选仓审计（规则命中、候选仓、落选原因）。
 - **验收**：同一美国订单在「美西海外仓有货 / 保税仓有货」时按规则命中美西仓；候选仓全部无货时返回明确结果而非静默下单；规则变更留审计，非法转移/绕过被拒。
 
-#### 12. ⬜ CB-20 出库执行扩展
+#### 12. ✅ CB-20 出库执行扩展
 - **交付**：`WmsOutboundOrder/Item` 加 `DeclareInfoJson`（申报要素快照）、`PackageWeight`、`PackageVolume`、`ParcelCount`；打包/称重端点；波次与复核流程补跨境字段校验。
 - **验收**：出库单携带申报快照与实重体积；缺 HS Code 或申报价值不得出库；多包裹拆包能正确分摊重量与明细；现有出库流程回归通过。
 
-#### 13. ⬜ CB-21 国际面单与物流商
+#### 13. ✅ CB-21 国际面单与物流商
 - **交付**：`IShippingProvider` 仿真实现 + `wms_shipping_label`（`LabelNo`、`TrackingNo`、`Carrier`、`CustomsDocsJson`、`Status`）；面单生成端点（带申报信息）；渠道分区计价留接口（P1 计费再实现）。
 - **验收**：出库后能生成仿真国际面单与 tracking 号；报关信息随单写入；无凭证可跑通；面单与出库单一一对应且可查询。
 
-#### 14. ⬜ CB-42 测试门禁与文档（阶段验收）
+#### 14. ✅ CB-42 测试门禁与文档（阶段验收）
 - **交付**：每项 CB 配套集成测试（沿用 xUnit + `WmsTestFactory`）；WMS.Web `vue-tsc + vite build` 通过；`CROSS_BORDER_WMS.md` 与本清单同步勾选状态；ADR-007 自愈验证新表/新列在旧库上自动补齐。
 - **验收**：**B3 门禁**——仿真订单从拉单 → 选仓 → 出库 → 国际面单 → 轨迹回传全链路端到端测试通过；全平台 11 个后端套件全绿；8 个历史坏 lock 未被改写或提交。
 
