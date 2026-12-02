@@ -62,6 +62,12 @@ public class OmsOrder
     public string? WarehouseCode { get; set; }
     /// <summary>FR-05 库存分配命中的规则</summary>
     public long? AllocationRuleId { get; set; }
+    /// <summary>CB-18 跨境订单目的国（ISO 两位码，如 US / DE）</summary>
+    public string? DestinationCountry { get; set; }
+    /// <summary>CB-18 跨境订单币种（与 Currency 一致，供履约路由/申报直接读取）</summary>
+    public string? CurrencyCode { get; set; }
+    /// <summary>CB-18 跨境平台原始订单号（可能与 ExternalOrderNo 不同）</summary>
+    public string? PlatformOrderNo { get; set; }
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }

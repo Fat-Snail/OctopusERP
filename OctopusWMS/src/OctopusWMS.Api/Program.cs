@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using OctopusWMS.Api.CrossBorder;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 using System.Threading.RateLimiting;
@@ -77,6 +79,14 @@ builder.Services.AddRateLimiter(o =>
 
 // Services（Scoped）
 builder.Services.AddScoped<WarehouseService>();
+builder.Services.AddScoped<CustomsProductService>();
+builder.Services.AddScoped<SkuMappingService>();
+builder.Services.AddScoped<HeadwayService>();
+builder.Services.AddScoped<AsnService>();
+builder.Services.AddScoped<StockLedgerService>();
+builder.Services.AddScoped<CrossBorderStockService>();
+builder.Services.AddScoped<FulfillmentRouteService>();
+builder.Services.AddScoped<ShippingLabelService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<InboundService>();
 builder.Services.AddScoped<OutboundService>();
@@ -84,6 +94,26 @@ builder.Services.AddScoped<StocktakeService>();
 builder.Services.AddScoped<WmsStatsService>();
 builder.Services.AddScoped<MovementService>();
 builder.Services.AddScoped<FabricArrivalService>();
+
+// CB-41 跨境仿真沙箱：默认 simulated；live 模式使用显式失败的占位实现，避免仿真数据被当成真实回执。
+// 实现按 Options 在解析时选择，配置覆盖（测试/环境变量）可即时生效。
+builder.Services.AddOptions<CrossBorderOptions>().Bind(builder.Configuration.GetSection("CrossBorder"));
+builder.Services.AddSingleton<SimulatedChannelAdapter>();
+builder.Services.AddSingleton<SimulatedShippingProvider>();
+builder.Services.AddSingleton<SimulatedCustomsProvider>();
+builder.Services.AddSingleton<LiveChannelAdapter>();
+builder.Services.AddSingleton<LiveShippingProvider>();
+builder.Services.AddSingleton<LiveCustomsProvider>();
+static bool IsLive(CrossBorderOptions o) => o.Mode.Equals("live", StringComparison.OrdinalIgnoreCase);
+builder.Services.AddSingleton<IChannelAdapter>(sp =>
+    IsLive(sp.GetRequiredService<IOptions<CrossBorderOptions>>().Value)
+        ? sp.GetRequiredService<LiveChannelAdapter>() : sp.GetRequiredService<SimulatedChannelAdapter>());
+builder.Services.AddSingleton<IShippingProvider>(sp =>
+    IsLive(sp.GetRequiredService<IOptions<CrossBorderOptions>>().Value)
+        ? sp.GetRequiredService<LiveShippingProvider>() : sp.GetRequiredService<SimulatedShippingProvider>());
+builder.Services.AddSingleton<ICustomsProvider>(sp =>
+    IsLive(sp.GetRequiredService<IOptions<CrossBorderOptions>>().Value)
+        ? sp.GetRequiredService<LiveCustomsProvider>() : sp.GetRequiredService<SimulatedCustomsProvider>());
 
 var app = builder.Build();
 

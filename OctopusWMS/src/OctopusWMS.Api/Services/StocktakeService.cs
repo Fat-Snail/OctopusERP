@@ -3,12 +3,14 @@ using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
-public class StocktakeService(WmsDbContext db)
+public class StocktakeService(WmsDbContext db, StockLedgerService ledger)
 {
-    public async Task<object> GetListAsync(long? warehouseId, string? status, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(long? warehouseId, string? status, int pageNum, int pageSize, string? stockType = null)
     {
         var q = db.Stocktakes.AsQueryable();
         if (warehouseId.HasValue) q = q.Where(x => x.WarehouseId == warehouseId.Value);
+        if (!string.IsNullOrWhiteSpace(stockType))
+            q = q.Where(x => x.StockType == StockTypes.Normalize(stockType));
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
 
         var total = await q.CountAsync();
@@ -19,13 +21,15 @@ public class StocktakeService(WmsDbContext db)
     public async Task<WmsStocktake?> GetByIdAsync(long id) =>
         await db.Stocktakes.Include(x => x.Items).Include(x => x.Warehouse).FirstOrDefaultAsync(x => x.StocktakeId == id);
 
-    public async Task<WmsStocktake> CreateAsync(long warehouseId, string? remark, long userId)
+    public async Task<WmsStocktake> CreateAsync(long warehouseId, string? remark, long userId, string? stockType = null)
     {
-        var inventories = await db.Inventories.Where(x => x.WarehouseId == warehouseId).ToListAsync();
+        var type = StockTypes.Normalize(stockType);
+        var inventories = await db.Inventories.Where(x => x.WarehouseId == warehouseId && x.StockType == type).ToListAsync();
         var task = new WmsStocktake
         {
             StocktakeCode = $"ST-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}",
             WarehouseId = warehouseId,
+            StockType = type,
             Status = "in_progress",
             Remark = remark,
             CreatedBy = userId,
@@ -36,6 +40,7 @@ public class StocktakeService(WmsDbContext db)
                 ProductName = inv.ProductName,
                 Spec = inv.Spec,
                 Unit = inv.Unit,
+                StockType = inv.StockType,
                 BookQty = inv.Quantity,
                 ActualQty = 0,
                 DiffQty = 0,
@@ -63,5 +68,27 @@ public class StocktakeService(WmsDbContext db)
         task.CompletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return task;
+    }
+
+    /// <summary>CB-14：盘点差异过账，只调整本盘点单的库存属性并留流水账。</summary>
+    public async Task<(WmsStocktake? Task, string? Error)> ApplyDiffAsync(long id, long userId)
+    {
+        var task = await db.Stocktakes.Include(x => x.Items).FirstOrDefaultAsync(x => x.StocktakeId == id);
+        if (task is null) return (null, "盘点任务不存在");
+        if (task.Status != "completed") return (null, "仅已完成的盘点可过账");
+
+        foreach (var item in task.Items)
+        {
+            if (item.DiffQty == 0) continue;
+            var inv = await ledger.FindAsync(task.WarehouseId, item.PlmProductId, item.ProductName,
+                item.StockType ?? task.StockType);
+            if (inv is null) continue;
+            var (_, error) = await ledger.AdjustAsync(inv, item.DiffQty, "STOCKTAKE", task.StocktakeCode,
+                item.DiffQty >= 0 ? "in" : "out", userId, $"盘点差异 {item.DiffQty}");
+            if (error is not null) return (null, error);
+        }
+        task.Status = "applied";
+        await db.SaveChangesAsync();
+        return (task, null);
     }
 }

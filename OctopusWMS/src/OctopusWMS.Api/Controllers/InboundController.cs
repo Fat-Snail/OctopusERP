@@ -38,7 +38,7 @@ public class InboundController(InboundService svc) : ControllerBase
     [HttpPut("{id}/receive")]
     public async Task<IActionResult> Receive(long id, [FromBody] List<ReceiveItemRequest> receipts)
     {
-        var data = await svc.ReceiveAsync(id, receipts.Select(r => (r.ItemId, r.ReceivedQty, r.LocationId)).ToList());
+        var data = await svc.ReceiveAsync(id, receipts.Select(r => (r.ItemId, r.ReceivedQty, r.LocationId)).ToList(), UserId);
         if (data is null) return Ok(new { code = 400, msg = "操作失败", data = (object?)null });
         return Ok(new { code = 200, msg = "收货成功", data });
     }

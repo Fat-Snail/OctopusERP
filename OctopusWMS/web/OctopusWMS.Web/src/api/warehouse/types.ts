@@ -1,4 +1,13 @@
 export type WarehouseStatus = 'active' | 'inactive'
+export type WarehouseType = 'domestic' | 'bonded' | 'overseas' | 'fba' | '3pl'
+
+export const WAREHOUSE_TYPE_LABEL: Record<WarehouseType, string> = {
+  domestic: '国内仓',
+  bonded: '保税仓',
+  overseas: '海外仓',
+  fba: 'FBA 仓',
+  '3pl': '三方仓',
+}
 
 export interface WarehouseListRow {
   warehouseId: number
@@ -9,6 +18,13 @@ export interface WarehouseListRow {
   contactPhone: string | null
   status: WarehouseStatus
   createdAt: string
+  warehouseType: WarehouseType
+  countryCode: string
+  currencyCode: string
+  timeZone: string | null
+  customsRegime: string | null
+  eoriNo: string | null
+  vatNo: string | null
 }
 
 export interface WarehouseDetail extends WarehouseListRow {
@@ -22,6 +38,13 @@ export interface CreateWarehouseRequest {
   contactPhone?: string
   status: WarehouseStatus
   remark?: string
+  warehouseType?: WarehouseType
+  countryCode?: string
+  currencyCode?: string
+  timeZone?: string
+  customsRegime?: string
+  eoriNo?: string
+  vatNo?: string
 }
 
 export interface UpdateWarehouseRequest extends CreateWarehouseRequest {
@@ -31,4 +54,6 @@ export interface UpdateWarehouseRequest extends CreateWarehouseRequest {
 export interface WarehouseQuery {
   keyword?: string
   status?: WarehouseStatus
+  warehouseType?: WarehouseType
+  countryCode?: string
 }

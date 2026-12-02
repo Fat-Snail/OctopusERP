@@ -12,9 +12,9 @@ public class StocktakeController(StocktakeService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? status, [FromQuery] string? stockType, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
-        var data = await svc.GetListAsync(warehouseId, status, pageNum, pageSize);
+        var data = await svc.GetListAsync(warehouseId, status, pageNum, pageSize, stockType);
         return Ok(new { code = 200, msg = "ok", data });
     }
 
@@ -29,7 +29,7 @@ public class StocktakeController(StocktakeService svc) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateStocktakeRequest req)
     {
-        var data = await svc.CreateAsync(req.WarehouseId, req.Remark, UserId);
+        var data = await svc.CreateAsync(req.WarehouseId, req.Remark, UserId, req.StockType);
         return Ok(new { code = 200, msg = "创建成功", data });
     }
 
@@ -40,7 +40,16 @@ public class StocktakeController(StocktakeService svc) : ControllerBase
         if (data is null) return Ok(new { code = 400, msg = "操作失败", data = (object?)null });
         return Ok(new { code = 200, msg = "盘点完成", data });
     }
+
+    /// <summary>CB-14：盘点差异过账（按库存属性）</summary>
+    [HttpPut("{id}/apply-diff")]
+    public async Task<IActionResult> ApplyDiff(long id)
+    {
+        var (data, error) = await svc.ApplyDiffAsync(id, UserId);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "盘点差异已过账", data });
+    }
 }
 
-public record CreateStocktakeRequest(long WarehouseId, string? Remark);
+public record CreateStocktakeRequest(long WarehouseId, string? Remark, string? StockType = null);
 public record StocktakeResultItem(long ItemId, decimal ActualQty);

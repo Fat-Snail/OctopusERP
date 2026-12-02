@@ -25,6 +25,153 @@ public class WmsOwner
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>
+/// CB-02 商品跨境档案：按 PlmProductId 关联 PLM 主数据，独立库存储报关申报要素。
+/// 跨库无法做外键事务，故以 PlmProductId 逻辑关联，唯一约束保证一品一档。
+/// </summary>
+public class WmsCustomsProduct
+{
+    public long CustomsProductId { get; set; }
+    public long PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string HsCode { get; set; } = string.Empty;
+    public string DeclareNameZh { get; set; } = string.Empty;
+    public string DeclareNameEn { get; set; } = string.Empty;
+    public string? Material { get; set; }
+    public string? Usage { get; set; }
+    public string OriginCountry { get; set; } = "CN";
+    public decimal DeclareValue { get; set; }
+    public decimal GrossWeight { get; set; }
+    public decimal NetWeight { get; set; }
+    public decimal Length { get; set; }
+    public decimal Width { get; set; }
+    public decimal Height { get; set; }
+    public bool BatteryFlag { get; set; }
+    public bool HazardousFlag { get; set; }
+    public string? CertificationJson { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>CB-11 库存流水账：每笔库存增减都留痕，保税变动逐笔可追溯。</summary>
+public class WmsBondedLedger
+{
+    public long LedgerId { get; set; }
+    public long WarehouseId { get; set; }
+    public long InventoryId { get; set; }
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string StockType { get; set; } = "duty_paid";
+    public string CustomsRegime { get; set; } = string.Empty; // 1210 / 9610 / 一般贸易
+    public string ChangeType { get; set; } = "in";            // in / out / transfer / writeoff
+    public decimal Quantity { get; set; }                    // 有符号：入库 + / 出库 -
+    public decimal BalanceAfter { get; set; }
+    public string RefType { get; set; } = string.Empty;      // ASN / INBOUND / OUTBOUND / ADJUST / MOVE
+    public string RefNo { get; set; } = string.Empty;
+    public long? OperatorId { get; set; }
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    public WmsInventory? Inventory { get; set; }
+}
+
+/// <summary>CB-10 ASN 预约到货单：到港预约 → 生成入库 → 差异核对 → 确认后过账。</summary>
+public class WmsAsn
+{
+    public long AsnId { get; set; }
+    public string AsnNo { get; set; } = string.Empty;
+    public long? HeadwayShipmentId { get; set; }
+    public long WarehouseId { get; set; }
+    public string StockType { get; set; } = "duty_paid"; // CB-11 库存属性：duty_paid / bonded...
+    public DateTime ExpectedArrivalAt { get; set; }
+    public string Status { get; set; } = "scheduled";    // scheduled/arrived/receiving/completed/cancelled
+    public long? InboundOrderId { get; set; }
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    public List<WmsAsnItem> Items { get; set; } = new();
+}
+
+public class WmsAsnItem
+{
+    public long ItemId { get; set; }
+    public long AsnId { get; set; }
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? ProductCode { get; set; }
+    public decimal ExpectedQty { get; set; }
+    public decimal ReceivedQty { get; set; }
+    public decimal DamageQty { get; set; }
+
+    public WmsAsn? Asn { get; set; }
+}
+
+/// <summary>短装 / 溢装 / 破损差异，确认前不得写入库存。</summary>
+public class WmsReceivingDiff
+{
+    public long DiffId { get; set; }
+    public long AsnId { get; set; }
+    public long AsnItemId { get; set; }
+    public string DiffType { get; set; } = "short";      // short / over / damage
+    public decimal DiffQty { get; set; }
+    public string? Reason { get; set; }
+    public string Status { get; set; } = "pending";      // pending / confirmed / rejected
+    public long? ConfirmedBy { get; set; }
+    public DateTime? ConfirmedAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>CB-07 头程运输单：国内仓 → 海外仓/保税仓的海空铁卡运输与状态机。</summary>
+public class WmsHeadwayShipment
+{
+    public long ShipmentId { get; set; }
+    public string ShipmentNo { get; set; } = string.Empty;
+    public string TransportMode { get; set; } = "sea";   // sea / air / rail / truck
+    public long OriginWarehouseId { get; set; }
+    public long DestinationWarehouseId { get; set; }
+    public string? Carrier { get; set; }
+    public string? VesselOrFlight { get; set; }
+    public string? BlNo { get; set; }                    // 提单号
+    public string? PackingListNo { get; set; }           // 装箱单号
+    public int PackageCount { get; set; }
+    public decimal GrossWeight { get; set; }
+    public DateTime? DepartureAt { get; set; }
+    public DateTime? Eta { get; set; }
+    public string Status { get; set; } = "planned";      // planned/departed/in_transit/arrived/customs/closed/cancelled
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    public List<WmsHeadwayItem> Items { get; set; } = new();
+}
+
+public class WmsHeadwayItem
+{
+    public long ItemId { get; set; }
+    public long ShipmentId { get; set; }
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public int PackageCount { get; set; }
+
+    public WmsHeadwayShipment? Shipment { get; set; }
+}
+
+/// <summary>CB-03 平台 SKU 映射：平台编码 ↔ 本库 SKU，支持 FBA 多码与套装展开。</summary>
+public class WmsSkuMapping
+{
+    public long MappingId { get; set; }
+    public string Platform { get; set; } = string.Empty;   // AMAZON / SHOPIFY / ...
+    public string ShopId { get; set; } = string.Empty;     // 空串表示全店通用映射
+    public string PlatformSku { get; set; } = string.Empty; // 平台 SKU / MSKU / ASIN
+    public string? Msku { get; set; }
+    public string? Fnsku { get; set; }
+    public string? Asin { get; set; }
+    public string Sku { get; set; } = string.Empty;        // 本库 SKU（wms_inventory.ProductCode）
+    public string BarcodeType { get; set; } = "EAN13";
+    public string? Barcode { get; set; }
+    public int BundleQty { get; set; } = 1;                // 套装：1 平台 SKU 拆成 N 件本库 SKU
+    public DateTime UpdatedAt { get; set; }
+}
+
 public class WmsWarehouse
 {
     public long WarehouseId { get; set; }
@@ -37,6 +184,15 @@ public class WmsWarehouse
     public string Status { get; set; } = "active";
     public string? Remark { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // CB-01 跨境仓域：仓类型（domestic/bonded/overseas/fba/3pl）+ 国家/币种/时区/监管属性
+    public string WarehouseType { get; set; } = "domestic";
+    public string CountryCode { get; set; } = "CN";
+    public string CurrencyCode { get; set; } = "CNY";
+    public string? TimeZone { get; set; }
+    public string? CustomsRegime { get; set; }   // 海关监管方式，如 1210 / 9610 / 9810
+    public string? EoriNo { get; set; }
+    public string? VatNo { get; set; }
 
     public List<WmsLocation> Locations { get; set; } = new();
     public List<WmsZone> Zones { get; set; } = new();
@@ -100,6 +256,7 @@ public class WmsInventory
     public string? ProductCode { get; set; }
     public string? Spec { get; set; }
     public string? Unit { get; set; }
+    public string StockType { get; set; } = "duty_paid"; // CB-11：duty_paid / bonded / inspect / defect / return
     public decimal Quantity { get; set; }
     public decimal LockedQuantity { get; set; }
     public decimal SafetyStock { get; set; }
@@ -119,6 +276,7 @@ public class WmsTransfer
     public long? PlmProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
+    public string StockType { get; set; } = "duty_paid"; // CB-11：调拨不得跨库存属性
     /// <summary>pending / in_transit / received / cancelled</summary>
     public string Status { get; set; } = "pending";
     public string? Remark { get; set; }
@@ -136,6 +294,8 @@ public class WmsInboundOrder
     public long WarehouseId { get; set; }
     public long? MesPurchaseOrderId { get; set; }
     public long? MesWorkOrderId { get; set; }
+    public long? AsnId { get; set; }              // CB-10：由 ASN 差异收货生成
+    public string StockType { get; set; } = "duty_paid"; // CB-11：过账到哪一类库存
     public string Status { get; set; } = "pending";
     public string? Supplier { get; set; }
     public string? Remark { get; set; }
@@ -169,10 +329,22 @@ public class WmsOutboundOrder
     public string OutboundType { get; set; } = "sales";
     public long WarehouseId { get; set; }
     public long? CrmContractId { get; set; }
+    public string StockType { get; set; } = "duty_paid"; // CB-11：只能消耗同类库存
     public string Status { get; set; } = "pending";
     public string? Recipient { get; set; }
     public string? ShipAddress { get; set; }
     public string? Remark { get; set; }
+    // CB-20 跨境出库扩展
+    /// <summary>申报要素快照 JSON（HS Code / 中英文申报名 / 申报价值 / 重量）</summary>
+    public string? DeclareInfoJson { get; set; }
+    /// <summary>实重（kg），打包称重后写入</summary>
+    public decimal PackageWeight { get; set; }
+    /// <summary>体积（m³），打包称重后写入</summary>
+    public decimal PackageVolume { get; set; }
+    /// <summary>包裹件数（多包裹拆包数量）</summary>
+    public int ParcelCount { get; set; } = 1;
+    /// <summary>目的国 ISO 两位码（CB-21 面单/报关使用）</summary>
+    public string? DestinationCountry { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ShippedAt { get; set; }
@@ -201,6 +373,7 @@ public class WmsStocktake
     public long StocktakeId { get; set; }
     public string StocktakeCode { get; set; } = string.Empty;
     public long WarehouseId { get; set; }
+    public string StockType { get; set; } = "duty_paid"; // CB-14：盘点只覆盖同一库存属性
     public string Status { get; set; } = "draft";
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
@@ -219,6 +392,7 @@ public class WmsStocktakeItem
     public string ProductName { get; set; } = string.Empty;
     public string? Spec { get; set; }
     public string? Unit { get; set; }
+    public string StockType { get; set; } = "duty_paid";
     public decimal BookQty { get; set; }
     public decimal ActualQty { get; set; }
     public decimal DiffQty { get; set; }
@@ -267,4 +441,71 @@ public class WmsFabricArrival
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+}
+
+// ── CB-19 履约路由规则与选仓审计 ──────────────────────────────────────
+/// <summary>
+/// CB-19 履约路由规则：按目的国/订单类型匹配，候选仓按可售库存+时效+运费+税费权重打分选优。
+/// </summary>
+public class WmsFulfillmentRule
+{
+    public long RuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+    /// <summary>目的国 ISO 两位码；* 表示通配</summary>
+    public string DestinationCountry { get; set; } = "*";
+    /// <summary>适用仓型（overseas / bonded / domestic / *）</summary>
+    public string WarehouseType { get; set; } = "*";
+    public int Priority { get; set; }
+    /// <summary>时效 / 运费 / 税费权重（0-100）</summary>
+    public int WeightLeadTime { get; set; } = 40;
+    public int WeightShippingCost { get; set; } = 30;
+    public int WeightTax { get; set; } = 30;
+    /// <summary>命中该仓需要的可售库存下限</summary>
+    public decimal MinAvailableQty { get; set; }
+    public string IsActive { get; set; } = "1";
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>CB-19 选仓审计：记录规则命中、候选仓打分与落选原因，可追溯。</summary>
+public class WmsFulfillmentAudit
+{
+    public long AuditId { get; set; }
+    public string OrderNo { get; set; } = string.Empty;
+    public string DestinationCountry { get; set; } = string.Empty;
+    public long? RuleId { get; set; }
+    public string? RuleName { get; set; }
+    /// <summary>选中的仓库 ID；无候选仓时为 null</summary>
+    public long? SelectedWarehouseId { get; set; }
+    public string? SelectedWarehouseName { get; set; }
+    /// <summary>候选仓打分明细 JSON</summary>
+    public string CandidatesJson { get; set; } = "[]";
+    /// <summary>matched / no_candidate / no_rule</summary>
+    public string Result { get; set; } = "matched";
+    public string? Reason { get; set; }
+    public long OperatorId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+// ── CB-21 国际面单 ────────────────────────────────────────────────────
+/// <summary>CB-21 国际面单：与出库单一一对应，走仿真物流商生成 tracking 与报关信息快照。</summary>
+public class WmsShippingLabel
+{
+    public long LabelId { get; set; }
+    public string LabelNo { get; set; } = string.Empty;
+    public long OutboundId { get; set; }
+    public string OutboundCode { get; set; } = string.Empty;
+    public string TrackingNo { get; set; } = string.Empty;
+    public string Carrier { get; set; } = string.Empty;
+    public string LabelUrl { get; set; } = string.Empty;
+    /// <summary>报关信息快照 JSON（申报要素/HS Code/价值）</summary>
+    public string CustomsDocsJson { get; set; } = "{}";
+    /// <summary>目的国 ISO 两位码</summary>
+    public string DestinationCountry { get; set; } = string.Empty;
+    /// <summary>created / in_transit / delivered / exception</summary>
+    public string Status { get; set; } = "created";
+    public DateTime? ShippedAt { get; set; }
+    public DateTime? DeliveredAt { get; set; }
+    public DateTime CreatedAt { get; set; }
 }

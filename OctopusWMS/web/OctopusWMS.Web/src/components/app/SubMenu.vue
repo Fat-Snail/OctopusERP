@@ -36,6 +36,19 @@ const groups: NavGroup[] = [
       { label: '盘点管理', path: '/stocktake' },
     ],
   },
+  {
+    group: '跨境',
+    items: [
+      { label: '商品跨境档案', path: '/customs-products' },
+      { label: '平台 SKU 映射', path: '/sku-mappings' },
+      { label: '头程运输单', path: '/headway' },
+      { label: 'ASN 预约到货', path: '/asn' },
+      { label: '库存流水账', path: '/stock-ledger' },
+      { label: '跨境库存总览', path: '/cross-border-stock' },
+      { label: '履约路由', path: '/fulfillment' },
+      { label: '国际面单', path: '/shipping-labels' },
+    ],
+  },
 ]
 
 function isActive(path: string) {

@@ -17,8 +17,12 @@ export async function getStocktakeById(id: number): Promise<StocktakeDetail> {
   return unwrap(await http.get<ApiResponse<StocktakeDetail>>(`/${id}`))
 }
 
-export async function createStocktake(warehouseId: number, remark?: string): Promise<StocktakeDetail> {
-  return unwrap(await http.post<ApiResponse<StocktakeDetail>>('', { warehouseId, remark }))
+export async function createStocktake(warehouseId: number, remark?: string, stockType?: string): Promise<StocktakeDetail> {
+  return unwrap(await http.post<ApiResponse<StocktakeDetail>>('', { warehouseId, remark, stockType }))
+}
+
+export async function applyStocktakeDiff(id: number): Promise<StocktakeDetail> {
+  return unwrap(await http.put<ApiResponse<StocktakeDetail>>(`/${id}/apply-diff`))
 }
 
 export async function submitStocktake(data: SubmitStocktakeRequest): Promise<StocktakeDetail> {

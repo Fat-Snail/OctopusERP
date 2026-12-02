@@ -8,6 +8,18 @@ public class WmsDbContext : DbContext
 
     public DbSet<WmsSyncUser> SyncUsers => Set<WmsSyncUser>();
     public DbSet<WmsWarehouse> Warehouses => Set<WmsWarehouse>();
+    public DbSet<WmsCustomsProduct> CustomsProducts => Set<WmsCustomsProduct>();
+    public DbSet<WmsSkuMapping> SkuMappings => Set<WmsSkuMapping>();
+    public DbSet<WmsHeadwayShipment> HeadwayShipments => Set<WmsHeadwayShipment>();
+    public DbSet<WmsHeadwayItem> HeadwayItems => Set<WmsHeadwayItem>();
+    public DbSet<WmsAsn> Asns => Set<WmsAsn>();
+    public DbSet<WmsAsnItem> AsnItems => Set<WmsAsnItem>();
+    public DbSet<WmsReceivingDiff> ReceivingDiffs => Set<WmsReceivingDiff>();
+    public DbSet<WmsBondedLedger> BondedLedgers => Set<WmsBondedLedger>();
+    // CB-19 履约路由 / CB-21 国际面单
+    public DbSet<WmsFulfillmentRule> FulfillmentRules => Set<WmsFulfillmentRule>();
+    public DbSet<WmsFulfillmentAudit> FulfillmentAudits => Set<WmsFulfillmentAudit>();
+    public DbSet<WmsShippingLabel> ShippingLabels => Set<WmsShippingLabel>();
     public DbSet<WmsLocation> Locations => Set<WmsLocation>();
     public DbSet<WmsInventory> Inventories => Set<WmsInventory>();
     public DbSet<WmsInboundOrder> InboundOrders => Set<WmsInboundOrder>();
@@ -45,6 +57,83 @@ public class WmsDbContext : DbContext
         b.Entity<WmsWarehouse>().HasKey(x => x.WarehouseId);
         b.Entity<WmsWarehouse>().Property(x => x.WarehouseId).ValueGeneratedOnAdd();
 
+        // CB-02 商品跨境档案
+        b.Entity<WmsCustomsProduct>().ToTable("wms_customs_product");
+        b.Entity<WmsCustomsProduct>().HasKey(x => x.CustomsProductId);
+        b.Entity<WmsCustomsProduct>().Property(x => x.CustomsProductId).ValueGeneratedOnAdd();
+        b.Entity<WmsCustomsProduct>().HasIndex(x => x.PlmProductId).IsUnique();
+        b.Entity<WmsCustomsProduct>().Property(x => x.DeclareValue).HasColumnType("decimal(18,4)");
+        b.Entity<WmsCustomsProduct>().Property(x => x.GrossWeight).HasColumnType("decimal(18,4)");
+        b.Entity<WmsCustomsProduct>().Property(x => x.NetWeight).HasColumnType("decimal(18,4)");
+
+        // CB-03 平台 SKU 映射
+        b.Entity<WmsSkuMapping>().ToTable("wms_sku_mapping");
+        b.Entity<WmsSkuMapping>().HasKey(x => x.MappingId);
+        b.Entity<WmsSkuMapping>().Property(x => x.MappingId).ValueGeneratedOnAdd();
+        b.Entity<WmsSkuMapping>().HasIndex(x => new { x.Platform, x.ShopId, x.PlatformSku }).IsUnique();
+
+        // CB-07 头程运输单
+        b.Entity<WmsHeadwayShipment>().ToTable("wms_headway_shipment");
+        b.Entity<WmsHeadwayShipment>().HasKey(x => x.ShipmentId);
+        b.Entity<WmsHeadwayShipment>().Property(x => x.ShipmentId).ValueGeneratedOnAdd();
+        b.Entity<WmsHeadwayShipment>().HasIndex(x => x.ShipmentNo).IsUnique();
+        b.Entity<WmsHeadwayShipment>().Property(x => x.GrossWeight).HasColumnType("decimal(18,4)");
+        b.Entity<WmsHeadwayShipment>()
+            .HasMany(x => x.Items).WithOne(x => x.Shipment)
+            .HasForeignKey(x => x.ShipmentId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsHeadwayItem>().ToTable("wms_headway_item");
+        b.Entity<WmsHeadwayItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsHeadwayItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsHeadwayItem>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+
+        // CB-10 ASN 与差异收货
+        b.Entity<WmsAsn>().ToTable("wms_asn");
+        b.Entity<WmsAsn>().HasKey(x => x.AsnId);
+        b.Entity<WmsAsn>().Property(x => x.AsnId).ValueGeneratedOnAdd();
+        b.Entity<WmsAsn>().HasIndex(x => x.AsnNo).IsUnique();
+        b.Entity<WmsAsn>()
+            .HasMany(x => x.Items).WithOne(x => x.Asn)
+            .HasForeignKey(x => x.AsnId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsAsnItem>().ToTable("wms_asn_item");
+        b.Entity<WmsAsnItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsAsnItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsAsnItem>().Property(x => x.ExpectedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsAsnItem>().Property(x => x.ReceivedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsAsnItem>().Property(x => x.DamageQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsReceivingDiff>().ToTable("wms_receiving_diff");
+        b.Entity<WmsReceivingDiff>().HasKey(x => x.DiffId);
+        b.Entity<WmsReceivingDiff>().Property(x => x.DiffId).ValueGeneratedOnAdd();
+        b.Entity<WmsReceivingDiff>().Property(x => x.DiffQty).HasColumnType("decimal(18,4)");
+
+        // CB-11 库存属性分账与流水账
+        b.Entity<WmsInventory>().HasIndex(x => new { x.WarehouseId, x.PlmProductId, x.StockType });
+        b.Entity<WmsBondedLedger>().ToTable("wms_bonded_ledger");
+        b.Entity<WmsBondedLedger>().HasKey(x => x.LedgerId);
+        b.Entity<WmsBondedLedger>().Property(x => x.LedgerId).ValueGeneratedOnAdd();
+        b.Entity<WmsBondedLedger>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+        b.Entity<WmsBondedLedger>().Property(x => x.BalanceAfter).HasColumnType("decimal(18,4)");
+        b.Entity<WmsBondedLedger>().HasIndex(x => new { x.WarehouseId, x.StockType, x.PlmProductId });
+        b.Entity<WmsBondedLedger>()
+            .HasOne(x => x.Inventory).WithMany()
+            .HasForeignKey(x => x.InventoryId).OnDelete(DeleteBehavior.Cascade);
+
+        // CB-19 履约路由规则与选仓审计
+        b.Entity<WmsFulfillmentRule>().ToTable("wms_fulfillment_rule");
+        b.Entity<WmsFulfillmentRule>().HasKey(x => x.RuleId);
+        b.Entity<WmsFulfillmentRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<WmsFulfillmentRule>().HasIndex(x => new { x.DestinationCountry, x.IsActive, x.Priority });
+        b.Entity<WmsFulfillmentRule>().Property(x => x.MinAvailableQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsFulfillmentAudit>().ToTable("wms_fulfillment_audit");
+        b.Entity<WmsFulfillmentAudit>().HasKey(x => x.AuditId);
+        b.Entity<WmsFulfillmentAudit>().Property(x => x.AuditId).ValueGeneratedOnAdd();
+        b.Entity<WmsFulfillmentAudit>().HasIndex(x => x.OrderNo);
+
+        // CB-21 国际面单
+        b.Entity<WmsShippingLabel>().ToTable("wms_shipping_label");
+        b.Entity<WmsShippingLabel>().HasKey(x => x.LabelId);
+        b.Entity<WmsShippingLabel>().Property(x => x.LabelId).ValueGeneratedOnAdd();
+        b.Entity<WmsShippingLabel>().HasIndex(x => x.OutboundId).IsUnique();
+
         b.Entity<WmsLocation>().HasKey(x => x.LocationId);
         b.Entity<WmsLocation>().Property(x => x.LocationId).ValueGeneratedOnAdd();
         b.Entity<WmsLocation>().Property(x => x.Capacity).HasColumnType("decimal(18,4)");
@@ -72,6 +161,7 @@ public class WmsDbContext : DbContext
         b.Entity<WmsOutboundItem>().Property(x => x.RequestedQty).HasColumnType("decimal(18,4)");
         b.Entity<WmsOutboundItem>().Property(x => x.ShippedQty).HasColumnType("decimal(18,4)");
 
+        b.Entity<WmsStocktake>().HasIndex(x => new { x.WarehouseId, x.StockType });
         b.Entity<WmsStocktake>().HasKey(x => x.StocktakeId);
         b.Entity<WmsStocktake>().Property(x => x.StocktakeId).ValueGeneratedOnAdd();
 

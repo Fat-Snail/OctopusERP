@@ -65,15 +65,21 @@ public class ChannelSyncService(OmsDbContext db, ChannelAdapterFactory factory, 
                 Status = o.TotalAmount > 0 && o.PaidAmount >= o.TotalAmount ? "paid" : "created",
                 OrderDate = o.OrderDate,
                 PaidAt = o.TotalAmount > 0 && o.PaidAmount >= o.TotalAmount ? o.OrderDate : null,
+                // CB-18 跨境字段：目的国 / 币种 / 平台原始订单号
+                DestinationCountry = o.DestinationCountry,
+                CurrencyCode = o.CurrencyCode ?? o.Currency,
+                PlatformOrderNo = o.DestinationCountry != null ? o.ExternalOrderNo : null,
                 CreatedBy = 1,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
             };
 
+            var unmappedSkus = new List<string>();
             foreach (var i in o.Items)
             {
                 var mapping = await db.SkuMappings.FirstOrDefaultAsync(
                     m => m.ChannelId == shop.ChannelId && m.ChannelSkuCode == i.ChannelSkuCode, ct);
+                if (mapping == null && o.DestinationCountry != null) unmappedSkus.Add(i.ChannelSkuCode);
                 order.Items.Add(new OmsOrderItem
                 {
                     ChannelSkuCode = i.ChannelSkuCode,
@@ -84,6 +90,15 @@ public class ChannelSyncService(OmsDbContext db, ChannelAdapterFactory factory, 
                     UnitPrice = i.UnitPrice,
                     Amount = i.Quantity * i.UnitPrice,
                 });
+            }
+
+            // CB-18 验收：跨境订单含未映射 SKU 时明确落异常单（status=exception + Remark），不静默漏单。
+            if (unmappedSkus.Count > 0)
+            {
+                order.Status = "exception";
+                order.Remark = $"跨境订单存在未映射 SKU，需人工映射后重试：{string.Join("、", unmappedSkus.Distinct())}";
+                logger.LogWarning("[channel-sync] cross-border unmapped SKU: shop={ShopId} order={OrderNo} skus={Skus}",
+                    shopId, o.ExternalOrderNo, string.Join(",", unmappedSkus));
             }
 
             db.Orders.Add(order);

@@ -4,7 +4,7 @@ using OctopusWMS.Api.Persistence;
 namespace OctopusWMS.Api.Services;
 
 /// <summary>P11：库内移库 + 跨仓调拨</summary>
-public class MovementService(WmsDbContext db)
+public class MovementService(WmsDbContext db, StockLedgerService ledger)
 {
     /// <summary>库内移库（同仓库不同库位）</summary>
     public async Task<(WmsInventory? toInventory, string? error)> MoveAsync(long inventoryId, long toLocationId, decimal quantity)
@@ -22,16 +22,17 @@ public class MovementService(WmsDbContext db)
             return (null, "目标库位与源库位必须在同一仓库（跨仓请用调拨）");
         if (toLocation.IsLocked) return (null, "目标库位已锁定");
 
-        // 减源
-        src.Quantity -= quantity;
-        src.UpdatedAt = DateTime.UtcNow;
+        // 减源（留流水账）
+        var (_, outError) = await ledger.AdjustAsync(src, -quantity, "MOVE", $"INV-{src.InventoryId}", "out");
+        if (outError is not null) return (null, outError);
 
-        // 加目标（按 仓库+库位+商品+批次 合并）
+        // 加目标（按 仓库+库位+商品+批次+库存属性 合并，保税/完税不混）
         var dst = await db.Inventories.FirstOrDefaultAsync(x =>
             x.WarehouseId == src.WarehouseId &&
             x.LocationId == toLocationId &&
             x.PlmProductId == src.PlmProductId &&
-            x.BatchId == src.BatchId);
+            x.BatchId == src.BatchId &&
+            x.StockType == src.StockType);
 
         if (dst is null)
         {
@@ -49,15 +50,13 @@ public class MovementService(WmsDbContext db)
                 Quantity = quantity,
                 LockedQuantity = 0,
                 SafetyStock = src.SafetyStock,
+                StockType = src.StockType,
                 UpdatedAt = DateTime.UtcNow,
             };
             db.Inventories.Add(dst);
         }
-        else
-        {
-            dst.Quantity += quantity;
-            dst.UpdatedAt = DateTime.UtcNow;
-        }
+        var (_, inError) = await ledger.AdjustAsync(dst, quantity, "MOVE", $"INV-{dst.InventoryId}", "in");
+        if (inError is not null) return (null, inError);
 
         await db.SaveChangesAsync();
         return (dst, null);
@@ -65,10 +64,11 @@ public class MovementService(WmsDbContext db)
 
     /// <summary>创建跨仓调拨单（pending）</summary>
     public async Task<WmsTransfer> CreateTransferAsync(long fromWarehouseId, long toWarehouseId, long? plmProductId,
-        string productName, decimal quantity, long createdBy, string? remark)
+        string productName, decimal quantity, long createdBy, string? remark, string? stockType = null)
     {
         var transfer = new WmsTransfer
         {
+            StockType = StockTypes.Normalize(stockType),
             TransferCode = $"TRF-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}",
             FromWarehouseId = fromWarehouseId,
             ToWarehouseId = toWarehouseId,
@@ -93,7 +93,8 @@ public class MovementService(WmsDbContext db)
         if (t.Status != "pending") return (null, $"当前状态 {t.Status} 不能发货");
 
         var src = await db.Inventories
-            .Where(x => x.WarehouseId == t.FromWarehouseId && x.PlmProductId == t.PlmProductId)
+            .Where(x => x.WarehouseId == t.FromWarehouseId && x.PlmProductId == t.PlmProductId
+                     && x.StockType == t.StockType)
             .OrderBy(x => x.Quantity)
             .ToListAsync();
 
@@ -105,8 +106,8 @@ public class MovementService(WmsDbContext db)
         {
             if (remaining <= 0) break;
             var take = Math.Min(inv.Quantity - inv.LockedQuantity, remaining);
-            inv.Quantity -= take;
-            inv.UpdatedAt = DateTime.UtcNow;
+            var (_, error) = await ledger.AdjustAsync(inv, -take, "TRANSFER", t.TransferCode, "out");
+            if (error is not null) continue;
             remaining -= take;
         }
 
@@ -124,7 +125,7 @@ public class MovementService(WmsDbContext db)
         if (t.Status != "in_transit") return (null, $"当前状态 {t.Status} 不能收货");
 
         var dst = await db.Inventories.FirstOrDefaultAsync(x =>
-            x.WarehouseId == t.ToWarehouseId && x.PlmProductId == t.PlmProductId);
+            x.WarehouseId == t.ToWarehouseId && x.PlmProductId == t.PlmProductId && x.StockType == t.StockType);
 
         if (dst is null)
         {
@@ -133,18 +134,16 @@ public class MovementService(WmsDbContext db)
                 WarehouseId = t.ToWarehouseId,
                 PlmProductId = t.PlmProductId,
                 ProductName = t.ProductName,
-                Quantity = t.Quantity,
+                StockType = t.StockType,
+                Quantity = 0,
                 LockedQuantity = 0,
                 SafetyStock = 0,
                 UpdatedAt = DateTime.UtcNow,
             };
             db.Inventories.Add(dst);
         }
-        else
-        {
-            dst.Quantity += t.Quantity;
-            dst.UpdatedAt = DateTime.UtcNow;
-        }
+        var (_, error) = await ledger.AdjustAsync(dst, t.Quantity, "TRANSFER", t.TransferCode, "in");
+        if (error is not null) return (null, error);
 
         t.Status = "received";
         t.ReceivedAt = DateTime.UtcNow;

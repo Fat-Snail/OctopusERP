@@ -13,7 +13,11 @@ public record ChannelOrderDto(
     decimal TotalAmount,
     decimal PaidAmount,
     string Currency,
-    IReadOnlyList<ChannelOrderItemDto> Items);
+    IReadOnlyList<ChannelOrderItemDto> Items,
+    /// <summary>CB-18 跨境订单目的国（ISO 两位码）。国内订单为 null。</summary>
+    string? DestinationCountry = null,
+    /// <summary>CB-18 币种冗余字段；与 Currency 一致，供路由/申报直接读取。</summary>
+    string? CurrencyCode = null);
 
 public record ChannelOrderItemDto(
     string ChannelSkuCode,

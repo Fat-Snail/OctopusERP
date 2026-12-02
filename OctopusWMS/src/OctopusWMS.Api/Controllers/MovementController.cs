@@ -36,7 +36,7 @@ public class MovementController(MovementService svc) : ControllerBase
         if (req.FromWarehouseId == req.ToWarehouseId) return Ok(new { code = 400, msg = "源仓与目标仓不能相同" });
 
         var data = await svc.CreateTransferAsync(req.FromWarehouseId, req.ToWarehouseId, req.PlmProductId,
-            req.ProductName, req.Quantity, UserId, req.Remark);
+            req.ProductName, req.Quantity, UserId, req.Remark, req.StockType);
         return Ok(new { code = 200, msg = "调拨单已创建", data });
     }
 
@@ -67,4 +67,5 @@ public record CreateTransferRequest(
     long? PlmProductId,
     string ProductName,
     decimal Quantity,
-    string? Remark);
+    string? Remark,
+    string? StockType = null);

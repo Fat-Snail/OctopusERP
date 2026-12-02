@@ -12,7 +12,8 @@ public static class OmsDbSeeder
         SeedOrderRules(db);
         SeedInventoryRules(db);
 
-        if (db.Channels.Any()) return;
+        if (!db.Channels.Any())
+        {
         var now = DateTime.UtcNow;
 
         db.Channels.AddRange(
@@ -75,6 +76,54 @@ public static class OmsDbSeeder
         });
         db.Orders.Add(seedOrder);
 
+        db.SaveChanges();
+        }
+
+        // CB-18 跨境平台案例数据：按业务键幂等补种，存量库重启也能看到新渠道。
+        SeedCrossBorderDemo(db);
+    }
+
+    /// <summary>
+    /// CB-18：跨境平台渠道/店铺/SKU 映射演示数据，按唯一业务键幂等补种。
+    /// 必须在基准种子之后单独执行；主键交给数据库自增，不硬编码。
+    /// </summary>
+    private static void SeedCrossBorderDemo(OmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var (code, name, type) in new[]
+        {
+            ("TIKTOK", "TikTok Shop 跨境", "marketplace"),
+            ("TEMU", "Temu 跨境", "marketplace"),
+        })
+        {
+            if (!db.Channels.Any(x => x.ChannelCode == code))
+                db.Channels.Add(new OmsChannel { ChannelCode = code, ChannelName = name, ChannelType = type, Status = "active", CreatedAt = now });
+        }
+        db.SaveChanges();
+
+        var crossBorderShops = new[]
+        {
+            ("AMZ-US", "AMAZON", "Octopus Amazon US", "USD"),
+            ("SHP-EU", "SHOPIFY", "Octopus Shopify EU", "EUR"),
+            ("TT-US", "TIKTOK", "Octopus TikTok US", "USD"),
+            ("TEMU-EU", "TEMU", "Octopus Temu EU", "EUR"),
+        };
+        foreach (var (shopCode, channelCode, shopName, currency) in crossBorderShops)
+        {
+            var channel = db.Channels.First(x => x.ChannelCode == channelCode);
+            if (!db.Shops.Any(x => x.ShopCode == shopCode))
+                db.Shops.Add(new OmsShop { ChannelId = channel.ChannelId, ShopCode = shopCode, ShopName = shopName, Region = "海外", Currency = currency, Status = "active", CreatedAt = now });
+        }
+        db.SaveChanges();
+
+        // 每个跨境店铺一个已映射 SKU；未映射 SKU 由 adapter 样本提供，用于「未映射落异常单」演示。
+        foreach (var (shopCode, channelCode) in crossBorderShops.Select(x => (x.Item1, x.Item2)))
+        {
+            var channel = db.Channels.First(x => x.ChannelCode == channelCode);
+            var mappedSku = $"{channelCode}-SKU-MAPPED";
+            if (!db.SkuMappings.Any(x => x.ChannelId == channel.ChannelId && x.ChannelSkuCode == mappedSku))
+                db.SkuMappings.Add(new OmsSkuMapping { ChannelId = channel.ChannelId, ChannelSkuCode = mappedSku, PlmProductId = 4, Note = $"CB-18 跨境演示映射（{shopCode}）", CreatedAt = now });
+        }
         db.SaveChanges();
     }
 
@@ -290,6 +339,10 @@ CREATE INDEX IF NOT EXISTS IX_oms_risk_review_status ON oms_risk_review(Status, 
                 ("oms_order", "PresaleActivatedAt", "TEXT NULL"),
                 ("oms_order", "WarehouseCode", "TEXT NULL"),
                 ("oms_order", "AllocationRuleId", "INTEGER NULL"),
+                // CB-18 跨境订单：目的国 / 币种 / 平台原始订单号（ADR-007 存量库补列）
+                ("oms_order", "DestinationCountry", "TEXT NULL"),
+                ("oms_order", "CurrencyCode", "TEXT NULL"),
+                ("oms_order", "PlatformOrderNo", "TEXT NULL"),
                 ("oms_after_sale", "FinanceVoucherNo", "TEXT NULL"),
                 ("oms_after_sale", "WmsOutboundOrderId", "INTEGER NULL"),
                 ("oms_after_sale", "ApprovedAt", "TEXT NULL"),

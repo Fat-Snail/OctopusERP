@@ -11,9 +11,10 @@ namespace OctopusWMS.Api.Controllers;
 public class WarehouseController(WarehouseService svc) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? keyword, [FromQuery] string? status)
+    public async Task<IActionResult> List([FromQuery] string? keyword, [FromQuery] string? status,
+        [FromQuery] string? warehouseType, [FromQuery] string? countryCode)
     {
-        var data = await svc.GetListAsync(keyword, status);
+        var data = await svc.GetListAsync(keyword, status, warehouseType, countryCode);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

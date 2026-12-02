@@ -5,6 +5,7 @@ export interface InventoryRow {
   plmProductId: number
   productName: string
   sku: string | null
+  stockType: string
   quantity: number
   reservedQuantity: number
   availableQuantity: number
@@ -28,4 +29,5 @@ export interface AdjustInventoryRequest {
 export interface InventoryQuery {
   warehouseId?: number
   keyword?: string
+  stockType?: string
 }

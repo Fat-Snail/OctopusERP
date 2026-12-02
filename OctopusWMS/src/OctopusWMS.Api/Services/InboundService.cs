@@ -3,7 +3,7 @@ using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
-public class InboundService(WmsDbContext db)
+public class InboundService(WmsDbContext db, StockLedgerService ledger)
 {
     public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
     {
@@ -22,6 +22,7 @@ public class InboundService(WmsDbContext db)
     public async Task<WmsInboundOrder> CreateAsync(WmsInboundOrder req, long userId)
     {
         req.InboundCode = $"IN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}";
+        if (!StockTypes.IsValid(req.StockType)) req.StockType = StockTypes.DutyPaid;
         req.Status = "pending";
         req.CreatedBy = userId;
         req.CreatedAt = DateTime.UtcNow;
@@ -30,7 +31,7 @@ public class InboundService(WmsDbContext db)
         return req;
     }
 
-    public async Task<WmsInboundOrder?> ReceiveAsync(long id, List<(long ItemId, decimal ReceivedQty, long? LocationId)> receipts)
+    public async Task<WmsInboundOrder?> ReceiveAsync(long id, List<(long ItemId, decimal ReceivedQty, long? LocationId)> receipts, long userId = 1)
     {
         var order = await db.InboundOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.InboundId == id);
         if (order is null || order.Status == "completed") return null;
@@ -42,27 +43,12 @@ public class InboundService(WmsDbContext db)
             item.ReceivedQty = qty;
             item.LocationId = locId;
 
-            // Update inventory
-            var inv = await db.Inventories.FirstOrDefaultAsync(x => x.WarehouseId == order.WarehouseId && x.PlmProductId == item.PlmProductId && x.ProductName == item.ProductName);
-            if (inv is null)
-            {
-                db.Inventories.Add(new WmsInventory
-                {
-                    WarehouseId = order.WarehouseId,
-                    LocationId = locId,
-                    PlmProductId = item.PlmProductId,
-                    ProductName = item.ProductName,
-                    Spec = item.Spec,
-                    Unit = item.Unit,
-                    Quantity = qty,
-                    UpdatedAt = DateTime.UtcNow,
-                });
-            }
-            else
-            {
-                inv.Quantity += qty;
-                inv.UpdatedAt = DateTime.UtcNow;
-            }
+            // CB-11：按入库单的库存属性过账，保税/完税绝不合并，并留流水账
+            var inv = await ledger.FindAsync(order.WarehouseId, item.PlmProductId, item.ProductName,
+                order.StockType, locId, createIfMissing: true, spec: item.Spec, unit: item.Unit);
+            if (inv is null) continue; // 非法 StockType，不予过账
+            var (_, error) = await ledger.AdjustAsync(inv, qty, "INBOUND", order.InboundCode, "in", userId);
+            if (error is not null) continue;
         }
 
         order.Status = "completed";

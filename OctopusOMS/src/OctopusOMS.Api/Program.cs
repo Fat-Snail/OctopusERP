@@ -94,6 +94,15 @@ builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<Douyi
 // FR-16：京东 JOS adapter（仿真模式，凭证到位后切真实 API）
 builder.Services.AddSingleton<JosChannelAdapter>();
 builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<JosChannelAdapter>());
+// CB-18：跨境平台 adapter（Amazon / Shopify / TikTok / Temu，仿真模式）
+builder.Services.AddSingleton<AmazonChannelAdapter>();
+builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<AmazonChannelAdapter>());
+builder.Services.AddSingleton<ShopifyChannelAdapter>();
+builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<ShopifyChannelAdapter>());
+builder.Services.AddSingleton<TikTokChannelAdapter>();
+builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<TikTokChannelAdapter>());
+builder.Services.AddSingleton<TemuChannelAdapter>();
+builder.Services.AddSingleton<IChannelAdapter>(sp => sp.GetRequiredService<TemuChannelAdapter>());
 builder.Services.AddSingleton<ChannelAdapterFactory>();
 builder.Services.AddScoped<ChannelSyncService>();
 builder.Services.AddScoped<IInventoryPushClient>(sp => sp.GetRequiredService<ChannelSyncService>());

@@ -56,6 +56,54 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/stocktake/StocktakeView.vue'),
         meta: { title: '盘点管理' }
       },
+      {
+        path: 'customs-products',
+        name: 'CustomsProducts',
+        component: () => import('@/views/customs/CustomsProductView.vue'),
+        meta: { title: '商品跨境档案' }
+      },
+      {
+        path: 'sku-mappings',
+        name: 'SkuMappings',
+        component: () => import('@/views/sku-mapping/SkuMappingView.vue'),
+        meta: { title: '平台 SKU 映射' }
+      },
+      {
+        path: 'headway',
+        name: 'Headway',
+        component: () => import('@/views/headway/HeadwayView.vue'),
+        meta: { title: '头程运输单' }
+      },
+      {
+        path: 'asn',
+        name: 'Asn',
+        component: () => import('@/views/asn/AsnView.vue'),
+        meta: { title: 'ASN 预约到货' }
+      },
+      {
+        path: 'stock-ledger',
+        name: 'StockLedger',
+        component: () => import('@/views/stock-ledger/StockLedgerView.vue'),
+        meta: { title: '库存流水账' }
+      },
+      {
+        path: 'cross-border-stock',
+        name: 'CrossBorderStock',
+        component: () => import('@/views/cross-border-stock/CrossBorderInventoryView.vue'),
+        meta: { title: '跨境库存总览' }
+      },
+      {
+        path: 'fulfillment',
+        name: 'Fulfillment',
+        component: () => import('@/views/fulfillment/FulfillmentView.vue'),
+        meta: { title: '履约路由' }
+      },
+      {
+        path: 'shipping-labels',
+        name: 'ShippingLabels',
+        component: () => import('@/views/shipping-label/ShippingLabelView.vue'),
+        meta: { title: '国际面单' }
+      },
     ]
   },
   {

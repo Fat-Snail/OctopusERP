@@ -1,4 +1,4 @@
-export type StocktakeStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
+export type StocktakeStatus = 'pending' | 'in_progress' | 'completed' | 'applied' | 'cancelled'
 
 export interface StocktakeItemRow {
   itemId: number
@@ -15,6 +15,7 @@ export interface StocktakeListRow {
   stocktakeCode: string
   warehouseId: number
   warehouseName: string
+  stockType: string
   status: StocktakeStatus
   completedAt: string | null
   remark: string | null
@@ -33,4 +34,5 @@ export interface SubmitStocktakeRequest {
 export interface StocktakeQuery {
   warehouseId?: number
   status?: StocktakeStatus
+  stockType?: string
 }

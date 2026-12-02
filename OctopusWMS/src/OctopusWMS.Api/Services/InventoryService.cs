@@ -3,9 +3,9 @@ using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
-public class InventoryService(WmsDbContext db)
+public class InventoryService(WmsDbContext db, StockLedgerService ledger)
 {
-    public async Task<object> GetListAsync(long? warehouseId, string? keyword, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(long? warehouseId, string? keyword, int pageNum, int pageSize, string? stockType = null)
     {
         // 列表页需要仓库名/SKU/占用/可用量，实体本身没有这些字段，必须投影成前端契约 DTO。
         var q = from inv in db.Inventories
@@ -14,6 +14,8 @@ public class InventoryService(WmsDbContext db)
                 select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName };
         if (warehouseId.HasValue)
             q = q.Where(x => x.Inv.WarehouseId == warehouseId.Value);
+        if (!string.IsNullOrWhiteSpace(stockType))
+            q = q.Where(x => x.Inv.StockType == StockTypes.Normalize(stockType));
         if (!string.IsNullOrWhiteSpace(keyword))
             q = q.Where(x => x.Inv.ProductName.Contains(keyword)
                           || (x.Inv.ProductCode != null && x.Inv.ProductCode.Contains(keyword))
@@ -30,6 +32,7 @@ public class InventoryService(WmsDbContext db)
                 PlmProductId = x.Inv.PlmProductId,
                 ProductName = x.Inv.ProductName,
                 Sku = x.Inv.ProductCode,
+                StockType = x.Inv.StockType,
                 Quantity = x.Inv.Quantity,
                 ReservedQuantity = x.Inv.LockedQuantity,
                 AvailableQuantity = x.Inv.Quantity - x.Inv.LockedQuantity,
@@ -62,6 +65,7 @@ public class InventoryService(WmsDbContext db)
                    PlmProductId = inv.PlmProductId,
                    ProductName = inv.ProductName,
                    Sku = inv.ProductCode,
+                   StockType = inv.StockType,
                    Quantity = inv.Quantity,
                    ReservedQuantity = inv.LockedQuantity,
                    AvailableQuantity = inv.Quantity - inv.LockedQuantity,
@@ -74,8 +78,20 @@ public class InventoryService(WmsDbContext db)
     {
         var inv = await db.Inventories.FindAsync(inventoryId);
         if (inv is null) return null;
-        inv.Quantity += delta;
-        if (inv.Quantity < 0) inv.Quantity = 0;
+        var (_, error) = await ledger.AdjustAsync(inv, delta, "ADJUST", reason ?? "手动调整",
+            delta >= 0 ? "in" : "out");
+        if (error is not null) return null;
+        await db.SaveChangesAsync();
+        return inv;
+    }
+
+    /// <summary>CB-14：冻结/解冻占用量（不改变实物库存，冻结量不得超过库存量）。</summary>
+    public async Task<WmsInventory?> FreezeAsync(long inventoryId, decimal lockedQty)
+    {
+        var inv = await db.Inventories.FindAsync(inventoryId);
+        if (inv is null) return null;
+        if (lockedQty < 0 || lockedQty > inv.Quantity) return null;
+        inv.LockedQuantity = lockedQty;
         inv.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return inv;
@@ -114,6 +130,7 @@ public record InventoryListItem
     public long? PlmProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? Sku { get; set; }
+    public string StockType { get; set; } = "duty_paid";
     public decimal Quantity { get; set; }
     public decimal ReservedQuantity { get; set; }
     public decimal AvailableQuantity { get; set; }

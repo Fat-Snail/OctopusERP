@@ -11,8 +11,9 @@ import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
-import { getWarehouseList, createWarehouse, deleteWarehouse } from '@/api/warehouse'
-import type { WarehouseListRow, CreateWarehouseRequest, WarehouseStatus } from '@/api/warehouse/types'
+import { getWarehouseList, createWarehouse, updateWarehouse, deleteWarehouse } from '@/api/warehouse'
+import type { WarehouseListRow, CreateWarehouseRequest, WarehouseStatus, WarehouseType } from '@/api/warehouse/types'
+import { WAREHOUSE_TYPE_LABEL } from '@/api/warehouse/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 
 const rows = ref<WarehouseListRow[]>([])
@@ -23,6 +24,8 @@ const pageSize = 20
 
 const keyword = ref('')
 const statusFilter = ref<WarehouseStatus | ''>('')
+const typeFilter = ref<WarehouseType | ''>('')
+const countryFilter = ref('')
 
 async function loadData() {
   loading.value = true
@@ -32,6 +35,8 @@ async function loadData() {
       pageSize,
       keyword: keyword.value || undefined,
       status: statusFilter.value || undefined,
+      warehouseType: typeFilter.value || undefined,
+      countryCode: countryFilter.value.trim().toUpperCase() || undefined,
     })
     rows.value = result.rows
     total.value = result.total
@@ -43,13 +48,16 @@ async function loadData() {
 }
 
 function search() { pageNum.value = 1; loadData() }
-function reset() { keyword.value = ''; statusFilter.value = ''; pageNum.value = 1; loadData() }
+function reset() { keyword.value = ''; statusFilter.value = ''; typeFilter.value = ''; countryFilter.value = ''; pageNum.value = 1; loadData() }
 
 onMounted(loadData)
 
 const STORAGE_KEY = 'wms-warehouse-list-cols-v1'
 interface ColDef { key: string; label: string; defaultOn: boolean }
 const ALL_COL_DEFS: ColDef[] = [
+  { key: 'warehouseType', label: '仓类型', defaultOn: true },
+  { key: 'countryCode',   label: '国家/币种', defaultOn: true },
+  { key: 'customsRegime', label: '监管方式', defaultOn: false },
   { key: 'location',      label: '地址',   defaultOn: true },
   { key: 'contactPerson', label: '联系人', defaultOn: false },
   { key: 'status',        label: '状态',   defaultOn: true },
@@ -84,6 +92,12 @@ function statusBadgeClass(status: WarehouseStatus): string {
 
 const statusLabel: Record<WarehouseStatus, string> = { active: '启用', inactive: '停用' }
 
+function typeBadgeClass(type: WarehouseType): string {
+  return type === 'domestic'
+    ? 'bg-muted text-muted-foreground'
+    : 'bg-[color-mix(in_oklch,var(--primary)_14%,transparent)] text-[var(--primary)]'
+}
+
 const columnHelper = createColumnHelper<typeof features, WarehouseListRow>()
 const columns = columnHelper.columns([
   columnHelper.accessor('warehouseCode', {
@@ -97,6 +111,26 @@ const columns = columnHelper.columns([
     header: '仓库名称',
     cell: info => h('span', { class: 'font-medium text-foreground' }, info.getValue()),
     enableHiding: false,
+  }),
+  columnHelper.accessor('warehouseType', {
+    id: 'warehouseType',
+    header: '仓类型',
+    cell: info => h(
+      'span',
+      { class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${typeBadgeClass(info.getValue())}` },
+      WAREHOUSE_TYPE_LABEL[info.getValue()] ?? info.getValue()
+    ),
+  }),
+  columnHelper.display({
+    id: 'countryCode',
+    header: '国家/币种',
+    cell: ({ row }) => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' },
+      `${row.original.countryCode} · ${row.original.currencyCode}`),
+  }),
+  columnHelper.accessor('customsRegime', {
+    id: 'customsRegime',
+    header: '监管方式',
+    cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, info.getValue() ?? '—'),
   }),
   columnHelper.accessor('location', {
     id: 'location',
@@ -158,11 +192,22 @@ const form = ref<CreateWarehouseRequest>({
   contactPhone: '',
   status: 'active',
   remark: '',
+  warehouseType: 'domestic',
+  countryCode: 'CN',
+  currencyCode: 'CNY',
+  timeZone: 'Asia/Shanghai',
+  customsRegime: '',
+  eoriNo: '',
+  vatNo: '',
 })
 
 function openCreateDialog() {
   editingId.value = null
-  form.value = { warehouseName: '', location: '', contactPerson: '', contactPhone: '', status: 'active', remark: '' }
+  form.value = {
+    warehouseName: '', location: '', contactPerson: '', contactPhone: '',
+    status: 'active', remark: '', warehouseType: 'domestic', countryCode: 'CN',
+    currencyCode: 'CNY', timeZone: 'Asia/Shanghai', customsRegime: '', eoriNo: '', vatNo: '',
+  }
   dialogOpen.value = true
 }
 
@@ -174,6 +219,13 @@ function openEditDialog(row: WarehouseListRow) {
     contactPerson: row.contactPerson ?? '',
     contactPhone: row.contactPhone ?? '',
     status: row.status,
+    warehouseType: row.warehouseType ?? 'domestic',
+    countryCode: row.countryCode ?? 'CN',
+    currencyCode: row.currencyCode ?? 'CNY',
+    timeZone: row.timeZone ?? '',
+    customsRegime: row.customsRegime ?? '',
+    eoriNo: row.eoriNo ?? '',
+    vatNo: row.vatNo ?? '',
   }
   dialogOpen.value = true
 }
@@ -183,7 +235,11 @@ function closeDialog() { dialogOpen.value = false }
 async function handleSubmit() {
   if (!form.value.warehouseName.trim()) return
   try {
-    await createWarehouse(form.value)
+    if (editingId.value !== null) {
+      await updateWarehouse({ ...form.value, warehouseId: editingId.value })
+    } else {
+      await createWarehouse(form.value)
+    }
     closeDialog()
     loadData()
   } catch (e) { console.error(e) }
@@ -224,6 +280,20 @@ async function handleDelete(id: number) {
             @keyup.enter="search"
           />
         </div>
+        <select
+          v-model="typeFilter"
+          class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-3 text-[12px] text-foreground focus-visible:outline-none"
+          @change="search"
+        >
+          <option value="">全部仓型</option>
+          <option v-for="(label, value) in WAREHOUSE_TYPE_LABEL" :key="value" :value="value">{{ label }}</option>
+        </select>
+        <input
+          v-model="countryFilter"
+          placeholder="国家码（US/CN）"
+          class="h-[var(--row-h)] w-[130px] rounded-[var(--radius)] border border-input bg-background px-3 text-[12px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          @keyup.enter="search"
+        />
         <select
           v-model="statusFilter"
           class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-3 text-[12px] text-foreground focus-visible:outline-none"
@@ -356,6 +426,39 @@ async function handleDelete(id: number) {
               <option value="active">启用</option>
               <option value="inactive">停用</option>
             </select>
+          </div>
+          <div class="border-t border-border pt-3 text-[11px] text-muted-foreground">跨境属性</div>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-[12px] font-medium text-foreground mb-1.5">仓类型</label>
+              <select v-model="form.warehouseType" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
+                <option v-for="(label, value) in WAREHOUSE_TYPE_LABEL" :key="value" :value="value">{{ label }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium text-foreground mb-1.5">国家码</label>
+              <input v-model="form.countryCode" type="text" placeholder="CN / US / DE" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium text-foreground mb-1.5">币种</label>
+              <input v-model="form.currencyCode" type="text" placeholder="CNY / USD / EUR" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium text-foreground mb-1.5">时区</label>
+              <input v-model="form.timeZone" type="text" placeholder="Asia/Shanghai" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium text-foreground mb-1.5">监管方式</label>
+              <input v-model="form.customsRegime" type="text" placeholder="1210 / 9610 / 9810" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium text-foreground mb-1.5">EORI 号</label>
+              <input v-model="form.eoriNo" type="text" placeholder="选填" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium text-foreground mb-1.5">VAT 号</label>
+              <input v-model="form.vatNo" type="text" placeholder="选填" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+            </div>
           </div>
         </div>
         <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-border">

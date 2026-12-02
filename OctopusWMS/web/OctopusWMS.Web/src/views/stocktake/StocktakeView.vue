@@ -10,18 +10,25 @@ import {
 
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus } from '@lucide/vue'
-import { getStocktakeList } from '@/api/stocktake'
+import { getStocktakeList, createStocktake, applyStocktakeDiff } from '@/api/stocktake'
 import type { StocktakeListRow, StocktakeStatus } from '@/api/stocktake/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 
 const rows = ref<StocktakeListRow[]>([])
 const total = ref(0)
 const loading = ref(false)
+const stockTypeFilter = ref('')
+const createOpen = ref(false)
+const createWarehouseId = ref(1)
+const createStockType = ref('duty_paid')
+const STOCK_TYPE_LABEL: Record<string, string> = {
+  duty_paid: '完税', bonded: '保税', inspect: '待检', defect: '不良', return: '退运',
+}
 
 async function loadData() {
   loading.value = true
   try {
-    const result = await getStocktakeList({ pageNum: 1, pageSize: 50 })
+    const result = await getStocktakeList({ pageNum: 1, pageSize: 50, stockType: stockTypeFilter.value || undefined })
     rows.value = result.rows
     total.value = result.total
   } catch {
@@ -32,6 +39,17 @@ async function loadData() {
 }
 
 onMounted(loadData)
+
+async function handleCreate() {
+  await createStocktake(createWarehouseId.value, '', createStockType.value)
+  createOpen.value = false
+  await loadData()
+}
+
+async function handleApply(row: StocktakeListRow) {
+  await applyStocktakeDiff(row.stocktakeId)
+  await loadData()
+}
 
 function statusBadgeClass(status: StocktakeStatus): string {
   if (status === 'completed') return 'bg-[color-mix(in_oklch,var(--success)_14%,transparent)] text-[var(--success)]'
@@ -44,6 +62,7 @@ const statusLabel: Record<StocktakeStatus, string> = {
   pending: '待盘点',
   in_progress: '盘点中',
   completed: '已完成',
+  applied: '已过账',
   cancelled: '已取消',
 }
 
@@ -59,11 +78,17 @@ const columns = columnHelper.columns([
   }),
   columnHelper.accessor('status', {
     header: '状态',
-    cell: info => h(
-      'span',
-      { class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${statusBadgeClass(info.getValue())}` },
-      statusLabel[info.getValue()]
-    ),
+    cell: info => h('span', { class: 'inline-flex items-center gap-2' }, [
+      h('span', {
+        class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${statusBadgeClass(info.getValue())}`,
+      }, statusLabel[info.getValue()]),
+      info.getValue() === 'completed'
+        ? h('button', {
+            class: 'border-0 bg-transparent cursor-pointer text-primary text-[11px] hover:underline',
+            onClick: () => handleApply(info.row.original),
+          }, '差异过账')
+        : null,
+    ].filter(Boolean)),
   }),
   columnHelper.accessor('completedAt', {
     header: '完成时间',
@@ -90,8 +115,13 @@ const table = useTable({
   <div>
     <PageHeader title="盘点管理" :sub="`共 ${total} 条盘点单`">
       <template #actions>
+        <select v-model="stockTypeFilter" class="h-8 rounded-[var(--radius)] border border-input bg-card px-2 text-[12px] text-foreground focus-visible:outline-none" @change="loadData">
+          <option value="">全部属性</option>
+          <option v-for="(label, key) in STOCK_TYPE_LABEL" :key="key" :value="key">{{ label }}</option>
+        </select>
         <button
           class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium hover:brightness-105 transition-all cursor-pointer border-0"
+          @click="createOpen = true"
         >
           <Plus :size="13" />
           发起盘点
@@ -133,6 +163,28 @@ const table = useTable({
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <div v-if="createOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="createOpen = false">
+      <div class="w-full max-w-sm bg-card border border-border rounded-[var(--radius-lg)] shadow-xl p-5">
+        <h2 class="text-[15px] font-semibold text-foreground mb-4">发起盘点</h2>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-[12px] font-medium text-foreground mb-1.5">仓库 ID</label>
+            <input v-model.number="createWarehouseId" type="number" min="1" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium text-foreground mb-1.5">库存属性</label>
+            <select v-model="createStockType" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground">
+              <option v-for="(label, key) in STOCK_TYPE_LABEL" :key="key" :value="key">{{ label }}</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 mt-5">
+          <button class="h-8 px-4 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="createOpen = false">取消</button>
+          <button class="h-8 px-4 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="handleCreate">创建</button>
+        </div>
       </div>
     </div>
   </div>

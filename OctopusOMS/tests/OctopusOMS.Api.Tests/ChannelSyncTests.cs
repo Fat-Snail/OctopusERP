@@ -134,17 +134,35 @@ public class ChannelSyncTests : IClassFixture<OmsTestFactory>
     [Fact]
     public async Task Sync_ShopOnUnsupportedChannel_ReturnsFriendlyError()
     {
-        // AMAZON 尚未注册适配器（FR-18 跨境渠道待落地），验证未知渠道的明确报错
-        using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<OmsDbContext>();
-        var shopId = await db.Shops.Where(s => s.Channel!.ChannelCode == "AMAZON")
-            .Select(s => s.ShopId).FirstAsync();
+        // 验证未知渠道的明确报错。CB-18 已为 AMAZON 注册跨境适配器，
+        // 故临时插入一个未注册渠道的店铺，保持「不支持渠道」测试意图。
+        const string unknownCode = "UNREGISTERED-CHANNEL";
+        long shopId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OmsDbContext>();
+            var channel = await db.Channels.FirstOrDefaultAsync(c => c.ChannelCode == unknownCode);
+            if (channel == null)
+            {
+                channel = new OmsChannel { ChannelCode = unknownCode, ChannelName = "未注册渠道", ChannelType = "marketplace", Status = "active", CreatedAt = DateTime.UtcNow };
+                db.Channels.Add(channel);
+                await db.SaveChangesAsync();
+            }
+            var shop = await db.Shops.FirstOrDefaultAsync(s => s.ShopCode == "UNREG-SHOP");
+            if (shop == null)
+            {
+                shop = new OmsShop { ChannelId = channel.ChannelId, ShopCode = "UNREG-SHOP", ShopName = "未注册渠道店铺", Currency = "CNY", Status = "active", CreatedAt = DateTime.UtcNow };
+                db.Shops.Add(shop);
+                await db.SaveChangesAsync();
+            }
+            shopId = shop.ShopId;
+        }
 
         var resp = await _client.PostAsync($"/api/channel-sync/sync/{shopId}", null);
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(_json);
         doc!.RootElement.GetProperty("code").GetInt32().Should().Be(400);
-        doc.RootElement.GetProperty("msg").GetString().Should().Contain("AMAZON");
+        doc.RootElement.GetProperty("msg").GetString().Should().Contain(unknownCode);
         doc.RootElement.GetProperty("msg").GetString().Should().Contain("适配器");
     }
 

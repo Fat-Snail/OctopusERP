@@ -22,6 +22,10 @@ const pageNum = ref(1)
 const pageSize = 20
 
 const keyword = ref('')
+const stockTypeFilter = ref('')
+const STOCK_TYPES: Record<string, string> = {
+  duty_paid: '完税', bonded: '保税', inspect: '待检', defect: '不良', return: '退运',
+}
 
 async function loadData() {
   loading.value = true
@@ -30,6 +34,7 @@ async function loadData() {
       pageNum: pageNum.value,
       pageSize,
       keyword: keyword.value || undefined,
+      stockType: stockTypeFilter.value || undefined,
     })
     rows.value = result.rows
     total.value = result.total
@@ -41,13 +46,14 @@ async function loadData() {
 }
 
 function search() { pageNum.value = 1; loadData() }
-function reset() { keyword.value = ''; pageNum.value = 1; loadData() }
+function reset() { keyword.value = ''; stockTypeFilter.value = ''; pageNum.value = 1; loadData() }
 
 onMounted(loadData)
 
 const STORAGE_KEY = 'wms-inventory-list-cols-v1'
 interface ColDef { key: string; label: string; defaultOn: boolean }
 const ALL_COL_DEFS: ColDef[] = [
+  { key: 'stockType',        label: '库存属性', defaultOn: true },
   { key: 'sku',              label: 'SKU',    defaultOn: true },
   { key: 'quantity',         label: '库存量', defaultOn: true },
   { key: 'reservedQuantity', label: '已占用', defaultOn: false },
@@ -96,6 +102,13 @@ const columns = columnHelper.columns([
     header: '商品',
     cell: info => h('span', { class: 'font-medium text-foreground' }, info.getValue()),
     enableHiding: false,
+  }),
+  columnHelper.accessor('stockType', {
+    id: 'stockType',
+    header: '库存属性',
+    cell: info => h('span', {
+      class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${info.getValue() === 'bonded' ? 'bg-primary-soft text-primary-soft-fg' : 'bg-muted text-muted-foreground'}`,
+    }, STOCK_TYPES[info.getValue()] ?? info.getValue()),
   }),
   columnHelper.accessor('sku', {
     id: 'sku',
@@ -161,6 +174,14 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
             @keyup.enter="search"
           />
         </div>
+        <select
+          v-model="stockTypeFilter"
+          class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-2 text-[12px] text-foreground focus-visible:outline-none"
+          @change="search"
+        >
+          <option value="">全部库存属性</option>
+          <option v-for="(label, key) in STOCK_TYPES" :key="key" :value="key">{{ label }}</option>
+        </select>
         <button
           class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent"
           @click="search"

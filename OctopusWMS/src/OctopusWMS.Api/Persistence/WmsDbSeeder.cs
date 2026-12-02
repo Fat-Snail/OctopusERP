@@ -1,11 +1,107 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
+
 namespace OctopusWMS.Api.Persistence;
 
 public static class WmsDbSeeder
 {
     public static void Seed(WmsDbContext db)
     {
-        if (db.SyncUsers.Any()) return;
+        // ADR-007：列级自愈必须在早退之前执行，存量库也要补齐新列。
+        EnsureSchema(db);
+        // 基础种子只在新库执行一次，且必须单独落库：它带固定业务 ID，与新种子自增主键同批保存会撞 EF IdentityMap。
+        if (!db.SyncUsers.Any())
+        {
+            SeedBaseline(db);
+            db.SaveChanges();
+        }
+        // 存量库升级：把旧版自造商品标识就地迁移为真实 PLM 主数据引用（保留主键，避免关联断裂）。
+        MigrateLegacyDemoProductRefs(db);
+        db.SaveChanges();
+        // 演示数据按唯一键幂等补种，存量库重启后也能看到各栏目案例。
+        SeedCrossBorderDemo(db);
+        db.SaveChanges();
+    }
 
+    /// <summary>
+    /// 存量库升级：旧演示数据用自造商品名（智能手表/充电宝）配 PLM 4/5，与主数据不符。
+    /// 按旧业务键定位、就地更新为 DemoPlmCatalog 契约值；保留主键避免流水账/ASN 关联断裂；重复执行无操作。
+    /// </summary>
+    private static void MigrateLegacyDemoProductRefs(WmsDbContext db)
+    {
+        var tshirt = DemoPlmCatalog.Tshirt;
+        var dress = DemoPlmCatalog.Dress;
+
+        var oldWatch = db.Inventories.FirstOrDefault(x => x.ProductCode == "SKU-WATCH-S2");
+        if (oldWatch != null)
+        {
+            oldWatch.ProductCode = tshirt.SkuCode;
+            oldWatch.ProductName = tshirt.ProductName;
+            oldWatch.PlmProductId = tshirt.ProductId;
+            oldWatch.Spec = "红色 M 码";
+            oldWatch.Unit = "件";
+        }
+        var oldPower = db.Inventories.FirstOrDefault(x => x.ProductCode == "SKU-POWERBANK-01");
+        if (oldPower != null)
+        {
+            oldPower.ProductCode = dress.SkuCode;
+            oldPower.ProductName = dress.ProductName;
+            oldPower.PlmProductId = dress.ProductId;
+            oldPower.Spec = "白色 S 码";
+            oldPower.Unit = "件";
+        }
+
+        var customs4 = db.CustomsProducts.FirstOrDefault(x => x.PlmProductId == tshirt.ProductId);
+        if (customs4 != null)
+        {
+            customs4.ProductName = tshirt.ProductName; customs4.HsCode = tshirt.HsCode;
+            customs4.DeclareNameZh = tshirt.DeclareNameZh; customs4.DeclareNameEn = tshirt.DeclareNameEn;
+            customs4.Material = tshirt.Material; customs4.Usage = tshirt.Usage;
+            customs4.DeclareValue = tshirt.DeclareValue; customs4.GrossWeight = tshirt.GrossWeight;
+            customs4.NetWeight = tshirt.NetWeight; customs4.Length = tshirt.Length;
+            customs4.Width = tshirt.Width; customs4.Height = tshirt.Height;
+            customs4.BatteryFlag = false; customs4.HazardousFlag = false;
+            customs4.CertificationJson = tshirt.CertificationJson;
+        }
+        var customs5 = db.CustomsProducts.FirstOrDefault(x => x.PlmProductId == dress.ProductId);
+        if (customs5 != null)
+        {
+            customs5.ProductName = dress.ProductName; customs5.HsCode = dress.HsCode;
+            customs5.DeclareNameZh = dress.DeclareNameZh; customs5.DeclareNameEn = dress.DeclareNameEn;
+            customs5.Material = dress.Material; customs5.Usage = dress.Usage;
+            customs5.DeclareValue = dress.DeclareValue; customs5.GrossWeight = dress.GrossWeight;
+            customs5.NetWeight = dress.NetWeight; customs5.Length = dress.Length;
+            customs5.Width = dress.Width; customs5.Height = dress.Height;
+            customs5.BatteryFlag = false; customs5.HazardousFlag = false;
+            customs5.CertificationJson = dress.CertificationJson;
+        }
+
+        var mapWatch = db.SkuMappings.FirstOrDefault(x => x.PlatformSku == "ASIN-WATCH-S2");
+        if (mapWatch != null)
+        {
+            mapWatch.PlatformSku = $"ASIN-{tshirt.SkuCode}"; mapWatch.Asin = "B0DETSRED";
+            mapWatch.Msku = $"MSKU-{tshirt.SkuCode}"; mapWatch.Sku = tshirt.SkuCode;
+        }
+        var mapPower = db.SkuMappings.FirstOrDefault(x => x.PlatformSku == "SHOPIFY-PB-20K");
+        if (mapPower != null)
+        {
+            mapPower.PlatformSku = $"SHOPIFY-{dress.SkuCode}"; mapPower.Sku = dress.SkuCode;
+        }
+
+        foreach (var item in db.HeadwayItems.Where(x => x.ProductName == "便携充电宝"))
+            item.ProductName = dress.ProductName;
+        foreach (var item in db.AsnItems.Where(x => x.ProductName == "便携充电宝"))
+        {
+            item.ProductName = dress.ProductName;
+            item.ProductCode = dress.SkuCode;
+        }
+        foreach (var row in db.BondedLedgers.Where(x => x.ProductName == "便携充电宝" || x.ProductName == "智能手表 S2"))
+            row.ProductName = row.PlmProductId == tshirt.ProductId ? tshirt.ProductName : dress.ProductName;
+    }
+
+    /// <summary>新库基准种子：原有业务数据，保持不依赖演示数据。</summary>
+    private static void SeedBaseline(WmsDbContext db)
+    {
         db.SyncUsers.AddRange(
             new WmsSyncUser { Id = 1, UmcUserId = 1, UserName = "admin", NickName = "超级管理员", Email = "admin@octopus.com", Status = 1, LastSyncAt = DateTime.UtcNow },
             new WmsSyncUser { Id = 2, UmcUserId = 2, UserName = "zhangsan", NickName = "张三", Email = "zhangsan@octopus.com", Status = 1, LastSyncAt = DateTime.UtcNow },
@@ -15,7 +111,10 @@ public static class WmsDbSeeder
         db.Warehouses.AddRange(
             new WmsWarehouse { WarehouseId = 1, WarehouseCode = "WH-001", WarehouseName = "华南主仓", Address = "广东省深圳市宝安区工业路1号", Manager = "张三", Phone = "13800138001", Status = "active", Remark = "主要存储成品", CreatedAt = DateTime.UtcNow },
             new WmsWarehouse { WarehouseId = 2, WarehouseCode = "WH-002", WarehouseName = "华东备货仓", Address = "上海市嘉定区仓储路2号", Manager = "李四", Phone = "13800138002", Status = "active", Remark = "备货仓库", CreatedAt = DateTime.UtcNow },
-            new WmsWarehouse { WarehouseId = 3, WarehouseCode = "WH-003", WarehouseName = "原材料仓", Address = "广东省深圳市宝安区材料路3号", Manager = "admin", Phone = "13800138000", Status = "active", Remark = "存储原材料", CreatedAt = DateTime.UtcNow }
+            new WmsWarehouse { WarehouseId = 3, WarehouseCode = "WH-003", WarehouseName = "原材料仓", Address = "广东省深圳市宝安区材料路3号", Manager = "admin", Phone = "13800138000", Status = "active", Remark = "存储原材料", CreatedAt = DateTime.UtcNow },
+            // CB-01：跨境仓种子（美国海外仓 + 保税仓），用于演示仓域筛选与后续履约路由
+            new WmsWarehouse { WarehouseId = 4, WarehouseCode = "WH-US01", WarehouseName = "美西海外仓", Address = "California, USA", Manager = "admin", Phone = "13800138000", Status = "active", Remark = "跨境 B2C 直发", CreatedAt = DateTime.UtcNow, WarehouseType = "overseas", CountryCode = "US", CurrencyCode = "USD", TimeZone = "America/Los_Angeles", CustomsRegime = "9610", VatNo = "US-EIN-001" },
+            new WmsWarehouse { WarehouseId = 5, WarehouseCode = "WH-CN-BOND", WarehouseName = "深圳保税仓", Address = "广东省深圳市福田区保税区", Manager = "admin", Phone = "13800138000", Status = "active", Remark = "1210 保税跨境电商", CreatedAt = DateTime.UtcNow, WarehouseType = "bonded", CountryCode = "CN", CurrencyCode = "CNY", TimeZone = "Asia/Shanghai", CustomsRegime = "1210", EoriNo = "CN-EORI-001" }
         );
 
         db.Locations.AddRange(
@@ -92,6 +191,606 @@ public static class WmsDbSeeder
             new WmsBatch { BatchId = 3, BatchNo = "BATCH-MI14-202605", PlmProductId = 2, ProductName = "小米 14", ProductionDate = now.AddDays(-60), ExpireDate = now.AddDays(670), QcStatus = "passed", CreatedAt = now.AddDays(-60) }
         );
 
+        // CB-02：商品跨境档案（PLM 商品 1/2 建档，商品 3 无档案用于验证拦截）
+        if (!db.CustomsProducts.Any())
+        {
+            db.CustomsProducts.AddRange(
+                new WmsCustomsProduct
+                {
+                    PlmProductId = 1, ProductName = "iPhone 15 Pro", HsCode = "8517130000",
+                    DeclareNameZh = "智能手机", DeclareNameEn = "Smartphone", Material = "金属/玻璃",
+                    Usage = "移动通信", OriginCountry = "CN", DeclareValue = 5000m,
+                    GrossWeight = 0.25m, NetWeight = 0.2m, Length = 15m, Width = 7m, Height = 0.8m,
+                    BatteryFlag = true, HazardousFlag = true,
+                    CertificationJson = "{\"CE\":true,\"FCC\":true}", UpdatedAt = now,
+                },
+                new WmsCustomsProduct
+                {
+                    PlmProductId = 2, ProductName = "小米 14", HsCode = "8517130000",
+                    DeclareNameZh = "智能手机", DeclareNameEn = "Smartphone", Material = "金属/玻璃",
+                    Usage = "移动通信", OriginCountry = "CN", DeclareValue = 3000m,
+                    GrossWeight = 0.22m, NetWeight = 0.18m, Length = 15m, Width = 7m, Height = 0.8m,
+                    BatteryFlag = true, HazardousFlag = true, UpdatedAt = now,
+                }
+            );
+        }
+
+        // CB-03：平台 SKU 映射（同一本库 SKU 绑多平台 + 套装示例）
+        if (!db.SkuMappings.Any())
+        {
+            db.SkuMappings.AddRange(
+                new WmsSkuMapping { Platform = "AMAZON", ShopId = "", PlatformSku = "ASIN-B0CQ-TEST1", Asin = "B0CQTEST1", Msku = "MSKU-IPH-256", Fnsku = "FNSKU-001", Sku = "SKU-IPHONE15PRO-001", BarcodeType = "FNSKU", Barcode = "X001234567", BundleQty = 1, UpdatedAt = now },
+                new WmsSkuMapping { Platform = "SHOPIFY", ShopId = "", PlatformSku = "SHOPIFY-IPH-256", Sku = "SKU-IPHONE15PRO-001", BarcodeType = "EAN13", Barcode = "6901234567890", BundleQty = 1, UpdatedAt = now },
+                new WmsSkuMapping { Platform = "AMAZON", ShopId = "", PlatformSku = "ASIN-BUNDLE-2", Asin = "B0CQBUNDLE", Sku = "SKU-IPHONE15PRO-001", BarcodeType = "FNSKU", Barcode = "X009999999", BundleQty = 2, UpdatedAt = now }
+            );
+        }
+
+        // CB-07：头程运输单种子（海运在途 + 空运已到货）
+        if (!db.HeadwayShipments.Any())
+        {
+            db.HeadwayShipments.AddRange(
+                new WmsHeadwayShipment
+                {
+                    ShipmentId = 1,
+                    ShipmentNo = "HW-DEMO-0001", TransportMode = "sea", OriginWarehouseId = 1, DestinationWarehouseId = 4,
+                    Carrier = "SIM-Ocean", VesselOrFlight = "SIM-VOYAGE-01", BlNo = "BL-SIM-001", PackingListNo = "PL-SIM-001",
+                    PackageCount = 120, GrossWeight = 2400m, DepartureAt = now.AddDays(-3), Eta = now.AddDays(7),
+                    Status = "in_transit", Remark = "美西海外仓补货", CreatedAt = now.AddDays(-5),
+                    Items = new List<WmsHeadwayItem>
+                    {
+                        new() { PlmProductId = 1, ProductName = "iPhone 15 Pro", Quantity = 500, PackageCount = 80 },
+                        new() { PlmProductId = 2, ProductName = "小米 14", Quantity = 300, PackageCount = 40 },
+                    },
+                },
+                new WmsHeadwayShipment
+                {
+                    ShipmentId = 2,
+                    ShipmentNo = "HW-DEMO-0002", TransportMode = "air", OriginWarehouseId = 1, DestinationWarehouseId = 5,
+                    Carrier = "SIM-Air", VesselOrFlight = "SIM-FLIGHT-02", BlNo = "AWB-SIM-002", PackingListNo = "PL-SIM-002",
+                    PackageCount = 10, GrossWeight = 95m, DepartureAt = now.AddDays(-10), Eta = now.AddDays(-9),
+                    Status = "arrived", Remark = "保税仓首批入区", CreatedAt = now.AddDays(-12),
+                    Items = new List<WmsHeadwayItem>
+                    {
+                        new() { PlmProductId = 1, ProductName = "iPhone 15 Pro", Quantity = 100, PackageCount = 10 },
+                    },
+                }
+            );
+        }
+
+        // CB-10：ASN 预约到货（一票空运已到港待收、一票海运在途预约）
+        if (!db.Asns.Any())
+        {
+            db.Asns.AddRange(
+                new WmsAsn
+                {
+                    AsnId = 1,
+                    AsnNo = "ASN-DEMO-0001", HeadwayShipmentId = 2, WarehouseId = 5, StockType = "bonded",
+                    ExpectedArrivalAt = now.AddDays(-9), Status = "arrived", Remark = "保税仓首批入区", CreatedAt = now.AddDays(-10),
+                    Items = new List<WmsAsnItem>
+                    {
+                        new() { ItemId = 9001, PlmProductId = 1, ProductName = "iPhone 15 Pro", ProductCode = "SKU-IPHONE15PRO-001", ExpectedQty = 100 },
+                    },
+                },
+                new WmsAsn
+                {
+                    AsnId = 2,
+                    AsnNo = "ASN-DEMO-0002", HeadwayShipmentId = 1, WarehouseId = 4, StockType = "duty_paid",
+                    ExpectedArrivalAt = now.AddDays(7), Status = "scheduled", Remark = "美西海外仓补货", CreatedAt = now.AddDays(-2),
+                    Items = new List<WmsAsnItem>
+                    {
+                        new() { PlmProductId = 1, ProductName = "iPhone 15 Pro", ProductCode = "SKU-IPHONE15PRO-001", ExpectedQty = 500 },
+                        new() { PlmProductId = 2, ProductName = "小米 14", ProductCode = "SKU-MI14-001", ExpectedQty = 300 },
+                    },
+                }
+            );
+        }
+
+    }
+
+    /// <summary>
+    /// CB-DEMO：各栏目案例数据的幂等补种。
+    /// 必须在 Seed 的早退之前执行，保证存量库重启后也能看到案例；每项按唯一业务键判断，重复执行不重复插入。
+    /// 演示仓号独立（WH-DE01 / WH-CN-NINGBO），商品引用 PLM 真实主数据（见 DemoPlmCatalog），
+    /// 不触碰 PLM 1/2 的库存汇总断言。跨系统引用一律按业务键 SkuCode 从契约表取，不自造商品名。
+    /// </summary>
+    private static void SeedCrossBorderDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var tshirt = DemoPlmCatalog.Tshirt;      // PLM 4：纯棉圆领 T 恤 / TS-RED-M
+        var dress = DemoPlmCatalog.Dress;        // PLM 5：法式碎花连衣裙 / DR-WHT-S
+
+        // 栏目：仓库管理 / 跨境库存总览 —— 欧洲海外仓 + 宁波保税仓
+        // 主键一律交给数据库自增：存量库可能已占用 6/7，硬编码会撞主键并让整批种子回滚。
+        var deWarehouse = db.Warehouses.FirstOrDefault(x => x.WarehouseCode == "WH-DE01");
+        if (deWarehouse == null)
+        {
+            deWarehouse = new WmsWarehouse
+            {
+                WarehouseCode = "WH-DE01", WarehouseName = "德国海外仓", Address = "Düsseldorf, Germany",
+                Manager = "admin", Phone = "13800138000", Status = "active", Remark = "欧盟 B2C 海外仓（演示）", CreatedAt = now,
+                WarehouseType = "overseas", CountryCode = "DE", CurrencyCode = "EUR", TimeZone = "Europe/Berlin",
+                CustomsRegime = "9610", VatNo = "DE-VAT-DEMO01",
+            };
+            db.Warehouses.Add(deWarehouse);
+        }
+        var bondedWarehouse = db.Warehouses.FirstOrDefault(x => x.WarehouseCode == "WH-CN-NINGBO");
+        if (bondedWarehouse == null)
+        {
+            bondedWarehouse = new WmsWarehouse
+            {
+                WarehouseCode = "WH-CN-NINGBO", WarehouseName = "宁波保税仓", Address = "浙江省宁波市保税区",
+                Manager = "admin", Phone = "13800138000", Status = "active", Remark = "1210 保税备货（演示）", CreatedAt = now,
+                WarehouseType = "bonded", CountryCode = "CN", CurrencyCode = "CNY", TimeZone = "Asia/Shanghai",
+                CustomsRegime = "1210", EoriNo = "CN-EORI-DEMO07",
+            };
+            db.Warehouses.Add(bondedWarehouse);
+        }
+        db.SaveChanges(); // 先拿到真实 WarehouseId，供库存/头程/ASN 引用
+
+        // 栏目：库存查询 / 跨境库存总览 —— 完税 + 保税两类库存各一条（主键自增，仓库引用真实 ID）
+        var tshirtInventory = db.Inventories.FirstOrDefault(x => x.ProductCode == tshirt.SkuCode);
+        if (tshirtInventory == null)
+        {
+            tshirtInventory = new WmsInventory
+            {
+                WarehouseId = deWarehouse.WarehouseId, PlmProductId = tshirt.ProductId, ProductName = tshirt.ProductName,
+                ProductCode = tshirt.SkuCode, Spec = "红色 M 码", Unit = "件", StockType = "duty_paid",
+                Quantity = 320, LockedQuantity = 20, SafetyStock = 50, UpdatedAt = now,
+            };
+            db.Inventories.Add(tshirtInventory);
+        }
+        var dressInventory = db.Inventories.FirstOrDefault(x => x.ProductCode == dress.SkuCode);
+        if (dressInventory == null)
+        {
+            dressInventory = new WmsInventory
+            {
+                WarehouseId = bondedWarehouse.WarehouseId, PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                ProductCode = dress.SkuCode, Spec = "白色 S 码", Unit = "件", StockType = "bonded",
+                Quantity = 200, LockedQuantity = 0, SafetyStock = 30, UpdatedAt = now,
+            };
+            db.Inventories.Add(dressInventory);
+        }
+
+        // 栏目：商品跨境档案 —— PLM 4/5 建档，要素与_PLM 主数据一致（见 DemoPlmCatalog）；PLM 3 刻意不建档做拦截演示
+        if (!db.CustomsProducts.Any(x => x.PlmProductId == tshirt.ProductId))
+            db.CustomsProducts.Add(new WmsCustomsProduct
+            {
+                PlmProductId = tshirt.ProductId, ProductName = tshirt.ProductName, HsCode = tshirt.HsCode,
+                DeclareNameZh = tshirt.DeclareNameZh, DeclareNameEn = tshirt.DeclareNameEn, Material = tshirt.Material,
+                Usage = tshirt.Usage, OriginCountry = "CN", DeclareValue = tshirt.DeclareValue,
+                GrossWeight = tshirt.GrossWeight, NetWeight = tshirt.NetWeight, Length = tshirt.Length,
+                Width = tshirt.Width, Height = tshirt.Height,
+                BatteryFlag = false, HazardousFlag = false,
+                CertificationJson = tshirt.CertificationJson, UpdatedAt = now,
+            });
+        if (!db.CustomsProducts.Any(x => x.PlmProductId == dress.ProductId))
+            db.CustomsProducts.Add(new WmsCustomsProduct
+            {
+                PlmProductId = dress.ProductId, ProductName = dress.ProductName, HsCode = dress.HsCode,
+                DeclareNameZh = dress.DeclareNameZh, DeclareNameEn = dress.DeclareNameEn, Material = dress.Material,
+                Usage = dress.Usage, OriginCountry = "CN", DeclareValue = dress.DeclareValue,
+                GrossWeight = dress.GrossWeight, NetWeight = dress.NetWeight, Length = dress.Length,
+                Width = dress.Width, Height = dress.Height,
+                BatteryFlag = false, HazardousFlag = false,
+                CertificationJson = dress.CertificationJson, UpdatedAt = now,
+            });
+
+        // 栏目：平台 SKU 映射 —— 平台 SKU 锚定 PLM SkuCode（跨系统引用按业务键，不自造编码）
+        if (!db.SkuMappings.Any(x => x.PlatformSku == $"ASIN-{tshirt.SkuCode}"))
+            db.SkuMappings.Add(new WmsSkuMapping
+            {
+                Platform = "AMAZON", ShopId = "DE-STORE", PlatformSku = $"ASIN-{tshirt.SkuCode}", Asin = "B0DETSRED",
+                Msku = $"MSKU-{tshirt.SkuCode}", Fnsku = "FNSKU-TSRED01", Sku = tshirt.SkuCode,
+                BarcodeType = "FNSKU", Barcode = "X002022001", BundleQty = 1, UpdatedAt = now,
+            });
+        if (!db.SkuMappings.Any(x => x.PlatformSku == $"SHOPIFY-{dress.SkuCode}"))
+            db.SkuMappings.Add(new WmsSkuMapping
+            {
+                Platform = "SHOPIFY", ShopId = "EU-SHOP", PlatformSku = $"SHOPIFY-{dress.SkuCode}",
+                Sku = dress.SkuCode, BarcodeType = "EAN13", Barcode = "6902222222222",
+                BundleQty = 1, UpdatedAt = now,
+            });
+
+        // 栏目：头程运输单 —— 中欧班列在途（为跨境库存总览提供在途案例）
+        var headway = db.HeadwayShipments.FirstOrDefault(x => x.ShipmentNo == "HW-DEMO-0003");
+        if (headway == null)
+        {
+            headway = new WmsHeadwayShipment
+            {
+                ShipmentNo = "HW-DEMO-0003", TransportMode = "rail",
+                OriginWarehouseId = 2, DestinationWarehouseId = bondedWarehouse.WarehouseId,
+                Carrier = "SIM-Rail", VesselOrFlight = "SIM-RAIL-03",
+                BlNo = "RB-SIM-003", PackingListNo = "PL-SIM-003", PackageCount = 30, GrossWeight = 620m,
+                DepartureAt = now.AddDays(-2), Eta = now.AddDays(12), Status = "in_transit",
+                Remark = "中欧班列保税补货（演示）", CreatedAt = now.AddDays(-4),
+                Items = new List<WmsHeadwayItem>
+                {
+                    new() { PlmProductId = dress.ProductId, ProductName = dress.ProductName, Quantity = 150, PackageCount = 30 },
+                },
+            };
+            db.HeadwayShipments.Add(headway);
+        }
+
+        // 栏目：ASN 预约到货 —— 在途预约 + 带差异的已到港单（自包含，不依赖基础 ASN）
+        var asnScheduled = db.Asns.FirstOrDefault(x => x.AsnNo == "ASN-DEMO-0003");
+        if (asnScheduled == null)
+        {
+            asnScheduled = new WmsAsn
+            {
+                AsnNo = "ASN-DEMO-0003", HeadwayShipmentId = headway.ShipmentId,
+                WarehouseId = bondedWarehouse.WarehouseId,
+                StockType = "bonded", ExpectedArrivalAt = now.AddDays(12), Status = "scheduled",
+                Remark = "中欧班列保税到货预约（演示）", CreatedAt = now.AddDays(-3),
+                Items = new List<WmsAsnItem>
+                {
+                    new() { PlmProductId = dress.ProductId, ProductName = dress.ProductName, ProductCode = dress.SkuCode, ExpectedQty = 150 },
+                },
+            };
+            db.Asns.Add(asnScheduled);
+        }
+        var asnReceiving = db.Asns.FirstOrDefault(x => x.AsnNo == "ASN-DEMO-0004");
+        if (asnReceiving == null)
+        {
+            asnReceiving = new WmsAsn
+            {
+                AsnNo = "ASN-DEMO-0004", WarehouseId = bondedWarehouse.WarehouseId, StockType = "bonded",
+                ExpectedArrivalAt = now.AddDays(-6), Status = "receiving",
+                Remark = "保税到货短装待确认（演示）", CreatedAt = now.AddDays(-8),
+                Items = new List<WmsAsnItem>
+                {
+                    new() { PlmProductId = dress.ProductId, ProductName = dress.ProductName, ProductCode = dress.SkuCode, ExpectedQty = 100, ReceivedQty = 98 },
+                },
+            };
+            db.Asns.Add(asnReceiving);
+        }
+        db.SaveChanges(); // 拿到真实 InventoryId / ShipmentId / AsnId / AsnItemId 后再写关联单据
+
+        // 栏目：ASN 差异收货 —— 短装 2 件待确认（引用本单真实 item ID）
+        if (!db.ReceivingDiffs.Any(x => x.Reason == "承运商装卸短装（演示）"))
+        {
+            var diffItem = db.AsnItems.First(x => x.AsnId == asnReceiving.AsnId);
+            db.ReceivingDiffs.Add(new WmsReceivingDiff
+            {
+                AsnId = asnReceiving.AsnId, AsnItemId = diffItem.ItemId, DiffType = "short", DiffQty = 2m,
+                Reason = "承运商装卸短装（演示）", Status = "pending", CreatedAt = now.AddDays(-6),
+            });
+        }
+
+        // 栏目：库存流水账 —— 保税 3 笔 + 完税 2 笔，余额与示例库存一致
+        if (!db.BondedLedgers.Any(x => x.RefNo == "ASN-DEMO-0005"))
+        {
+            db.BondedLedgers.AddRange(
+                new WmsBondedLedger
+                {
+                    WarehouseId = bondedWarehouse.WarehouseId, InventoryId = dressInventory.InventoryId, PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                    StockType = "bonded", CustomsRegime = "1210", ChangeType = "in", Quantity = 150m, BalanceAfter = 150m,
+                    RefType = "ASN", RefNo = "ASN-DEMO-0005", OperatorId = 1, Remark = "保税首批入区（演示）", CreatedAt = now.AddDays(-6),
+                },
+                new WmsBondedLedger
+                {
+                    WarehouseId = bondedWarehouse.WarehouseId, InventoryId = dressInventory.InventoryId, PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                    StockType = "bonded", CustomsRegime = "1210", ChangeType = "transfer", Quantity = 80m, BalanceAfter = 230m,
+                    RefType = "MOVE", RefNo = "MV-DEMO-0001", OperatorId = 1, Remark = "仓内移库转入（演示）", CreatedAt = now.AddDays(-4),
+                },
+                new WmsBondedLedger
+                {
+                    WarehouseId = bondedWarehouse.WarehouseId, InventoryId = dressInventory.InventoryId, PlmProductId = dress.ProductId, ProductName = dress.ProductName,
+                    StockType = "bonded", CustomsRegime = "1210", ChangeType = "out", Quantity = -30m, BalanceAfter = 200m,
+                    RefType = "OUTBOUND", RefNo = "OUT-DEMO-0001", OperatorId = 2, Remark = "保税出库核销（演示）", CreatedAt = now.AddDays(-2),
+                },
+                new WmsBondedLedger
+                {
+                    WarehouseId = deWarehouse.WarehouseId, InventoryId = tshirtInventory.InventoryId, PlmProductId = tshirt.ProductId, ProductName = tshirt.ProductName,
+                    StockType = "duty_paid", CustomsRegime = "9610", ChangeType = "in", Quantity = 400m, BalanceAfter = 400m,
+                    RefType = "INBOUND", RefNo = "IN-DEMO-0001", OperatorId = 2, Remark = "海外仓首批到货（演示）", CreatedAt = now.AddDays(-7),
+                },
+                new WmsBondedLedger
+                {
+                    WarehouseId = deWarehouse.WarehouseId, InventoryId = tshirtInventory.InventoryId, PlmProductId = tshirt.ProductId, ProductName = tshirt.ProductName,
+                    StockType = "duty_paid", CustomsRegime = "9610", ChangeType = "out", Quantity = -80m, BalanceAfter = 320m,
+                    RefType = "OUTBOUND", RefNo = "OUT-DEMO-0002", OperatorId = 2, Remark = "渠道销售出库（演示）", CreatedAt = now.AddDays(-1),
+                }
+            );
+        }
+
+        // 栏目：履约路由规则 —— 美国订单优先海外仓、德国订单优先保税仓（权重/下限演示）
+        if (!db.FulfillmentRules.Any(x => x.RuleName == "美国订单优先海外仓（演示）"))
+        {
+            db.FulfillmentRules.AddRange(
+                new WmsFulfillmentRule
+                {
+                    RuleName = "美国订单优先海外仓（演示）", DestinationCountry = "US", WarehouseType = "overseas",
+                    Priority = 100, WeightLeadTime = 50, WeightShippingCost = 30, WeightTax = 20, MinAvailableQty = 1,
+                    IsActive = "1", Remark = "US 订单命中海外仓；时效优先", CreatedAt = now, UpdatedAt = now,
+                },
+                new WmsFulfillmentRule
+                {
+                    RuleName = "德国订单优先保税仓（演示）", DestinationCountry = "DE", WarehouseType = "bonded",
+                    Priority = 100, WeightLeadTime = 30, WeightShippingCost = 20, WeightTax = 50, MinAvailableQty = 1,
+                    IsActive = "1", Remark = "DE 订单命中保税仓；税费优先", CreatedAt = now, UpdatedAt = now,
+                });
+        }
+
         db.SaveChanges();
+    }
+
+    /// <summary>
+    /// CB-01 跨境仓域列级自愈（ADR-007）：EnsureCreated 只对新库建全列，存量库需补齐仓库表跨境字段。
+    /// </summary>
+    private static void EnsureSchema(WmsDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            // CB-02：存量库新建商品跨境档案表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_customs_product (
+    CustomsProductId INTEGER PRIMARY KEY AUTOINCREMENT,
+    PlmProductId INTEGER NOT NULL,
+    ProductName TEXT NOT NULL,
+    HsCode TEXT NOT NULL,
+    DeclareNameZh TEXT NOT NULL,
+    DeclareNameEn TEXT NOT NULL,
+    Material TEXT NULL,
+    Usage TEXT NULL,
+    OriginCountry TEXT NOT NULL DEFAULT 'CN',
+    DeclareValue DECIMAL(18,4) NOT NULL DEFAULT 0,
+    GrossWeight DECIMAL(18,4) NOT NULL DEFAULT 0,
+    NetWeight DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Length DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Width DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Height DECIMAL(18,4) NOT NULL DEFAULT 0,
+    BatteryFlag INTEGER NOT NULL DEFAULT 0,
+    HazardousFlag INTEGER NOT NULL DEFAULT 0,
+    CertificationJson TEXT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_customs_product_plm ON wms_customs_product(PlmProductId);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-03：存量库新建平台 SKU 映射表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_sku_mapping (
+    MappingId INTEGER PRIMARY KEY AUTOINCREMENT,
+    Platform TEXT NOT NULL,
+    ShopId TEXT NOT NULL DEFAULT '',
+    PlatformSku TEXT NOT NULL,
+    Msku TEXT NULL,
+    Fnsku TEXT NULL,
+    Asin TEXT NULL,
+    Sku TEXT NOT NULL,
+    BarcodeType TEXT NOT NULL DEFAULT 'EAN13',
+    Barcode TEXT NULL,
+    BundleQty INTEGER NOT NULL DEFAULT 1,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_sku_mapping_key ON wms_sku_mapping(Platform, ShopId, PlatformSku);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-07：存量库新建头程运输单与明细表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_headway_shipment (
+    ShipmentId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ShipmentNo TEXT NOT NULL,
+    TransportMode TEXT NOT NULL DEFAULT 'sea',
+    OriginWarehouseId INTEGER NOT NULL,
+    DestinationWarehouseId INTEGER NOT NULL,
+    Carrier TEXT NULL,
+    VesselOrFlight TEXT NULL,
+    BlNo TEXT NULL,
+    PackingListNo TEXT NULL,
+    PackageCount INTEGER NOT NULL DEFAULT 0,
+    GrossWeight DECIMAL(18,4) NOT NULL DEFAULT 0,
+    DepartureAt TEXT NULL,
+    Eta TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'planned',
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_headway_shipment_no ON wms_headway_shipment(ShipmentNo);
+CREATE TABLE IF NOT EXISTS wms_headway_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ShipmentId INTEGER NOT NULL,
+    PlmProductId INTEGER NULL,
+    ProductName TEXT NOT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    PackageCount INTEGER NOT NULL DEFAULT 0
+);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-10：存量库新建 ASN / 差异表，并补齐入库单的 AsnId 列
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_asn (
+    AsnId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AsnNo TEXT NOT NULL,
+    HeadwayShipmentId INTEGER NULL,
+    WarehouseId INTEGER NOT NULL,
+    StockType TEXT NOT NULL DEFAULT 'duty_paid',
+    ExpectedArrivalAt TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'scheduled',
+    InboundOrderId INTEGER NULL,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_asn_no ON wms_asn(AsnNo);
+CREATE TABLE IF NOT EXISTS wms_asn_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AsnId INTEGER NOT NULL,
+    PlmProductId INTEGER NULL,
+    ProductName TEXT NOT NULL,
+    ProductCode TEXT NULL,
+    ExpectedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ReceivedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    DamageQty DECIMAL(18,4) NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS wms_receiving_diff (
+    DiffId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AsnId INTEGER NOT NULL,
+    AsnItemId INTEGER NOT NULL,
+    DiffType TEXT NOT NULL DEFAULT 'short',
+    DiffQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Reason TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    ConfirmedBy INTEGER NULL,
+    ConfirmedAt TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-11：存量库新建库存流水账（保税/完税共用一张账，按 StockType 区分）
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_bonded_ledger (
+    LedgerId INTEGER PRIMARY KEY AUTOINCREMENT,
+    WarehouseId INTEGER NOT NULL,
+    InventoryId INTEGER NOT NULL,
+    PlmProductId INTEGER NULL,
+    ProductName TEXT NOT NULL,
+    StockType TEXT NOT NULL DEFAULT 'duty_paid',
+    CustomsRegime TEXT NOT NULL DEFAULT '',
+    ChangeType TEXT NOT NULL DEFAULT 'in',
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    BalanceAfter DECIMAL(18,4) NOT NULL DEFAULT 0,
+    RefType TEXT NOT NULL,
+    RefNo TEXT NOT NULL,
+    OperatorId INTEGER NULL,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_bonded_ledger_scope ON wms_bonded_ledger(WarehouseId, StockType, PlmProductId);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-19：存量库新建履约路由规则表与选仓审计表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_fulfillment_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RuleName TEXT NOT NULL,
+    DestinationCountry TEXT NOT NULL DEFAULT '*',
+    WarehouseType TEXT NOT NULL DEFAULT '*',
+    Priority INTEGER NOT NULL DEFAULT 0,
+    WeightLeadTime INTEGER NOT NULL DEFAULT 40,
+    WeightShippingCost INTEGER NOT NULL DEFAULT 30,
+    WeightTax INTEGER NOT NULL DEFAULT 30,
+    MinAvailableQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    IsActive TEXT NOT NULL DEFAULT '1',
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_fulfillment_rule_match ON wms_fulfillment_rule(DestinationCountry, IsActive, Priority);
+
+CREATE TABLE IF NOT EXISTS wms_fulfillment_audit (
+    AuditId INTEGER PRIMARY KEY AUTOINCREMENT,
+    OrderNo TEXT NOT NULL,
+    DestinationCountry TEXT NOT NULL,
+    RuleId INTEGER NULL,
+    RuleName TEXT NULL,
+    SelectedWarehouseId INTEGER NULL,
+    SelectedWarehouseName TEXT NULL,
+    CandidatesJson TEXT NOT NULL DEFAULT '[]',
+    Result TEXT NOT NULL DEFAULT 'matched',
+    Reason TEXT NULL,
+    OperatorId INTEGER NOT NULL DEFAULT 0,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_fulfillment_audit_order ON wms_fulfillment_audit(OrderNo);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-21：存量库新建国际面单表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_shipping_label (
+    LabelId INTEGER PRIMARY KEY AUTOINCREMENT,
+    LabelNo TEXT NOT NULL,
+    OutboundId INTEGER NOT NULL,
+    OutboundCode TEXT NOT NULL,
+    TrackingNo TEXT NOT NULL,
+    Carrier TEXT NOT NULL,
+    LabelUrl TEXT NOT NULL,
+    CustomsDocsJson TEXT NOT NULL DEFAULT '{}',
+    DestinationCountry TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'created',
+    ShippedAt TEXT NULL,
+    DeliveredAt TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_shipping_label_outbound ON wms_shipping_label(OutboundId);";
+                cmd.ExecuteNonQuery();
+            }
+
+            foreach (var (table, col, def) in new[]
+            {
+                ("wms_warehouse", "WarehouseType", "TEXT NOT NULL DEFAULT 'domestic'"),
+                ("wms_warehouse", "CountryCode", "TEXT NOT NULL DEFAULT 'CN'"),
+                ("wms_warehouse", "CurrencyCode", "TEXT NOT NULL DEFAULT 'CNY'"),
+                ("wms_warehouse", "TimeZone", "TEXT NULL"),
+                ("wms_warehouse", "CustomsRegime", "TEXT NULL"),
+                ("wms_warehouse", "EoriNo", "TEXT NULL"),
+                ("wms_warehouse", "VatNo", "TEXT NULL"),
+                ("wms_inbound_order", "AsnId", "INTEGER NULL"),
+                ("wms_asn_item", "DamageQty", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
+                ("wms_inventory", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                ("wms_inbound_order", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                ("wms_outbound_order", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                ("wms_transfer", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                ("wms_stocktake", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                ("wms_stocktake_item", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                // CB-20 跨境出库：申报快照 / 打包称重 / 多包裹 / 目的国
+                ("wms_outbound_order", "DeclareInfoJson", "TEXT NULL"),
+                ("wms_outbound_order", "PackageWeight", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
+                ("wms_outbound_order", "PackageVolume", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
+                ("wms_outbound_order", "ParcelCount", "INTEGER NOT NULL DEFAULT 1"),
+                ("wms_outbound_order", "DestinationCountry", "TEXT NULL"),
+            })
+            {
+                if (!TableExists(conn, table) || ColumnExists(conn, table, col)) continue;
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {col} {def}";
+                cmd.ExecuteNonQuery();
+            }
+        }
+        finally
+        {
+            if (!wasOpen) conn.Close();
+        }
+    }
+
+    private static bool TableExists(IDbConnection conn, string table)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name";
+        var p = cmd.CreateParameter(); p.ParameterName = "$name"; p.Value = table; cmd.Parameters.Add(p);
+        return Convert.ToInt64(cmd.ExecuteScalar()) > 0;
+    }
+
+    private static bool ColumnExists(IDbConnection conn, string table, string column)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info({table})";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            if (string.Equals(r["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 }
