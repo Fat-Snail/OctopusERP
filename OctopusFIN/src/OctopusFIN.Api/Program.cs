@@ -126,6 +126,13 @@ using (var scope = app.Services.CreateScope())
 
 app.UseMiddleware<OctopusFIN.Api.Middleware.GlobalExceptionMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+// FIN 仅被动接收 webhook，无主动出站链路；端点保留空集便于网关统一聚合
+app.MapGet("/health/cross-system", () => Results.Ok(new
+{
+    code = 200,
+    msg = "ok",
+    data = OctopusCommon.Security.CrossSystemStatus.Snapshot("FIN"),
+})).AllowAnonymous();
 app.Use(async (ctx, next) => { ctx.Request.EnableBuffering(); await next(); });
 app.UseSwagger();
 app.UseSwaggerUI();

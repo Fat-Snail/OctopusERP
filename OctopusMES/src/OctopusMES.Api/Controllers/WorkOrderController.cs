@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Linking;
 using OctopusMES.Api.Filters;
 using OctopusMES.Api.Persistence;
 using OctopusMES.Api.Services;
@@ -9,7 +10,7 @@ namespace OctopusMES.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/workorder")]
-public class WorkOrderController(WorkOrderService svc) : ControllerBase
+public class WorkOrderController(WorkOrderService svc, PlmProductService plmProducts) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -25,6 +26,39 @@ public class WorkOrderController(WorkOrderService svc) : ControllerBase
     {
         var data = await svc.GetByIdAsync(id);
         if (data is null) return Ok(new { code = 404, msg = "工单不存在", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>工单详情聚合 PLM 商品主数据（规格/SKU/成本/上下架态）+ 跳转链接。</summary>
+    [HttpGet("{id}/plm-product")]
+    public async Task<IActionResult> GetPlmProduct(long id)
+    {
+        var order = await svc.GetByIdAsync(id);
+        if (order is null) return Ok(new { code = 404, msg = "工单不存在", data = (object?)null });
+
+        var product = order.PlmProductId.HasValue
+            ? await plmProducts.GetAsync(order.PlmProductId.Value)
+            : null;
+        var links = new List<RelatedLink>();
+        if (order.PlmProductId.HasValue)
+            links.Add(new RelatedLink("PLM", "product", order.PlmProductId.Value.ToString(),
+                product?.ProductName ?? order.ProductName, SystemUrls.Product(order.PlmProductId.Value)));
+
+        var data = new
+        {
+            workOrderId = order.WorkOrderId,
+            workOrderCode = order.WorkOrderCode,
+            plmProductId = order.PlmProductId,
+            productName = order.ProductName,
+            spec = order.Spec,
+            plannedQty = order.PlannedQty,
+            completedQty = order.CompletedQty,
+            status = order.Status,
+            product,
+            hasPlmLink = order.PlmProductId.HasValue,
+            plmAvailable = product is not null,
+            links,
+        };
         return Ok(new { code = 200, msg = "ok", data });
     }
 

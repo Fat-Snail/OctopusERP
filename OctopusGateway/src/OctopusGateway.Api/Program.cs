@@ -188,10 +188,13 @@ app.MapGet("/health/full", async (ObservabilityService svc, CancellationToken ct
     return Results.Json(new { code = httpStatus, msg = result.Overall, data = result }, statusCode: httpStatus);
 }).AllowAnonymous();
 
-// v1.5.5 /octopus/diagnostics：运行时诊断快照（版本/环境/运行时长/路由拓扑，无密钥）
-app.MapGet("/octopus/diagnostics", (ObservabilityService svc) =>
-    Results.Ok(new { code = 200, msg = "ok", data = svc.GetDiagnostics() }))
-    .AllowAnonymous();
+// v1.5.5 /octopus/diagnostics：运行时诊断快照（版本/环境/运行时长/路由拓扑/跨系统链路状态，无密钥）
+app.MapGet("/octopus/diagnostics", async (ObservabilityService svc, CancellationToken ct) =>
+{
+    var snapshot = svc.GetDiagnostics();
+    snapshot["crossSystem"] = await svc.GetCrossSystemDiagnosticsAsync(ct);
+    return Results.Ok(new { code = 200, msg = "ok", data = snapshot });
+}).AllowAnonymous();
 
 // FR-12：跨系统审计查询（需认证，防止审计数据匿名可读）
 app.MapGet("/octopus/audit", (

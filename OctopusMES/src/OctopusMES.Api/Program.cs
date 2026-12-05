@@ -70,6 +70,7 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<WebhookSender>();
+builder.Services.AddScoped<PlmProductService>();
 builder.Services.AddScoped<IOaFlowClient, HttpOaFlowClient>();
 builder.Services.AddScoped<IPlmSyncAlertSink, PlmSyncAlertSink>();
 
@@ -126,6 +127,17 @@ app.Use(async (ctx, next) => { ctx.Request.EnableBuffering(); await next(); });
 
 app.UseMiddleware<OctopusMES.Api.Middleware.GlobalExceptionMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+// 跨系统链路配置可见性：启动 Warning + 运行时可查（网关诊断端点聚合）
+var mesLinkLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CrossSystemStatus");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, mesLinkLogger, "MES", "PLM", "Webhooks:PlmBaseUrl");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, mesLinkLogger, "MES", "WMS", "Webhooks:WmsBaseUrl");
+app.MapGet("/health/cross-system", () => Results.Ok(new
+{
+    code = 200,
+    msg = "ok",
+    data = OctopusCommon.Security.CrossSystemStatus.Snapshot("MES"),
+})).AllowAnonymous();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseCors("MesPolicy");

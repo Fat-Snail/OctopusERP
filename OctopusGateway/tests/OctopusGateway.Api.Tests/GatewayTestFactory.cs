@@ -43,6 +43,16 @@ public class GatewayTestFactory : WebApplicationFactory<Program>
             data = new { path = req.Path.Value, query = req.QueryString.Value, downstream = "stub", forwarded = req.Headers["X-Forwarded-For"].ToString(), traceparent = req.Headers["traceparent"].ToString() },
         }));
         stubApp.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+        stubApp.MapGet("/health/cross-system", () => Results.Ok(new
+        {
+            code = 200,
+            msg = "ok",
+            data = new[]
+            {
+                new { source = "STUB", target = "PLM", configKey = "Webhooks:PlmBaseUrl", configured = true, lastError = (string?)null, lastCheckedAt = (DateTimeOffset?)null },
+                new { source = "STUB", target = "WMS", configKey = "Webhooks:WmsSecret", configured = false, lastError = (string?)null, lastCheckedAt = (DateTimeOffset?)null },
+            },
+        }));
         stubApp.StartAsync().GetAwaiter().GetResult();
         StubUrl = stubApp.Urls.First(u => u.StartsWith("http"));
         _stub = stubApp;

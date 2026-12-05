@@ -24,6 +24,8 @@ public class CrmTestFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // 测试不真推外部系统：PLM 商品详情链路显式置空，验证降级行为
+        builder.UseSetting("Webhooks:PlmBaseUrl", "");
         builder.ConfigureServices(services =>
         {
             // 替换 DbContext 为共享内存 SQLite

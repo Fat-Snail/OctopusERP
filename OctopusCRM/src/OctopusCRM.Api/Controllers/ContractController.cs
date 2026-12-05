@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Linking;
 using OctopusCRM.Api.Filters;
 using OctopusCRM.Api.Persistence;
 using OctopusCRM.Api.Services;
@@ -10,7 +11,8 @@ namespace OctopusCRM.Api.Controllers;
 [ApiController]
 [Route("api/contract")]
 [Authorize]
-public class ContractController(ContractService contractService, CrmDbContext db, PortalIdentityService portalIdentity) : ControllerBase
+public class ContractController(ContractService contractService, CrmDbContext db, PortalIdentityService portalIdentity,
+    PlmProductService plmProducts) : ControllerBase
 {
     private long GetCurrentUserId() =>
         long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 0;
@@ -39,6 +41,61 @@ public class ContractController(ContractService contractService, CrmDbContext db
             return Ok(new { code = 404, msg = "合同不存在", data = (object?)null });
 
         return Ok(new { code = 200, msg = "ok", data = contract });
+    }
+
+    /// <summary>
+    /// 合同明细聚合 PLM 商品主数据：一次批量拉取合同所有明细对应的商品，
+    /// 返回明细快照 + 商品详情 + 跳转链接；PLM 不可达时降级为只有本地快照。
+    /// </summary>
+    [HttpGet("{id:long}/plm-products")]
+    public async Task<IActionResult> GetPlmProducts(long id)
+    {
+        var contract = await contractService.GetByIdAsync(id);
+        if (contract == null) return Ok(new { code = 404, msg = "合同不存在", data = (object?)null });
+
+        var boundId = await portalIdentity.GetCustomerIdAsync(GetCurrentUserId());
+        if (boundId.HasValue && contract.CustomerId != boundId.Value)
+            return Ok(new { code = 404, msg = "合同不存在", data = (object?)null });
+
+        var ids = contract.Items.Where(x => x.PlmProductId.HasValue)
+            .Select(x => x.PlmProductId!.Value).Distinct().Take(200).ToList();
+        var products = await plmProducts.GetBatchAsync(ids);
+        var byId = products.ToDictionary(x => x.ProductId);
+
+        var items = contract.Items.Select(x => new
+        {
+            x.ItemId,
+            x.PlmProductId,
+            x.ProductName,
+            x.Quantity,
+            x.Unit,
+            x.UnitPrice,
+            x.Amount,
+            product = x.PlmProductId.HasValue && byId.TryGetValue(x.PlmProductId.Value, out var p) ? p : null,
+            links = x.PlmProductId.HasValue
+                ? new[] { new RelatedLink("PLM", "product", x.PlmProductId.Value.ToString(),
+                    byId.TryGetValue(x.PlmProductId.Value, out var pp) ? pp.ProductName : x.ProductName,
+                    SystemUrls.Product(x.PlmProductId.Value)) }
+                : Array.Empty<RelatedLink>(),
+        }).ToList();
+
+        var links = new List<RelatedLink>
+        {
+            new("CRM", "contract", contract.ContractId.ToString(), contract.Title,
+                $"{SystemUrls.Crm}/contract?id={contract.ContractId}"),
+        };
+
+        var data = new
+        {
+            contractId = contract.ContractId,
+            contractCode = contract.ContractCode,
+            title = contract.Title,
+            totalAmount = contract.TotalAmount,
+            items,
+            plmAvailable = products.Count > 0,
+            links,
+        };
+        return Ok(new { code = 200, msg = "ok", data });
     }
 
     [HttpPost]

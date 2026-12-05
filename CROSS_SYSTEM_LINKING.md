@@ -189,4 +189,15 @@
 
 **测试与构建**：详见当日工作日志；四系统全量测试与前端构建结果以最终验收为准。
 
-**仍待后续**：MES / CRM 工单与合同行接入 P1 批量商品端点（方案第 8 项缺口，本轮未展开）；网关 `/octopus/diagnostics` 尚未聚合各系统的 `crossSystem` 状态（当前各系统自带端点可查）。
+### 8.1 补充实施（2026-12-05 晚）
+
+上一轮遗留的两项已补齐：
+
+| 项 | 状态 | 实际落地 |
+|---|---|---|
+| MES/CRM → PLM 商品详情（缺口 #8） | ✅ | MES/CRM 各加 `PlmProductService`（HMAC + 3s 超时 + 降级）+ `GET /api/plm/products/{id}` / `POST batch`；MES `GET /api/workorder/{id}/plm-product` 聚合工单与商品；CRM `GET /api/contract/{id}/plm-products` 批量聚合合同明细商品；MES 工单商品列可点开详情抽屉、CRM 合同行"商品详情"按钮打开聚合抽屉；PLM appsettings 显式声明 `Webhooks:PlmSecret` |
+| 网关聚合跨系统状态 | ✅ | PLM/OMS/WMS/MES/CRM/FIN 全部暴露 `/health/cross-system`（FIN 无出站链路返回空集）；网关 `/octopus/diagnostics` 在 `data.crossSystem` 并发探测全部 ReverseProxy 集群，输出 `configured` / `hasError` / `lastCheckedAt` 汇总，不回传 configKey、密钥值或错误详情；`CrossSystemDiagnostics:TimeoutMs` 默认 800ms，单个下游不可达只降级不拖垮端点 |
+
+**服务间 PLM 内部接口密钥**：`Webhooks:PlmSecret` 在 PLM / WMS / MES / CRM 四处必须一致（`plm-shared-secret-dev`）；`InternalProductController` 在非 Development/Test 环境且未配置时返回 503，避免生产环境落到默认密钥。
+
+**最终验收（2026-12-05）**：七系统全量测试 **652/652 全绿**（PLM 45、WMS 236、OMS 80、FIN 61、MES 138、CRM 54、Gateway 38）；六个前端 `vue-tsc` + `vite build` 全部通过（批量构建时 Vite 清空 `dist/assets` 触发安全删除阈值，改输出到临时目录验证通过）；MES/CRM 干净库 Seed 正常（3 工单 / 6 合同）；8 个历史坏 `package-lock.json` 0 改动，P18/MySQL 未触碰。

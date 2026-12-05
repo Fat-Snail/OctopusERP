@@ -14,8 +14,15 @@ import { Search, X, Settings2 } from '@lucide/vue'
 import { getContractList, shipContract, completeContract } from '@/api/contract'
 import type { ContractListRow, ContractStatus } from '@/api/contract/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ContractPlmDrawer from '@/components/app/ContractPlmDrawer.vue'
 
 const rows = ref<ContractListRow[]>([])
+const plmDrawerOpen = ref(false)
+const plmContractId = ref<number | null>(null)
+function openPlmProducts(id: number) {
+  plmContractId.value = id
+  plmDrawerOpen.value = true
+}
 const total = ref(0)
 const loading = ref(false)
 const pageNum = ref(1)
@@ -153,7 +160,10 @@ const columns = columnHelper.columns([
     enableHiding: false,
     cell: ({ row }) => {
       const status = row.original.status
-      const btns = []
+      const btns = [h('button', {
+        class: 'text-[11px] px-2 py-0.5 border border-input rounded cursor-pointer bg-transparent text-foreground hover:bg-subtle',
+        onClick: () => openPlmProducts(row.original.contractId),
+      }, '商品详情')]
       if (status === 'approved') {
         btns.push(h('button', {
           class: 'text-[11px] px-2 py-0.5 bg-primary text-primary-foreground rounded cursor-pointer border-0 hover:brightness-105',
@@ -301,6 +311,12 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
           @click="pageNum < totalPages && (pageNum++, loadData())"
         >下一页</button>
       </div>
+
+      <ContractPlmDrawer
+        :open="plmDrawerOpen"
+        :contract-id="plmContractId"
+        @close="plmDrawerOpen = false"
+      />
     </div>
   </div>
 </template>

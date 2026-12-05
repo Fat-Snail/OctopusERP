@@ -14,8 +14,15 @@ import { Plus, X, Settings2 } from '@lucide/vue'
 import { getWorkOrderList } from '@/api/workorder'
 import type { WorkOrderListRow, WorkOrderStatus } from '@/api/workorder/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 
 const rows = ref<WorkOrderListRow[]>([])
+const detailOpen = ref(false)
+const detailProductId = ref<number | null>(null)
+function openProduct(id: number | null | undefined) {
+  detailProductId.value = id ?? null
+  detailOpen.value = true
+}
 const total = ref(0)
 const loading = ref(false)
 const pageNum = ref(1)
@@ -98,7 +105,14 @@ const columns = columnHelper.columns([
   columnHelper.accessor('productName', {
     id: 'productName',
     header: '商品',
-    cell: info => h('span', { class: 'font-medium text-foreground' }, info.getValue()),
+    cell: info => {
+      const row = info.row.original
+      return h('button', {
+        class: 'font-medium text-primary hover:underline cursor-pointer bg-transparent border-0 p-0 text-left',
+        title: '查看 PLM 商品详情',
+        onClick: () => openProduct(row.plmProductId),
+      }, info.getValue())
+    },
     enableHiding: false,
   }),
   columnHelper.accessor('status', {
@@ -259,6 +273,12 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
           @click="pageNum < totalPages && (pageNum++, loadData())"
         >下一页</button>
       </div>
+
+      <ProductDetailDrawer
+        :open="detailOpen"
+        :product-id="detailProductId"
+        @close="detailOpen = false"
+      />
     </div>
   </div>
 </template>

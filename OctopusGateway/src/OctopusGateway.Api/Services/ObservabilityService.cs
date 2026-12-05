@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Net.Http.Json;
 using System.Reflection;
+using System.Text.Json;
 
 namespace OctopusGateway.Api.Services;
 
@@ -88,11 +90,114 @@ public class ObservabilityService(
         }
     }
 
+    /// <summary>单个下游的跨系统链路状态快照（不含密钥，也不回传错误详情文本）。</summary>
+    public sealed record CrossSystemProbe(
+        string System,
+        string Status,
+        int? HttpStatus,
+        long LatencyMs,
+        IReadOnlyList<CrossSystemLinkSnapshot> Links,
+        string? Error);
+
+    public sealed record CrossSystemLinkSnapshot(
+        string Source,
+        string Target,
+        bool Configured,
+        bool HasError,
+        DateTimeOffset? LastCheckedAt);
+
+    public sealed record CrossSystemAggregate(
+        DateTimeOffset CheckedAt,
+        int Total,
+        int Reachable,
+        int Unreachable,
+        int ConfiguredLinks,
+        int MissingLinks,
+        IReadOnlyList<CrossSystemProbe> Systems);
+
+    /// <summary>
+    /// 网关视角聚合各下游 /health/cross-system：
+    /// - 地址来自 ReverseProxy:Clusters（与 /health/full 同源，无第二份清单）；
+    /// - 并发探测 + 短超时，单个下游不可达只降级为 unreachable，诊断端点本身永不失败；
+    /// - 只输出 configured / hasError / lastCheckedAt，不回传配置键、密钥值或错误详情。
+    /// </summary>
+    public async Task<CrossSystemAggregate> GetCrossSystemDiagnosticsAsync(CancellationToken ct)
+    {
+        var timeoutMs = config.GetValue("CrossSystemDiagnostics:TimeoutMs", 800);
+        var probePath = config["CrossSystemDiagnostics:ProbePath"] ?? "/health/cross-system";
+        var clusters = config.GetSection("ReverseProxy:Clusters").GetChildren().ToList();
+        var client = httpClientFactory.CreateClient("gateway-health");
+
+        var tasks = clusters.Select(c => ProbeCrossSystemAsync(
+            c.Key, c["Destinations:d1:Address"], probePath, client, timeoutMs, ct));
+        var results = (await Task.WhenAll(tasks)).ToList();
+
+        var allLinks = results.SelectMany(x => x.Links).ToList();
+        return new CrossSystemAggregate(
+            DateTimeOffset.UtcNow,
+            results.Count,
+            results.Count(x => x.Status == "ok"),
+            results.Count(x => x.Status != "ok"),
+            allLinks.Count(x => x.Configured),
+            allLinks.Count(x => !x.Configured),
+            results);
+    }
+
+    private async Task<CrossSystemProbe> ProbeCrossSystemAsync(
+        string system, string? address, string probePath, HttpClient client, int timeoutMs, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(address))
+            return new CrossSystemProbe(system, "unreachable", null, 0, [], "no destination configured");
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeoutMs);
+        try
+        {
+            var url = new Uri(new Uri(address), probePath.TrimStart('/')).ToString();
+            using var response = await client.GetAsync(url, cts.Token);
+            sw.Stop();
+            if (!response.IsSuccessStatusCode)
+                return new CrossSystemProbe(system, "unsupported", (int)response.StatusCode,
+                    sw.ElapsedMilliseconds, [], $"HTTP {(int)response.StatusCode}");
+
+            var json = await response.Content.ReadFromJsonAsync<JsonDocument>(cts.Token);
+            var links = new List<CrossSystemLinkSnapshot>();
+            if (json is not null && json.RootElement.TryGetProperty("data", out var data) &&
+                data.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in data.EnumerateArray())
+                {
+                    links.Add(new CrossSystemLinkSnapshot(
+                        item.TryGetProperty("source", out var s) ? s.GetString() ?? "" : "",
+                        item.TryGetProperty("target", out var t) ? t.GetString() ?? "" : "",
+                        item.TryGetProperty("configured", out var c) && c.GetBoolean(),
+                        item.TryGetProperty("lastError", out var e) && e.ValueKind != JsonValueKind.Null &&
+                            !string.IsNullOrWhiteSpace(e.GetString()),
+                        item.TryGetProperty("lastCheckedAt", out var d) && d.ValueKind != JsonValueKind.Null &&
+                            DateTimeOffset.TryParse(d.GetString(), out var parsed) ? parsed : null));
+                }
+            }
+            return new CrossSystemProbe(system, "ok", (int)response.StatusCode, sw.ElapsedMilliseconds, links, null);
+        }
+        catch (OperationCanceledException)
+        {
+            sw.Stop();
+            return new CrossSystemProbe(system, "unreachable", null, sw.ElapsedMilliseconds, [],
+                $"timeout after {timeoutMs}ms");
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return new CrossSystemProbe(system, "unreachable", null, sw.ElapsedMilliseconds, [], ex.Message);
+        }
+    }
+
     /// <summary>
     /// 运行时诊断快照：只暴露非敏感的运行信息（版本/环境/运行时长/路由与集群拓扑），
     /// 不输出 JWT authority 之外的任何密钥或凭据。
     /// </summary>
-    public object GetDiagnostics()
+    public Dictionary<string, object?> GetDiagnostics()
     {
         var clusters = config.GetSection("ReverseProxy:Clusters").GetChildren()
             .Select(c => new { System = c.Key, Address = c["Destinations:d1:Address"] })
@@ -101,21 +206,21 @@ public class ObservabilityService(
             .Select(r => new { Route = r.Key, Match = r["Match:Path"], Cluster = r["ClusterId"] })
             .ToList();
 
-        return new
+        return new Dictionary<string, object?>
         {
-            service = "octopus-gateway",
-            version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0",
-            environment = config["ASPNETCORE_ENVIRONMENT"] ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production",
-            dotnet = Environment.Version.ToString(),
-            processStartedAt = ProcessStartedAt,
-            uptimeSeconds = (long)(DateTimeOffset.UtcNow - ProcessStartedAt).TotalSeconds,
-            rateLimit = new
+            ["service"] = "octopus-gateway",
+            ["version"] = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0",
+            ["environment"] = config["ASPNETCORE_ENVIRONMENT"] ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production",
+            ["dotnet"] = Environment.Version.ToString(),
+            ["processStartedAt"] = ProcessStartedAt,
+            ["uptimeSeconds"] = (long)(DateTimeOffset.UtcNow - ProcessStartedAt).TotalSeconds,
+            ["rateLimit"] = new
             {
                 permitLimit = config.GetValue("RateLimit:PermitLimit", 120),
                 windowSeconds = config.GetValue("RateLimit:WindowSeconds", 10),
             },
             // FR-13：可观测性配置快照（只暴露开关与端点，不含密钥）
-            telemetry = new
+            ["telemetry"] = new
             {
                 serviceName = "octopus-gateway",
                 tracesEnabled = true,
@@ -123,8 +228,8 @@ public class ObservabilityService(
                 otlpEndpointConfigured = !string.IsNullOrWhiteSpace(
                     config["OTEL_EXPORTER_OTLP_ENDPOINT"] ?? Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")),
             },
-            routes,
-            clusters,
+            ["routes"] = routes,
+            ["clusters"] = clusters,
         };
     }
 }

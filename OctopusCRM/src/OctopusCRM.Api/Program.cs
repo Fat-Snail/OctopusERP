@@ -71,6 +71,7 @@ builder.Services.AddScoped<PortalIdentityService>();
 
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<WebhookSender>();
+builder.Services.AddScoped<PlmProductService>();
 
 // 限流：固定窗口 100次/分钟/IP
 builder.Services.AddRateLimiter(o =>
@@ -102,6 +103,17 @@ using (var scope = app.Services.CreateScope())
 
 app.UseMiddleware<OctopusCRM.Api.Middleware.GlobalExceptionMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+// 跨系统链路配置可见性：启动 Warning + 运行时可查（网关诊断端点聚合）
+var crmLinkLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CrossSystemStatus");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, crmLinkLogger, "CRM", "PLM", "Webhooks:PlmBaseUrl");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, crmLinkLogger, "CRM", "WMS", "Webhooks:WmsBaseUrl");
+app.MapGet("/health/cross-system", () => Results.Ok(new
+{
+    code = 200,
+    msg = "ok",
+    data = OctopusCommon.Security.CrossSystemStatus.Snapshot("CRM"),
+})).AllowAnonymous();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.Use(async (ctx, next) => { ctx.Request.EnableBuffering(); await next(); });

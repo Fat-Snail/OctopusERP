@@ -19,6 +19,32 @@ export async function getContractById(id: number): Promise<ContractDetail> {
   return unwrap(await http.get<ApiResponse<ContractDetail>>(`/${id}`))
 }
 
+export interface ContractPlmItem {
+  itemId: number
+  plmProductId: number | null
+  productName: string
+  quantity: number
+  unit: string | null
+  unitPrice: number
+  amount: number
+  product: import('../plm-product/types').PlmProductSnapshot | null
+  links: { system: string; type: string; id: string | null; label: string; url: string | null }[]
+}
+
+export interface ContractPlmResult {
+  contractId: number
+  contractCode: string
+  title: string
+  totalAmount: number
+  items: ContractPlmItem[]
+  plmAvailable: boolean
+  links: { system: string; type: string; id: string | null; label: string; url: string | null }[]
+}
+
+export async function getContractPlmProducts(id: number): Promise<ContractPlmResult> {
+  return unwrap(await http.get<ApiResponse<ContractPlmResult>>(`/${id}/plm-products`))
+}
+
 export async function submitContract(id: number): Promise<void> {
   return unwrap(await http.put<ApiResponse<void>>(`/${id}/submit`))
 }

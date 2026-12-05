@@ -30,6 +30,8 @@ public class MesTestFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("Plm:SharedSecret", "mes-test-secret");
         builder.UseSetting("Plm:RetryWorkerEnabled", "false");
+        // 测试不真推外部系统：PLM 商品详情链路显式置空，验证降级行为
+        builder.UseSetting("Webhooks:PlmBaseUrl", "");
         builder.ConfigureServices(services =>
         {
             var descriptor = services.SingleOrDefault(
