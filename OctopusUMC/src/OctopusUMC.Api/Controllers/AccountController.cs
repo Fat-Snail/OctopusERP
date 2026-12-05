@@ -23,15 +23,22 @@ public class AccountController : ControllerBase
     private readonly IMemoryCache _cache;
     private readonly IDistributedCache _distributedCache;
     private readonly SmsService _sms;
+    private readonly KeycloakUserSyncDispatcher _keycloakSync;
+    private readonly UserSyncService _userSync;
+    private readonly RetailProfileSyncService _retailProfile;
 
     public AccountController(ApplicationDbContext context, IEmailService email, IMemoryCache cache,
-        IDistributedCache distributedCache, SmsService sms)
+        IDistributedCache distributedCache, SmsService sms,
+        KeycloakUserSyncDispatcher keycloakSync, UserSyncService userSync, RetailProfileSyncService retailProfile)
     {
         _context = context;
         _email = email;
         _cache = cache;
         _distributedCache = distributedCache;
         _sms = sms;
+        _keycloakSync = keycloakSync;
+        _userSync = userSync;
+        _retailProfile = retailProfile;
     }
 
     /// <summary>登录（颁发 Cookie）</summary>
@@ -110,6 +117,9 @@ public class AccountController : ControllerBase
             UserName = user.UserName,
             NickName = user.NickName,
             Avatar = user.Avatar,
+            Email = user.Email,
+            PhoneNumber = user.PhoneNumber,
+            Sex = user.Sex,
             Roles = userRoles.Select(r => r.RoleKey).ToList(),
             Permissions = permissions,
         }, "登录成功");
@@ -213,6 +223,9 @@ public class AccountController : ControllerBase
             UserName = user.UserName,
             NickName = user.NickName,
             Avatar = user.Avatar,
+            Email = user.Email,
+            PhoneNumber = user.PhoneNumber,
+            Sex = user.Sex,
             Roles = userRoles.Select(r => r.RoleKey).ToList(),
             Permissions = permissions,
         };
@@ -220,6 +233,79 @@ public class AccountController : ControllerBase
             new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5) });
 
         return ApiResponse<LoginResponse>.Success(response);
+    }
+
+    /// <summary>修改本人资料（昵称/手机/邮箱/性别/头像）— 修复前端「保存资料」调用的 PUT /api/account/me</summary>
+    [HttpPut("me")]
+    [Authorize]
+    public ApiResponse<object?> UpdateProfile([FromBody] UpdateProfileRequest request)
+    {
+        var userId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+        var user = _context.Users.FirstOrDefault(u => u.UserId == userId);
+        if (user == null) return ApiResponse<object?>.Fail("用户不存在", 404);
+
+        var name = (request.NickName ?? string.Empty).Trim();
+        if (name.Length == 0) return ApiResponse<object?>.Fail("昵称不能为空", 400);
+
+        user.NickName = name;
+        if (request.PhoneNumber is not null)
+            user.PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim();
+        if (request.Email is not null)
+            user.Email = request.Email.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Sex))
+            user.Sex = request.Sex;
+        if (!string.IsNullOrWhiteSpace(request.Avatar))
+            user.Avatar = request.Avatar;
+        _context.SaveChanges();
+
+        // 让 /account/me 缓存返回最新资料
+        InvalidateUserPermsCache(_distributedCache, user.UserId);
+
+        // 下发到下游：Keycloak 属性 / OA 通讯录（仅员工）/ 零售域快照（仅客户）
+        _ = _keycloakSync.SyncUserAsync(user);
+        if (string.Equals(user.UserType, "employee", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = _userSync.NotifyUserChangedAsync(new UserSyncPayload
+            {
+                UserId = user.UserId,
+                UserName = user.UserName,
+                NickName = user.NickName,
+                Email = user.Email,
+                PhoneNumber = user.PhoneNumber,
+                Status = user.Status,
+                UserType = user.UserType,
+            });
+        }
+        if (!string.IsNullOrEmpty(user.KcSub))
+            _ = _retailProfile.NotifyProfileChangedAsync(user.KcSub, user.UserName, user.NickName, user.PhoneNumber);
+
+        return ApiResponse<object?>.Success(null, "资料已更新");
+    }
+
+    /// <summary>修改本人密码（校验旧密码）— 修复前端「修改密码」调用</summary>
+    [HttpPut("password")]
+    [Authorize]
+    public ApiResponse<object?> ChangePassword([FromBody] ChangePasswordRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 8)
+            return ApiResponse<object?>.Fail("新密码至少 8 位", 400);
+        if (request.OldPassword == request.NewPassword)
+            return ApiResponse<object?>.Fail("新密码不能与当前密码相同", 400);
+
+        var userId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+        var user = _context.Users.FirstOrDefault(u => u.UserId == userId);
+        if (user == null) return ApiResponse<object?>.Fail("用户不存在", 404);
+
+        if (!BCrypt.Net.BCrypt.Verify(request.OldPassword ?? string.Empty, user.PasswordHash))
+            return ApiResponse<object?>.Fail("当前密码错误", 400);
+
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+        _context.SaveChanges();
+
+        // 同步到 Keycloak（独立作用域，fire-and-forget）
+        _ = _keycloakSync.ResetPasswordAsync(user.UserId, user.UserName, request.NewPassword);
+
+        return ApiResponse<object?>.Success(null, "密码修改成功，请重新登录");
     }
 
     /// <summary>失效指定用户的权限缓存（P1：用户角色分配 / 角色菜单变更时调用）</summary>

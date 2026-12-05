@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useUserStore } from '@/store/modules/user'
-import { put } from '@/utils/http'
+import { put, post } from '@/utils/http'
 import Badge from '@/components/ui/badge.vue'
 
 const userStore = useUserStore()
@@ -18,6 +18,7 @@ const basicForm = reactive({
   phoneNumber: userStore.userInfo?.phoneNumber ?? '',
   email: userStore.userInfo?.email ?? '',
   sex: userStore.userInfo?.sex ?? '1',
+  avatar: userStore.userInfo?.avatar ?? '',
 })
 
 const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
@@ -34,6 +35,7 @@ async function handleSaveBasic() {
       userStore.userInfo.phoneNumber = basicForm.phoneNumber
       userStore.userInfo.email = basicForm.email
       userStore.userInfo.sex = basicForm.sex
+      userStore.userInfo.avatar = basicForm.avatar || null
     }
     basicSuccess.value = '保存成功'
   } catch {
@@ -47,13 +49,13 @@ async function handleSavePwd() {
   pwdError.value = ''
   pwdSuccess.value = ''
   if (!pwdForm.oldPassword) { pwdError.value = '请输入旧密码'; return }
-  if (!pwdForm.newPassword || pwdForm.newPassword.length < 6) { pwdError.value = '新密码至少6位'; return }
+  if (!pwdForm.newPassword || pwdForm.newPassword.length < 8) { pwdError.value = '新密码至少8位'; return }
   if (pwdForm.newPassword !== pwdForm.confirmPassword) { pwdError.value = '两次输入的密码不一致'; return }
   savingPwd.value = true
   try {
-    await put('/system/user/resetPwd', {
-      userId: userStore.userInfo?.userId,
-      password: pwdForm.newPassword,
+    await put('/account/password', {
+      oldPassword: pwdForm.oldPassword,
+      newPassword: pwdForm.newPassword,
     })
     pwdSuccess.value = '密码修改成功，请重新登录'
     resetPwdForm()
@@ -70,12 +72,32 @@ function resetPwdForm() {
   pwdForm.confirmPassword = ''
 }
 
+async function handleAvatarChange(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  basicError.value = ''
+  basicSuccess.value = ''
+  try {
+    const fd = new FormData()
+    fd.append('file', file)
+    const res = await post<{ url: string }>('/common/upload', fd)
+    basicForm.avatar = res.url
+    basicSuccess.value = '头像已上传，点击「保存修改」生效'
+  } catch {
+    basicError.value = '头像上传失败'
+  } finally {
+    input.value = ''
+  }
+}
+
 onMounted(() => {
   if (userStore.userInfo) {
     basicForm.nickName = userStore.userInfo.nickName
     basicForm.phoneNumber = userStore.userInfo.phoneNumber ?? ''
     basicForm.email = userStore.userInfo.email ?? ''
     basicForm.sex = userStore.userInfo.sex ?? '1'
+    basicForm.avatar = userStore.userInfo.avatar ?? ''
   }
 })
 </script>
@@ -84,7 +106,13 @@ onMounted(() => {
   <div class="grid grid-cols-[280px_1fr] gap-4">
     <!-- Left: user summary -->
     <div class="bg-card border border-border rounded-lg p-6 flex flex-col items-center">
-      <div class="w-20 h-20 rounded-full bg-primary-soft flex items-center justify-center mb-3">
+      <img
+        v-if="userStore.userInfo?.avatar"
+        :src="userStore.userInfo.avatar"
+        alt="avatar"
+        class="w-20 h-20 rounded-full object-cover mb-3 border border-border"
+      />
+      <div v-else class="w-20 h-20 rounded-full bg-primary-soft flex items-center justify-center mb-3">
         <span class="text-primary-soft-fg font-semibold text-[26px]">
           {{ (userStore.userInfo?.nickName || userStore.userInfo?.userName || 'A').slice(0, 1).toUpperCase() }}
         </span>
@@ -135,6 +163,24 @@ onMounted(() => {
       <div class="p-6">
         <!-- Basic info tab -->
         <div v-if="activeTab === 'basic'" class="max-w-[480px] space-y-4">
+          <div>
+            <label class="block text-[12px] font-medium text-foreground mb-1.5">头像</label>
+            <div class="flex items-center gap-3">
+              <img
+                v-if="basicForm.avatar"
+                :src="basicForm.avatar"
+                alt="avatar"
+                class="w-12 h-12 rounded-full object-cover border border-border"
+              />
+              <div v-else class="w-12 h-12 rounded-full bg-primary-soft flex items-center justify-center text-primary-soft-fg font-semibold">
+                {{ (basicForm.nickName || 'A').slice(0, 1).toUpperCase() }}
+              </div>
+              <label class="h-8 px-3 inline-flex items-center bg-muted text-foreground text-[12px] rounded-[var(--radius)] border border-border cursor-pointer hover:bg-muted/80">
+                更换头像
+                <input type="file" accept="image/*" class="hidden" @change="handleAvatarChange" />
+              </label>
+            </div>
+          </div>
           <div>
             <label class="block text-[12px] font-medium text-foreground mb-1.5">用户名</label>
             <input
@@ -203,7 +249,7 @@ onMounted(() => {
             <input
               v-model="pwdForm.newPassword"
               type="password"
-              placeholder="请输入新密码（至少6位）"
+              placeholder="请输入新密码（至少8位）"
               class="w-full h-9 px-3 rounded-[var(--radius)] border border-input bg-background text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>

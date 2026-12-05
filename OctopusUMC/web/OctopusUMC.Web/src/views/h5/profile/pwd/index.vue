@@ -32,7 +32,7 @@ async function handleSubmit() {
   if (form.newPassword !== form.confirmPassword) { errorMsg.value = '两次密码输入不一致'; return }
   saving.value = true
   try {
-    await put('/system/user/profile/updatePwd', {
+    await put('/account/password', {
       oldPassword: form.oldPassword,
       newPassword: form.newPassword,
     })
