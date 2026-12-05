@@ -4,7 +4,8 @@ import { Search, Eye, Wallet, Warehouse, Ban, Truck } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
-import { getOrders, getOrder, getShops, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop } from '@/api'
+import RelatedLinks from '@/components/app/RelatedLinks.vue'
+import { getOrders, getOrder, getOrderFulfillment, getShops, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type FulfillmentSummary, type RelatedLink as RelatedLinkType } from '@/api'
 
 const rows = ref<Order[]>([])
 const shops = ref<Shop[]>([])
@@ -16,6 +17,15 @@ const statusFilter = ref('')
 const shopFilter = ref<number | undefined>()
 const detail = ref<Order | null>(null)
 const detailOpen = ref(false)
+const fulfillment = ref<FulfillmentSummary | null>(null)
+
+async function openDetail(id: number) {
+  try {
+    detail.value = await getOrder(id)
+    fulfillment.value = await getOrderFulfillment(id)
+    detailOpen.value = true
+  } catch { /* ignore */ }
+}
 
 const payOpen = ref(false)
 const payForm = ref({ id: 0, amount: 0 })
@@ -39,8 +49,6 @@ async function load() {
 }
 
 function shopName(id: number) { return shops.value.find(s => s.shopId === id)?.shopName ?? `#${id}` }
-
-async function openDetail(id: number) { try { detail.value = await getOrder(id); detailOpen.value = true } catch { /* ignore */ } }
 
 async function doPay() {
   try { await payOrder(payForm.value.id, Number(payForm.value.amount)); payOpen.value = false; await load() }
@@ -136,6 +144,16 @@ onMounted(async () => {
             </tr>
           </tbody>
         </table>
+        <div v-if="fulfillment" class="rounded-md border border-border bg-subtle p-3 space-y-2">
+          <p class="text-[12px] font-medium text-foreground">WMS 履约状态</p>
+          <div class="grid grid-cols-2 gap-2 text-[12px]">
+            <div><span class="text-muted-foreground">出库单：</span>{{ fulfillment.wmsOutboundOrderId ?? '—' }}</div>
+            <div><span class="text-muted-foreground">承运商：</span>{{ fulfillment.carrier || '—' }}</div>
+            <div><span class="text-muted-foreground">运单号：</span>{{ fulfillment.trackingNo || '—' }}</div>
+            <div><span class="text-muted-foreground">轨迹状态：</span>{{ fulfillment.trackingStatus || '—' }}</div>
+          </div>
+          <RelatedLinks :links="fulfillment.links as RelatedLinkType[]" title="关联单据" />
+        </div>
       </div>
     </Modal>
 

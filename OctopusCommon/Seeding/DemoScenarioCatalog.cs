@@ -94,6 +94,56 @@ public static class DemoScenarioCatalog
     public static string CustomsDocNo(ScenarioChain c) => $"DEC-{c.ChainKey}";
     public static string OmsOrderNo(ScenarioChain c) => $"OMS-{c.ChainKey}";
     public static string AfterSaleNo(ScenarioChain c) => $"AS-{c.ChainKey}";
+    // CB-24~40：B5 全功能单号同样由业务键派生，避免 DEMO 编号与链路脱节。
+    public static string RmaNo(ScenarioChain c) => $"RMA-{c.ChainKey}";
+    public static string QcNo(ScenarioChain c) => $"QC-{c.ChainKey}";
+    public static string BillNo(ScenarioChain c) => $"BILL-{c.ChainKey}";
+    public static string SuggestionNo(ScenarioChain c) => $"RPL-{c.ChainKey}";
+    public static string LabelOrderNo(ScenarioChain c) => $"LB-{c.ChainKey}";
+    public static string HeadwayNo(ScenarioChain c) => $"HW-{c.ChainKey}";
+    public static string InboundNo(ScenarioChain c) => $"IN-RMA-{c.ChainKey}";
+    public static string AuditTraceId(ScenarioChain c) => $"trace-{c.ChainKey}";
+
+    /// <summary>链路货主维度：链路 A/C 自营货主 1，链路 B 第三方货主 2（CB-40 数据隔离 + CB-33 按货主计费）。</summary>
+    public static long OwnerId(ScenarioChain c) => c.ChainKey == Detained.ChainKey ? 2L : 1L;
+
+    /// <summary>链路仓库维度：与 SeedLinkedScenarioDemo 出库仓一致。</summary>
+    public static string WarehouseCode(ScenarioChain c) => c.ChainKey == Detained.ChainKey ? "WH-CN-NINGBO"
+        : c.ChainKey == InTransit.ChainKey ? "WH-US-LAX" : "WH-DE01";
+
+    /// <summary>
+    /// 链路多商品明细：主 SKU（c.SkuCode）+ 可选搭售 SKU，均为 PLM 真实商品。
+    /// 一单多 SKU 才能真正压测「订单金额=明细之和」「出库多明细」「计费按件/重累加」。
+    /// </summary>
+    public sealed record ChainLine(string SkuCode, decimal Qty, decimal UnitPrice);
+    public static IReadOnlyList<ChainLine> Lines(ScenarioChain c) => c.ChainKey switch
+    {
+        var k when k == Completed.ChainKey =>
+            [new ChainLine("TS-RED-M", 2m, 89m), new ChainLine("DR-WHT-S", 1m, 299m)], // 混装：T恤2+连衣裙1
+        var k when k == Detained.ChainKey =>
+            [new ChainLine("DR-WHT-S", 1m, 299m), new ChainLine("TS-RED-M", 1m, 89m)], // 扣关：连衣裙+搭售T恤
+        var k when k == InTransit.ChainKey =>
+            [new ChainLine("TS-RED-M", 1m, 89m)],                                        // 在途：单品
+        _ => [new ChainLine(c.SkuCode, 1m, 89m)],
+    };
+    /// <summary>链路订单金额 = 明细之和（OMS TotalAmount / WMS 双金额台账 / FIN 过账共用）。</summary>
+    public static decimal OrderAmount(ScenarioChain c) => Math.Round(Lines(c).Sum(x => x.Qty * x.UnitPrice), 2);
+
+    /// <summary>
+    /// 链路计费事件：每个链路按真实业务动作产生费用（出库操作费/头程/贴标/仓租），
+    /// RefNo 指向真实业务单号，账单金额 = 事件金额之和，可逐笔追溯。
+    /// </summary>
+    public sealed record ChargeSpec(string FeeType, string RefType, string RefNo, decimal Qty, string Unit, decimal UnitPrice);
+    public static IReadOnlyList<ChargeSpec> Charges(ScenarioChain c)
+    {
+        var wh = WarehouseCode(c);
+        return
+        [
+            new ChargeSpec("outbound", "OUTBOUND", OutboundCode(c), 1m, "parcel", 3m),
+            new ChargeSpec("first_mile", "HEADWAY", HeadwayNo(c), 2.5m, "kg", 12m),
+            new ChargeSpec("storage", "INVENTORY", $"STORAGE-{wh}-{c.ChainKey}", 1.2m, "cbm*day", 2.5m),
+        ];
+    }
 
     /// <summary>库存状态多样化矩阵：覆盖完税/保税/待检/不良/退货/低库存/锁定。
     /// 只用契约 SKU 与演示仓 WH-DE01 / WH-CN-NINGBO / WH-US-LAX，

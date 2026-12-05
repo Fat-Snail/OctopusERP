@@ -106,7 +106,7 @@ const ALL_COL_DEFS: ColDef[] = [
   { key: "categoryName", label: "类目", defaultOn: true },
   { key: "skuCount", label: "SKU数", defaultOn: true },
   { key: "price", label: "价格区间", defaultOn: true },
-  { key: "totalStock", label: "库存", defaultOn: true },
+  { key: "crossStockTotal", label: "WMS 实时库存", defaultOn: true },
   { key: "createdByName", label: "创建人", defaultOn: true },
   { key: "sourceChannel", label: "来源渠道", defaultOn: false },
   { key: "createdAt", label: "创建时间", defaultOn: false },
@@ -303,16 +303,37 @@ const columns = columnHelper.columns([
     },
     size: 160
   }),
-  columnHelper.accessor("totalStock", {
-    id: "totalStock",
-    header: "库存",
-    cell: info =>
-      h(
-        "span",
-        { class: "font-mono-tnum text-[12px] text-right block" },
-        String(info.getValue())
-      ),
-    size: 80
+  columnHelper.accessor("crossStockTotal", {
+    id: "crossStockTotal",
+    header: "WMS 实时库存",
+    cell: info => {
+      const live = info.getValue();
+      const row = info.row.original;
+      return h(
+        "div",
+        { class: "text-right" },
+        [
+          h(
+            "span",
+            {
+              class:
+                "font-mono-tnum text-[12px] block " +
+                (live != null ? "text-foreground" : "text-muted-foreground"),
+              title: live != null
+                ? `WMS 实时总量 ${live}，可用 ${row.crossStockAvailable ?? 0}；PLM 账面 ${row.totalStock}`
+                : "WMS 跨系统链路未配置或不可达，显示 PLM 账面库存"
+            },
+            live != null ? String(live) : String(row.totalStock)
+          ),
+          h(
+            "span",
+            { class: "text-[10px] text-muted-foreground block" },
+            live != null ? "WMS" : "账面"
+          )
+        ]
+      );
+    },
+    size: 110
   }),
   columnHelper.accessor("createdByName", {
     id: "createdByName",
@@ -558,7 +579,8 @@ async function loadData() {
       maxPrice:
         maxPriceFilter.value !== "" ? Number(maxPriceFilter.value) : undefined,
       createdFrom: createdFromFilter.value || undefined,
-      createdTo: createdToFilter.value || undefined
+      createdTo: createdToFilter.value || undefined,
+      withStock: true
     });
     list.value = res.rows;
     total.value = res.total;

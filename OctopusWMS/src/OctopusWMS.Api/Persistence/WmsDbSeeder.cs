@@ -19,12 +19,411 @@ public static class WmsDbSeeder
         // 存量库升级：把旧版自造商品标识就地迁移为真实 PLM 主数据引用（保留主键，避免关联断裂）。
         MigrateLegacyDemoProductRefs(db);
         db.SaveChanges();
+        // 存量库升级：给旧版链路单据补齐新维度（平台单号/货主）与多商品明细，保留主键。
+        MigrateChainEnrichment(db);
+        db.SaveChanges();
         // 演示数据按唯一键幂等补种，存量库重启后也能看到各栏目案例。
         SeedCrossBorderDemo(db);
         db.SaveChanges();
         // E2E-DEMO：PLM→OMS→WMS→FIN 端到端履约链 + 库存状态多样化（与 OMS/FIN 共享契约）。
         SeedLinkedScenarioDemo(db);
         db.SaveChanges();
+        // CB-36 看板演示值：库龄分桶 + 履约时效，按业务键补空（存量库重启也能看到分桶）。
+        SeedDashboardDemo(db);
+        db.SaveChanges();
+        // CB-38 单据文档中心：把已归档报关单/面单/提单汇总进统一文档表。
+        SeedDocumentDemo(db);
+        db.SaveChanges();
+        // CB-39 审计与统一域事件：演示审计轨迹 + 跨境异常事件。
+        SeedAuditDemo(db);
+        db.SaveChanges();
+        // CB-33 仓储计费：7 类费率 + 一张已出账账单。
+        SeedBillingDemo(db);
+        db.SaveChanges();
+        // CB-40 数据权限：给非管理员用户授予货主范围，admin(1) 不配置 = 全量可见。
+        SeedDataScopeDemo(db);
+        db.SaveChanges();
+        // CB-30 退货质检：待分级质检单 + 退货库存（幂等）。
+        SeedQcDemo(db);
+        db.SaveChanges();
+        // CB-24 出库拦截：一条被拦截的演示出库单。
+        SeedInterceptDemo(db);
+        db.SaveChanges();
+        // CB-15 补货建议：海外仓补货案例。
+        SeedReplenishmentDemo(db);
+        db.SaveChanges();
+        // CB-29 退货授权 RMA：关联 OMS 售后单的海外仓退货案例。
+        SeedRmaDemo(db);
+        db.SaveChanges();
+    }
+
+    /// <summary>
+    /// CB-36：为现有库存/出库单补库龄与时效演示值。只填空不覆盖，按确定性偏移铺满 4 个库龄桶。
+    /// </summary>
+    private static void SeedDashboardDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        // 库龄：按 InventoryId 确定性分到 0/15/45/75/120 天，覆盖 0-30/31-60/61-90/90+ 四桶
+        var ageDays = new[] { 8, 22, 45, 72, 120 };
+        var inventories = db.Inventories.ToList();
+        for (var i = 0; i < inventories.Count; i++)
+        {
+            var inv = inventories[i];
+            if (inv.FirstReceivedAt.HasValue) continue;
+            var start = now.AddDays(-ageDays[i % ageDays.Length]);
+            inv.FirstReceivedAt = start;
+            inv.LastReceivedAt = start;
+            inv.LastMoveAt = start.AddDays(1);
+        }
+
+        // 履约时效：已发运出库单补承诺天数；已妥投链路（E2E completed）出库单补 DeliveredAt 与面单一致
+        foreach (var o in db.OutboundOrders.Where(x => x.ShippedAt.HasValue).ToList())
+        {
+            if (o.PromiseDays <= 0) o.PromiseDays = 7;
+            if (o.DeliveredAt.HasValue) continue;
+            var label = db.ShippingLabels.FirstOrDefault(x => x.OutboundId == o.OutboundId);
+            if (label?.DeliveredAt is { } delivered) o.DeliveredAt = delivered;
+        }
+    }
+
+    /// <summary>CB-38：把已归档的报关单/面单/提单汇总进统一文档中心，按 (RefType, RefNo) 幂等。</summary>
+    private static void SeedDocumentDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        void Ensure(string docNo, string docType, string refType, string refNo, string fileUrl, string? country)
+        {
+            if (db.Documents.Any(x => x.RefType == refType && x.RefNo == refNo)) return;
+            if (db.Documents.Any(x => x.DocNo == docNo)) return;
+            db.Documents.Add(new WmsDocument
+            {
+                DocNo = docNo, DocType = docType, RefType = refType, RefNo = refNo,
+                FileName = $"{docNo}.pdf", FileUrl = fileUrl, MimeType = "application/pdf",
+                CountryCode = country, Status = "archived", ArchivedAt = now, CreatedAt = now,
+            });
+        }
+
+        foreach (var d in db.CustomsDocuments.Where(x => x.Status == "archived").ToList())
+        {
+            var type = d.DocType == "commercial_invoice" ? "invoice"
+                : d.DocType == "packing_list" ? "packing_list"
+                : d.DocType == "certificate_of_origin" ? "other" : "customs_declaration";
+            Ensure(d.DocNo, type, "CUSTOMS_DOC", d.DocNo, d.FileUrl ?? $"sim://docs/{d.DocNo}", d.DestinationCountry);
+        }
+        foreach (var l in db.ShippingLabels.ToList())
+            Ensure(l.LabelNo, "label", "SHIPPING_LABEL", l.LabelNo, l.LabelUrl, l.DestinationCountry);
+        foreach (var bl in db.BillOfLadings.ToList())
+            Ensure(bl.BlNo, "bill_of_lading", "BILL_OF_LADING", bl.BlNo, $"sim://docs/{bl.BlNo}", null);
+        // CB-38：退货质检报告归档，RefNo 指向质检单，按 QC_ORDER+RefNo 幂等。
+        foreach (var qc in db.QcOrders.ToList())
+        {
+            if (db.Documents.Any(x => x.RefType == "QC_ORDER" && x.RefNo == qc.QcNo)) continue;
+            db.Documents.Add(new WmsDocument
+            {
+                DocNo = $"QC-RPT-{qc.QcNo}", DocType = "qc_report", RefType = "QC_ORDER", RefNo = qc.QcNo,
+                FileName = $"{qc.QcNo}-report.pdf", FileUrl = $"sim://docs/qc/{qc.QcNo}", MimeType = "application/pdf",
+                OwnerId = qc.OwnerId, Status = "archived", ArchivedAt = now, CreatedAt = now,
+            });
+        }
+    }
+
+    /// <summary>
+    /// CB-39：审计事件 + 统一域事件挂到端到端链路——每条链路的出库复核审计 TraceId 用链路派生键，
+    /// 域事件 RefNo 指向真实出库/面单/清关单，异常链路（扣关）产生 critical/warning 事件。
+    /// 保留 Operation="演示-出库复核" 兼容既有脱敏测试，按 (Operation, Path) 幂等。
+    /// </summary>
+    private static void SeedAuditDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            var traceId = DemoScenarioCatalog.AuditTraceId(chain);
+            var path = $"/api/outbound/{DemoScenarioCatalog.OutboundCode(chain)}/pack";
+            if (!db.AuditEvents.Any(x => x.Operation == "演示-出库复核" && x.Path == path))
+            {
+                db.AuditEvents.Add(new WmsAuditEvent
+                {
+                    Operation = "演示-出库复核", System = "octopus-wms", UserId = "demo",
+                    Method = "POST", Path = path,
+                    Params = $"{{\"chainKey\":\"{chain.ChainKey}\",\"password\":\"***\"}}",
+                    Status = 200, CostMs = 42, OccurredAt = now.AddHours(-3), TraceId = traceId,
+                });
+            }
+        }
+        void EnsureEvent(string type, string refNo, string severity, string payload, string chainKey)
+        {
+            if (db.DomainEvents.Any(x => x.EventType == type && x.RefNo == refNo)) return;
+            db.DomainEvents.Add(new WmsDomainEvent
+            {
+                EventType = type, Severity = severity, RefType = "OUTBOUND", RefNo = refNo,
+                PayloadJson = payload, Status = "open", TraceId = DemoScenarioCatalog.AuditTraceId(
+                    DemoScenarioCatalog.Require(chainKey)),
+                CreatedAt = now.AddHours(-2),
+            });
+        }
+        var detained = DemoScenarioCatalog.Detained;
+        EnsureEvent("customs_detained", DemoScenarioCatalog.ClearanceNo(detained), "critical",
+            "{\"reason\":\"申报要素与实物不符\",\"country\":\"" + detained.DestinationCountry + "\"}", detained.ChainKey);
+        EnsureEvent("tracking_exception", DemoScenarioCatalog.TrackingNo(detained), "warning",
+            "{\"type\":\"customs_hold\"}", detained.ChainKey);
+    }
+
+    /// <summary>CB-33：7 类计费规则 + 一张已出账账单，按业务键幂等。</summary>
+    private static void SeedBillingDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        (string Fee, string Basis, decimal Price, string Unit)[] rules =
+        [
+            ("storage", "volume", 2.5m, "cbm*day"),
+            ("inbound", "piece", 1.2m, "piece"),
+            ("outbound", "parcel", 3m, "parcel"),
+            ("labeling", "piece", 0.8m, "piece"),
+            ("first_mile", "weight", 12m, "kg"),
+            ("duty", "weight", 5m, "kg"),
+            ("last_mile", "weight", 18m, "kg"),
+        ];
+        foreach (var (fee, basis, price, _) in rules)
+        {
+            if (db.BillingRules.Any(x => x.FeeType == fee && x.OwnerId == null && x.IsActive)) continue;
+            db.BillingRules.Add(new WmsBillingRule
+            {
+                RuleName = $"演示-{fee}费率", FeeType = fee, ChargeBasis = basis,
+                UnitPrice = price, CurrencyCode = "CNY", MinQty = 0, IsActive = true,
+                EffectiveFrom = now.AddDays(-30), CreatedAt = now,
+            });
+        }
+        if (!db.BillingBills.Any(x => x.BillNo == "BILL-DEMO-0001"))
+        {
+            var bill = new WmsBillingBill
+            {
+                BillNo = "BILL-DEMO-0001", CurrencyCode = "CNY",
+                PeriodFrom = now.AddDays(-30), PeriodTo = now,
+                Status = "draft", CreatedAt = now,
+                Items =
+                [
+                    // 账单行 RefNo 指向真实链路业务单号，可逐笔追溯（不再用 storage:3 这类凭空聚合）。
+                    new WmsBillingBillItem
+                    {
+                        FeeType = "storage", RefType = "INVENTORY",
+                        RefNo = $"STORAGE-{DemoScenarioCatalog.WarehouseCode(DemoScenarioCatalog.Completed)}-{DemoScenarioCatalog.Completed.ChainKey}",
+                        Qty = 120m, Unit = "cbm*day", UnitPrice = 2.5m,
+                        OriginalAmount = 300m, BaseAmount = 300m, Rate = 1m,
+                    },
+                    new WmsBillingBillItem
+                    {
+                        FeeType = "outbound", RefType = "OUTBOUND",
+                        RefNo = DemoScenarioCatalog.OutboundCode(DemoScenarioCatalog.Completed),
+                        Qty = 4m, Unit = "parcel", UnitPrice = 3m,
+                        OriginalAmount = 12m, BaseAmount = 12m, Rate = 1m,
+                    },
+                ],
+            };
+            bill.TotalOriginalAmount = 312m;
+            bill.TotalBaseAmount = 312m;
+            db.BillingBills.Add(bill);
+        }
+    }
+
+    /// <summary>CB-40：演示用户数据范围（用户2→货主1，用户3→货主2），按 (用户,货主) 幂等。</summary>
+    private static void SeedDataScopeDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        (long UserId, long OwnerId)[] grants = [(2, 1), (3, 2)];
+        foreach (var (userId, ownerId) in grants)
+        {
+            if (db.UserScopes.Any(x => x.UmcUserId == userId && x.OwnerId == ownerId)) continue;
+            db.UserScopes.Add(new WmsUserScope
+            {
+                UmcUserId = userId, ScopeType = "allow", OwnerId = ownerId,
+                CreatedAt = now,
+            });
+        }
+    }
+
+    /// <summary>
+    /// CB-30：退货质检单挂到端到端链路的 RMA（RmaNo=RMA-{ChainKey}，与 SeedRmaDemo 完全一致）。
+    /// 链路 B 扣关退货 → RMA 退货入库 → 待分级质检单 →（API 分级）→ 换标/二次上架，形成闭环。
+    /// 兼容旧 QC-DEMO-0001/0002 别名，供既有测试引用；两条链各一张，按 QcNo 幂等。
+    /// </summary>
+    private static void SeedQcDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var chains = new[] { DemoScenarioCatalog.Detained, DemoScenarioCatalog.Completed };
+        for (var i = 0; i < chains.Length; i++)
+        {
+            var chain = chains[i];
+            var p = DemoPlmCatalog.RequireSku(chain.SkuCode);
+            var wh = db.Warehouses.First(x => x.WarehouseCode == DemoScenarioCatalog.WarehouseCode(chain));
+            // QcNo 由链路业务键派生，与 RMA/出库/面单同一把钥匙。
+            var qcNo = DemoScenarioCatalog.QcNo(chain);
+            if (!db.QcOrders.Any(x => x.QcNo == qcNo))
+            {
+                db.QcOrders.Add(new WmsQcOrder
+                {
+                    QcNo = qcNo, RmaNo = DemoScenarioCatalog.RmaNo(chain), WarehouseId = wh.WarehouseId,
+                    PlmProductId = p.ProductId, ProductName = p.ProductName, ProductCode = p.SkuCode,
+                    Quantity = 2m, Status = "pending", Inspector = "demo-qc", OwnerId = DemoScenarioCatalog.OwnerId(chain),
+                    CreatedAt = now.AddDays(-1),
+                });
+            }
+            // 退货库存供分级使用：按仓+商品+return 判重（与 RMA 入库共享同一池）
+            if (!db.Inventories.Any(x => x.WarehouseId == wh.WarehouseId && x.PlmProductId == p.ProductId && x.StockType == "return"))
+            {
+                db.Inventories.Add(new WmsInventory
+                {
+                    WarehouseId = wh.WarehouseId, PlmProductId = p.ProductId,
+                    ProductName = p.ProductName, ProductCode = p.SkuCode,
+                    StockType = "return", Quantity = 2m, LockedQuantity = 0, SafetyStock = 0,
+                    UpdatedAt = now, FirstReceivedAt = now.AddDays(-1),
+                });
+            }
+        }
+    }
+
+    /// <summary>
+    /// CB-24：被拦截的演示出库单——作为链路 A 的拆单子单（SplitGroup/MergedFromOutboundId 指向主单），
+    /// 平台订单号与链路 A 同源，但用明确的拆单关系表达「一平台单多出库单」，不再是无主 DEMO 单。
+    /// 保留 OUT-DEMO-HOLD-0001 编号兼容既有测试（按 OutboundCode 幂等）。
+    /// </summary>
+    private static void SeedInterceptDemo(WmsDbContext db)
+    {
+        var code = "OUT-DEMO-HOLD-0001";
+        var chain = DemoScenarioCatalog.Completed;
+        var main = db.OutboundOrders.FirstOrDefault(x => x.OutboundCode == DemoScenarioCatalog.OutboundCode(chain));
+        if (db.OutboundOrders.Any(x => x.OutboundCode == code) || main is null) return;
+        var wh = db.Warehouses.First(x => x.WarehouseCode == DemoScenarioCatalog.WarehouseCode(chain));
+        db.OutboundOrders.Add(new WmsOutboundOrder
+        {
+            OutboundCode = code, OutboundType = "split", WarehouseId = wh.WarehouseId,
+            OwnerId = DemoScenarioCatalog.OwnerId(chain),
+            Status = "pending", HoldStatus = "held", HoldReason = "买家申请改址，等待客服确认（链路拆单）",
+            HoldAt = DateTime.UtcNow.AddHours(-2),
+            PlatformOrderNo = chain.ChainKey, MergedFromOutboundId = main.OutboundId,
+            SplitGroup = $"SPLIT-{chain.ChainKey}",
+            Recipient = "拦截演示买家", ShipAddress = "DE 演示地址（待改）",
+            DestinationCountry = chain.DestinationCountry, CurrencyCode = chain.Currency, ParcelCount = 1,
+            CreatedBy = 1, CreatedAt = DateTime.UtcNow.AddDays(-1),
+        });
+        db.SaveChanges();
+        var order = db.OutboundOrders.First(x => x.OutboundCode == code);
+        db.OutboundIntercepts.Add(new WmsOutboundIntercept
+        {
+            OutboundId = order.OutboundId, Type = "hold",
+            PayloadJson = $"{{\"reason\":\"买家申请改址，等待客服确认\",\"chainKey\":\"{chain.ChainKey}\",\"splitGroup\":\"SPLIT-{chain.ChainKey}\"}}",
+            Status = "applied", OperatorId = 1, CreatedAt = DateTime.UtcNow.AddHours(-2),
+        });
+    }
+
+    /// <summary>
+    /// CB-15：补货建议挂到端到端链路——目标仓/商品/在途均读真实种子数据，按公式算建议量（非硬编码）。
+    /// AvailableQty 取目标仓该 SKU 可售库存，InTransitQty 取指向目标仓的头程在途，SuggestionNo=RPL-{ChainKey}。
+    /// </summary>
+    private static void SeedReplenishmentDemo(WmsDbContext db)
+    {
+        var source = db.Warehouses.FirstOrDefault(x => x.WarehouseCode == "WH-CN-NINGBO")
+            ?? db.Warehouses.FirstOrDefault(x => x.CountryCode == "CN");
+        if (source is null) return;
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            var no = DemoScenarioCatalog.SuggestionNo(chain);
+            if (db.ReplenishmentSuggestions.Any(x => x.SuggestionNo == no)) continue;
+            var p = DemoPlmCatalog.RequireSku(chain.SkuCode);
+            var target = db.Warehouses.First(x => x.WarehouseCode == DemoScenarioCatalog.WarehouseCode(chain));
+            // 真实可售库存（目标仓 + 该 SKU + duty_paid/bonded）
+            var available = db.Inventories.Where(x => x.WarehouseId == target.WarehouseId
+                    && x.ProductCode == p.SkuCode && (x.StockType == "duty_paid" || x.StockType == "bonded"))
+                .Sum(x => x.Quantity - x.LockedQuantity);
+            // 真实在途头程（指向目标仓）
+            var inTransit = db.HeadwayShipments.Where(x => x.DestinationWarehouseId == target.WarehouseId
+                    && x.Status != "closed" && x.Status != "cancelled")
+                .Sum(x => (decimal)x.PackageCount);
+            const decimal avgDailySales = 5m, leadTime = 14m, safetyStock = 20m;
+            var suggested = Math.Max(0, Math.Round(avgDailySales * leadTime + safetyStock - available - inTransit, 2));
+            db.ReplenishmentSuggestions.Add(new WmsReplenishmentSuggestion
+            {
+                SuggestionNo = no, PlmProductId = p.ProductId, Sku = p.SkuCode,
+                ProductName = p.ProductName, SourceWarehouseId = source.WarehouseId,
+                TargetWarehouseId = target.WarehouseId, AvgDailySales = avgDailySales,
+                LeadTimeDays = (int)leadTime, SafetyStock = safetyStock,
+                AvailableQty = available, InTransitQty = inTransit, SuggestedQty = suggested,
+                ReasonJson = $"{{\"formula\":\"avgDailySales*leadTimeDays+safetyStock-available-inTransit\",\"chainKey\":\"{chain.ChainKey}\",\"available\":{available},\"inTransit\":{inTransit}}}",
+                Status = "draft", StockType = target.WarehouseCode == "WH-CN-NINGBO" ? "bonded" : "duty_paid",
+                GeneratedAt = DateTime.UtcNow.AddHours(-1),
+            });
+        }
+    }
+
+    /// <summary>
+    /// CB-29：退货授权 RMA 挂到端到端链路（RmaNo=RMA-{ChainKey}），与 OMS 售后单、质检单用同一业务键串联。
+    /// 链路 B 扣关退货 → 已入库；链路 A 尺码不符 → 预约中。RmaNo 与 SeedQcDemo 的 RmaNo 完全一致。
+    /// </summary>
+    private static void SeedRmaDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // ── 链路 B：扣关退货，已入库（AfterSaleNo 与 OMS 售后单、FIN 红冲凭证同源）──
+        var detained = DemoScenarioCatalog.Detained;
+        var dWh = db.Warehouses.First(x => x.WarehouseCode == DemoScenarioCatalog.WarehouseCode(detained));
+        var dProduct = DemoPlmCatalog.RequireSku(detained.SkuCode);
+        var dRmaNo = DemoScenarioCatalog.RmaNo(detained);
+        if (!db.Rmas.Any(x => x.RmaNo == dRmaNo))
+        {
+            var inbound = new WmsInboundOrder
+            {
+                InboundCode = DemoScenarioCatalog.InboundNo(detained), InboundType = "return",
+                WarehouseId = dWh.WarehouseId, StockType = "return", Status = "completed",
+                Supplier = "DHL", Remark = $"{dRmaNo} 退货入库（链路 {detained.ChainKey}）",
+                CreatedBy = 1, CreatedAt = now.AddDays(-4), ReceivedAt = now.AddDays(-3),
+            };
+            inbound.Items.Add(new WmsInboundItem
+            {
+                PlmProductId = dProduct.ProductId, ProductName = dProduct.ProductName,
+                Spec = dProduct.SkuCode, ExpectedQty = 2, ReceivedQty = 2,
+            });
+            db.InboundOrders.Add(inbound);
+            db.SaveChanges();
+            var ret = db.Inventories.FirstOrDefault(x => x.WarehouseId == dWh.WarehouseId
+                && x.ProductCode == dProduct.SkuCode && x.StockType == "return");
+            if (ret is null)
+                db.Inventories.Add(new WmsInventory
+                {
+                    WarehouseId = dWh.WarehouseId, PlmProductId = dProduct.ProductId,
+                    ProductCode = dProduct.SkuCode, ProductName = dProduct.ProductName,
+                    StockType = "return", Quantity = 2, UpdatedAt = now, FirstReceivedAt = now.AddDays(-3),
+                });
+            else ret.Quantity += 2;
+            db.Rmas.Add(new WmsRma
+            {
+                RmaNo = dRmaNo, AfterSaleNo = DemoScenarioCatalog.AfterSaleNo(detained),
+                PlatformOrderNo = detained.ChainKey, OriginalOutboundCode = DemoScenarioCatalog.OutboundCode(detained),
+                WarehouseId = dWh.WarehouseId, PlmProductId = dProduct.ProductId, SkuCode = dProduct.SkuCode,
+                ProductName = dProduct.ProductName, Quantity = 2, Reason = "清关扣关，买家拒收退货",
+                ReturnAddress = $"{dWh.WarehouseName}, {dWh.CountryCode}", ReturnCountryCode = dWh.CountryCode,
+                Status = "received", Carrier = "DHL", ReturnTrackingNo = $"RM-{detained.ChainKey}",
+                InboundId = inbound.InboundId, InboundCode = inbound.InboundCode,
+                CreatedAt = now.AddDays(-5), ClosedAt = null,
+            });
+            db.SaveChanges();
+        }
+
+        // ── 链路 A：尺码不符，预约中 ──
+        var completed = DemoScenarioCatalog.Completed;
+        var cWh = db.Warehouses.First(x => x.WarehouseCode == DemoScenarioCatalog.WarehouseCode(completed));
+        var cProduct = DemoPlmCatalog.RequireSku(completed.SkuCode);
+        var cRmaNo = DemoScenarioCatalog.RmaNo(completed);
+        if (!db.Rmas.Any(x => x.RmaNo == cRmaNo))
+        {
+            db.Rmas.Add(new WmsRma
+            {
+                RmaNo = cRmaNo, PlatformOrderNo = completed.ChainKey,
+                OriginalOutboundCode = DemoScenarioCatalog.OutboundCode(completed),
+                WarehouseId = cWh.WarehouseId, PlmProductId = cProduct.ProductId, SkuCode = cProduct.SkuCode,
+                ProductName = cProduct.ProductName, Quantity = 1, Reason = "尺码不符，申请换标再售",
+                ReturnAddress = $"{cWh.WarehouseName}, {cWh.CountryCode}", ReturnCountryCode = cWh.CountryCode,
+                Status = "appointed", AppointmentAt = now.AddDays(2), Carrier = "UPS",
+                ReturnTrackingNo = $"RM-{completed.ChainKey}", CreatedAt = now.AddDays(-1),
+            });
+            db.SaveChanges();
+        }
     }
 
     /// <summary>
@@ -156,8 +555,8 @@ public static class WmsDbSeeder
         );
 
         db.OutboundItems.AddRange(
-            new WmsOutboundItem { ItemId = 1, OutboundId = 1, PlmProductId = 1, ProductName = "iPhone 15 Pro", Spec = "256GB 钛金色", Unit = "台", RequestedQty = 100, ShippedQty = 100, LocationId = 1 },
-            new WmsOutboundItem { ItemId = 2, OutboundId = 2, PlmProductId = 2, ProductName = "小米 14", Spec = "256GB 黑色", Unit = "台", RequestedQty = 200, ShippedQty = 0, LocationId = 2 }
+            new WmsOutboundItem { ItemId = 1, OutboundId = 1, PlmProductId = 1, SkuCode = "IP15P-256-8", ProductName = "iPhone 15 Pro", Spec = "256GB 钛金色", Unit = "台", RequestedQty = 100, ShippedQty = 100, LocationId = 1 },
+            new WmsOutboundItem { ItemId = 2, OutboundId = 2, PlmProductId = 2, SkuCode = "MI14-256-12", ProductName = "小米 14", Spec = "256GB 黑色", Unit = "台", RequestedQty = 200, ShippedQty = 0, LocationId = 2 }
         );
 
         db.Stocktakes.AddRange(
@@ -289,6 +688,79 @@ public static class WmsDbSeeder
             );
         }
 
+    }
+
+    /// <summary>
+    /// 存量库升级：给旧版链路出库单补齐平台订单号/货主字段，并按契约 Lines 补多商品明细。
+    /// 只填空、不覆盖、不删除，保留主键避免关联断裂；新库首次 Seed 时出库单尚未创建，此处自然跳过。
+    /// </summary>
+    private static void MigrateChainEnrichment(WmsDbContext db)
+    {
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            var outbound = db.OutboundOrders.Include(x => x.Items)
+                .FirstOrDefault(x => x.OutboundCode == DemoScenarioCatalog.OutboundCode(chain));
+            if (outbound is null) continue;
+            // 补维度字段（旧库这些列为 null/默认）
+            if (string.IsNullOrWhiteSpace(outbound.PlatformOrderNo)) outbound.PlatformOrderNo = chain.ChainKey;
+            if (!outbound.OwnerId.HasValue) outbound.OwnerId = DemoScenarioCatalog.OwnerId(chain);
+            // 旧质检单编号别名就地迁移为链路派生号（保留主键）
+            foreach (var qc in db.QcOrders.Where(x => x.RmaNo == DemoScenarioCatalog.RmaNo(chain) && x.QcNo.StartsWith("QC-DEMO-")))
+                qc.QcNo = DemoScenarioCatalog.QcNo(chain);
+            // 明细归一：把该出库单的明细收敛到契约 Lines —— 每个 SKU 恰好一行、数量为契约值。
+            // 旧版"演示规格"行就地改为主 SKU（保留主键），多余重复行删除（演示数据无外部引用），缺行补建。
+            var lines = DemoScenarioCatalog.Lines(chain);
+            var items = outbound.Items.ToList();
+            foreach (var line in lines)
+            {
+                var plm = DemoPlmCatalog.RequireSku(line.SkuCode);
+                var matches = items.Where(x => x.Spec == line.SkuCode).ToList();
+                var keeper = matches.FirstOrDefault()
+                    ?? items.FirstOrDefault(x => x.Spec == "演示规格" || x.Spec == null);
+                if (keeper is null)
+                {
+                    keeper = new WmsOutboundItem { OutboundId = outbound.OutboundId };
+                    db.OutboundItems.Add(keeper);
+                    items.Add(keeper);
+                }
+                keeper.Spec = line.SkuCode; keeper.SkuCode = line.SkuCode; keeper.PlmProductId = plm.ProductId;
+                keeper.ProductName = plm.ProductName; keeper.Unit = "件";
+                keeper.RequestedQty = line.Qty; keeper.ShippedQty = line.Qty;
+                // 同 SKU 多余行删除
+                foreach (var dup in matches.Where(x => x != keeper)) db.OutboundItems.Remove(dup);
+            }
+            // 契约未声明的遗留行（如旧自造 SKU）统一删除，保证明细与契约一致
+            var allowed = lines.Select(x => x.SkuCode).ToHashSet();
+            foreach (var stale in items.Where(x => !allowed.Contains(x.Spec ?? "")))
+                db.OutboundItems.Remove(stale);
+        }
+
+        // 被拦截的拆单子单补货主（旧库该单无 SplitGroup/货主）
+        var held = db.OutboundOrders.FirstOrDefault(x => x.OutboundCode == "OUT-DEMO-HOLD-0001");
+        if (held is not null)
+        {
+            var heldChain = DemoScenarioCatalog.Completed;
+            if (string.IsNullOrWhiteSpace(held.PlatformOrderNo)) held.PlatformOrderNo = heldChain.ChainKey;
+            if (held.SplitGroup is null) held.SplitGroup = $"SPLIT-{heldChain.ChainKey}";
+            if (!held.OwnerId.HasValue) held.OwnerId = DemoScenarioCatalog.OwnerId(heldChain);
+        }
+
+        // P1c：存量出库明细回填 SkuCode。
+        // 优先按 PLM 商品 ID 从库存表取真实 SKU；回退按 Spec（旧版直接存 SKU）；
+        // 基础种子（iPhone/小米）则从 DemoPlmCatalog 对齐已知 SKU，避免遗留空值。
+        var skuByProduct = db.Inventories
+            .Where(x => x.PlmProductId.HasValue && x.ProductCode != null)
+            .GroupBy(x => x.PlmProductId!.Value)
+            .ToDictionary(g => g.Key, g => g.First().ProductCode!);
+        foreach (var item in db.OutboundItems.Where(x => x.SkuCode == null || x.SkuCode == ""))
+        {
+            if (!string.IsNullOrWhiteSpace(item.Spec) && DemoPlmCatalog.All.Any(x => x.SkuCode == item.Spec))
+                item.SkuCode = item.Spec;
+            else if (item.PlmProductId.HasValue && skuByProduct.TryGetValue(item.PlmProductId.Value, out var sku))
+                item.SkuCode = sku;
+            else if (item.PlmProductId == 1) item.SkuCode = "IP15P-256-8";
+            else if (item.PlmProductId == 2) item.SkuCode = "MI14-256-12";
+        }
     }
 
     /// <summary>
@@ -779,6 +1251,9 @@ public static class WmsDbSeeder
                 {
                     OutboundCode = outboundCode, OutboundType = "sales",
                     WarehouseId = wh.WarehouseId,
+                    OwnerId = DemoScenarioCatalog.OwnerId(chain),
+                    PlatformOrderNo = chain.ChainKey,
+                    OmsOrderId = chain.ChainKey.GetHashCode(),
                     StockType = warehouseCode == "WH-CN-NINGBO" ? "bonded" : "duty_paid",
                     Status = chain.OutboundStatus, Recipient = $"E2E-{chain.DestinationCountry} 买家",
                     ShipAddress = $"{chain.DestinationCountry} 演示地址",
@@ -792,12 +1267,18 @@ public static class WmsDbSeeder
                 };
                 db.OutboundOrders.Add(outbound);
                 db.SaveChanges(); // 拿真实 OutboundId
-                db.OutboundItems.Add(new WmsOutboundItem
+                // 一单多 SKU：按契约 Lines 展开真实 PLM 商品明细（混装链路 >1 行）。
+                foreach (var line in DemoScenarioCatalog.Lines(chain))
                 {
-                    OutboundId = outbound.OutboundId, PlmProductId = product.ProductId,
-                    ProductName = product.ProductName, Spec = "演示规格", Unit = "件",
-                    RequestedQty = qty, ShippedQty = qty,
-                });
+                    var lineProduct = DemoPlmCatalog.RequireSku(line.SkuCode);
+                    db.OutboundItems.Add(new WmsOutboundItem
+                    {
+                        OutboundId = outbound.OutboundId, PlmProductId = lineProduct.ProductId,
+                        SkuCode = line.SkuCode,
+                        ProductName = lineProduct.ProductName, Spec = line.SkuCode, Unit = "件",
+                        RequestedQty = line.Qty, ShippedQty = line.Qty,
+                    });
+                }
                 db.SaveChanges();
             }
 
@@ -913,6 +1394,103 @@ public static class WmsDbSeeder
                 });
             }
             db.SaveChanges();
+
+            // B5 关联数据：头程/贴标/计费事件/账单全部按链路业务键派生，金额可逐笔追溯到真实业务单号。
+            SeedChainOpsAndBilling(db, chain, wh, now);
+        }
+    }
+
+    /// <summary>
+    /// B5 全功能关联：为一条端到端链路生成头程单、贴标作业单、计费事件与账单。
+    /// 所有单号由 ChainKey 派生，账单行 RefNo 指向真实出库单/头程单/库存键，金额=事件之和（自洽可追溯）。
+    /// </summary>
+    private static void SeedChainOpsAndBilling(WmsDbContext db, DemoScenarioCatalog.ScenarioChain chain,
+        WmsWarehouse destWh, DateTime now)
+    {
+        var ownerId = DemoScenarioCatalog.OwnerId(chain);
+        // ── 头程单：国内集货仓 → 链路目的海外仓，提单号与链路关联 ──
+        var headwayNo = DemoScenarioCatalog.HeadwayNo(chain);
+        if (!db.HeadwayShipments.Any(x => x.ShipmentNo == headwayNo))
+        {
+            var origin = db.Warehouses.FirstOrDefault(x => x.CountryCode == "CN" && x.WarehouseId != destWh.WarehouseId)
+                ?? db.Warehouses.First();
+            db.HeadwayShipments.Add(new WmsHeadwayShipment
+            {
+                ShipmentNo = headwayNo, TransportMode = chain.ChainKey == DemoScenarioCatalog.InTransit.ChainKey ? "air" : "sea",
+                OriginWarehouseId = origin.WarehouseId, DestinationWarehouseId = destWh.WarehouseId,
+                Carrier = "SIM-MAERSK", VesselOrFlight = $"E2E-{chain.ChainKey}",
+                BlNo = $"BL-{chain.ChainKey}", PackingListNo = $"PL-{chain.ChainKey}",
+                PackageCount = 2, GrossWeight = 2.5m,
+                DepartureAt = now.AddDays(-5), Eta = now.AddDays(10),
+                Status = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? "closed" : "in_transit",
+                Remark = $"E2E 头程 {chain.ChainKey}", CreatedAt = now.AddDays(-5),
+            });
+            db.SaveChanges();
+        }
+
+        // ── 贴标作业单：完结链路正常贴标，扣关链路退货换标（relabel）──
+        var labelOrderNo = DemoScenarioCatalog.LabelOrderNo(chain);
+        if (!db.LabelingOrders.Any(x => x.LabelOrderNo == labelOrderNo))
+        {
+            var plm = DemoPlmCatalog.RequireSku(chain.SkuCode);
+            var isRelabel = chain.ChainKey == DemoScenarioCatalog.Detained.ChainKey;
+            db.LabelingOrders.Add(new WmsLabelingOrder
+            {
+                LabelOrderNo = labelOrderNo, LabelType = isRelabel ? "relabel" : "label",
+                WarehouseId = destWh.WarehouseId, PlmProductId = plm.ProductId, ProductName = plm.ProductName,
+                FromFnsku = isRelabel ? $"OLD-{plm.SkuCode}" : null, ToFnsku = $"FNSKU-{plm.SkuCode}",
+                Quantity = 2, Status = "done", ProcessedQty = 2,
+                CreatedAt = now.AddDays(-4), CompletedAt = now.AddDays(-3),
+            });
+            db.SaveChanges();
+        }
+
+        // ── 计费事件：按契约 Charges 逐笔登记，RefNo 指向真实业务单号（幂等：fee+refType+refNo）──
+        foreach (var ch in DemoScenarioCatalog.Charges(chain))
+        {
+            if (db.ChargeEvents.Any(x => x.FeeType == ch.FeeType && x.RefType == ch.RefType && x.RefNo == ch.RefNo)) continue;
+            db.ChargeEvents.Add(new WmsChargeEvent
+            {
+                FeeType = ch.FeeType, RefType = ch.RefType, RefNo = ch.RefNo, OwnerId = ownerId,
+                Qty = ch.Qty, Unit = ch.Unit, Amount = Math.Round(ch.Qty * ch.UnitPrice, 4),
+                CurrencyCode = "CNY", OccurredAt = now.AddDays(-3),
+            });
+        }
+        db.SaveChanges();
+
+        // ── 账单：归集该链路的全部计费事件，金额=事件之和，账单行直达业务单号 ──
+        var billNo = DemoScenarioCatalog.BillNo(chain);
+        if (!db.BillingBills.Any(x => x.BillNo == billNo))
+        {
+            var evs = db.ChargeEvents.Where(x => x.OwnerId == ownerId
+                && DemoScenarioCatalog.Charges(chain).Select(c => c.RefNo).Contains(x.RefNo)).ToList();
+            if (evs.Count > 0)
+            {
+                var bill = new WmsBillingBill
+                {
+                    BillNo = billNo, OwnerId = ownerId, CurrencyCode = "CNY",
+                    PeriodFrom = now.AddDays(-30), PeriodTo = now,
+                    Status = chain.FinVoucherNo == null ? "draft" : "posted",
+                    FinVoucherNo = chain.FinVoucherNo == null ? null : $"CBV-BILL-{chain.ChainKey}",
+                    CreatedAt = now,
+                };
+                foreach (var ev in evs)
+                {
+                    bill.Items.Add(new WmsBillingBillItem
+                    {
+                        FeeType = ev.FeeType, RefType = ev.RefType, RefNo = ev.RefNo,
+                        Qty = ev.Qty, Unit = ev.Unit, UnitPrice = ev.Qty == 0 ? 0 : Math.Round(ev.Amount / ev.Qty, 4),
+                        OriginalAmount = ev.Amount, BaseAmount = ev.Amount, Rate = 1m,
+                    });
+                    ev.BilledBillId = -1; // 占位，账单落库后回填真实 BillId
+                }
+                bill.TotalOriginalAmount = Math.Round(bill.Items.Sum(x => x.OriginalAmount), 4);
+                bill.TotalBaseAmount = bill.TotalOriginalAmount;
+                db.BillingBills.Add(bill);
+                db.SaveChanges();
+                foreach (var ev in evs) ev.BilledBillId = bill.BillId;
+                db.SaveChanges();
+            }
         }
     }
 
@@ -1239,6 +1817,280 @@ CREATE INDEX IF NOT EXISTS IX_wms_customs_document_type_status ON wms_customs_do
                 cmd.ExecuteNonQuery();
             }
 
+            // CB-38：单据文档中心统一归档表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_document (
+    DocumentId INTEGER PRIMARY KEY AUTOINCREMENT,
+    DocNo TEXT NOT NULL,
+    DocType TEXT NOT NULL DEFAULT 'other',
+    RefType TEXT NOT NULL DEFAULT 'MANUAL',
+    RefNo TEXT NULL,
+    FileName TEXT NOT NULL DEFAULT '',
+    FileUrl TEXT NOT NULL DEFAULT '',
+    MimeType TEXT NULL,
+    FileSize INTEGER NULL,
+    OwnerId INTEGER NULL,
+    WarehouseId INTEGER NULL,
+    CountryCode TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'archived',
+    TagsJson TEXT NULL,
+    UploadedBy TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    ArchivedAt TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_document_no ON wms_document(DocNo);
+CREATE INDEX IF NOT EXISTS IX_wms_document_type_ref ON wms_document(DocType, RefNo);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-39：审计事件与统一域事件表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_audit_event (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    Tenant TEXT NOT NULL DEFAULT 'octopus',
+    System TEXT NOT NULL DEFAULT 'octopus-wms',
+    UserId TEXT NOT NULL DEFAULT 'anonymous',
+    Operation TEXT NOT NULL DEFAULT '',
+    Method TEXT NOT NULL DEFAULT '',
+    Path TEXT NOT NULL DEFAULT '',
+    Params TEXT NOT NULL DEFAULT '{}',
+    Result TEXT NOT NULL DEFAULT '',
+    Status INTEGER NOT NULL DEFAULT 200,
+    Error TEXT NULL,
+    OwnerId INTEGER NULL,
+    CountryCode TEXT NULL,
+    WarehouseId INTEGER NULL,
+    OccurredAt TEXT NOT NULL,
+    CostMs INTEGER NOT NULL DEFAULT 0,
+    TraceId TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS IX_wms_audit_time_user ON wms_audit_event(OccurredAt, UserId);
+CREATE TABLE IF NOT EXISTS wms_domain_event (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    EventType TEXT NOT NULL,
+    Severity TEXT NOT NULL DEFAULT 'warning',
+    RefType TEXT NOT NULL DEFAULT '',
+    RefNo TEXT NOT NULL DEFAULT '',
+    OwnerId INTEGER NULL,
+    PayloadJson TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'open',
+    TraceId TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL,
+    ClosedAt TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_domain_event_type_status ON wms_domain_event(EventType, Status);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-33：仓储计费引擎（规则/账单/账单行/计费事件）
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_billing_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RuleName TEXT NOT NULL DEFAULT '',
+    FeeType TEXT NOT NULL DEFAULT 'storage',
+    ChargeBasis TEXT NOT NULL DEFAULT 'volume',
+    UnitPrice DECIMAL(18,4) NOT NULL DEFAULT 0,
+    CurrencyCode TEXT NOT NULL DEFAULT 'CNY',
+    MinQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    OwnerId INTEGER NULL,
+    EffectiveFrom TEXT NULL,
+    EffectiveTo TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_billing_rule_type_owner ON wms_billing_rule(FeeType, OwnerId, IsActive);
+CREATE TABLE IF NOT EXISTS wms_billing_bill (
+    BillId INTEGER PRIMARY KEY AUTOINCREMENT,
+    BillNo TEXT NOT NULL,
+    OwnerId INTEGER NULL,
+    CurrencyCode TEXT NOT NULL DEFAULT 'CNY',
+    PeriodFrom TEXT NOT NULL,
+    PeriodTo TEXT NOT NULL,
+    TotalOriginalAmount DECIMAL(18,4) NOT NULL DEFAULT 0,
+    TotalBaseAmount DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'draft',
+    FinVoucherNo TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_billing_bill_no ON wms_billing_bill(BillNo);
+CREATE TABLE IF NOT EXISTS wms_billing_bill_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    BillId INTEGER NOT NULL,
+    FeeType TEXT NOT NULL DEFAULT '',
+    RefType TEXT NOT NULL DEFAULT '',
+    RefNo TEXT NOT NULL DEFAULT '',
+    Qty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Unit TEXT NOT NULL DEFAULT '',
+    UnitPrice DECIMAL(18,4) NOT NULL DEFAULT 0,
+    OriginalAmount DECIMAL(18,4) NOT NULL DEFAULT 0,
+    BaseAmount DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Rate DECIMAL(18,6) NOT NULL DEFAULT 1,
+    RuleId INTEGER NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_billing_item_bill ON wms_billing_bill_item(BillId);
+CREATE TABLE IF NOT EXISTS wms_charge_event (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    FeeType TEXT NOT NULL DEFAULT '',
+    RefType TEXT NOT NULL DEFAULT '',
+    RefNo TEXT NOT NULL DEFAULT '',
+    OwnerId INTEGER NULL,
+    Qty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Unit TEXT NOT NULL DEFAULT '',
+    Amount DECIMAL(18,4) NOT NULL DEFAULT 0,
+    CurrencyCode TEXT NOT NULL DEFAULT 'CNY',
+    OccurredAt TEXT NOT NULL,
+    BilledBillId INTEGER NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_charge_event_type_ref ON wms_charge_event(FeeType, RefNo);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-40：用户数据权限范围
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_user_scope (
+    ScopeId INTEGER PRIMARY KEY AUTOINCREMENT,
+    UmcUserId INTEGER NOT NULL,
+    ScopeType TEXT NOT NULL DEFAULT 'allow',
+    OwnerId INTEGER NULL,
+    CountryCode TEXT NULL,
+    WarehouseId INTEGER NULL,
+    ShopId TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_user_scope_user ON wms_user_scope(UmcUserId);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-30：退货质检单与明细
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_qc_order (
+    QcOrderId INTEGER PRIMARY KEY AUTOINCREMENT,
+    QcNo TEXT NOT NULL,
+    RmaNo TEXT NULL,
+    WarehouseId INTEGER NOT NULL,
+    PlmProductId INTEGER NULL,
+    ProductName TEXT NOT NULL DEFAULT '',
+    ProductCode TEXT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Grade TEXT NULL,
+    DefectJson TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    Inspector TEXT NULL,
+    OwnerId INTEGER NULL,
+    CreatedAt TEXT NOT NULL,
+    GradedAt TEXT NULL,
+    RelistedAt TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_qc_order_no ON wms_qc_order(QcNo);
+CREATE TABLE IF NOT EXISTS wms_qc_order_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    QcOrderId INTEGER NOT NULL,
+    SerialNo TEXT NULL,
+    PlmProductId INTEGER NULL,
+    ProductName TEXT NOT NULL DEFAULT '',
+    Grade TEXT NULL,
+    DefectNote TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_qc_item_order ON wms_qc_order_item(QcOrderId);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-24：出库拦截流水
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_outbound_intercept (
+    InterceptId INTEGER PRIMARY KEY AUTOINCREMENT,
+    OutboundId INTEGER NOT NULL,
+    Type TEXT NOT NULL DEFAULT '',
+    PayloadJson TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'applied',
+    OperatorId INTEGER NOT NULL DEFAULT 0,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_outbound_intercept_outbound ON wms_outbound_intercept(OutboundId);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // CB-15：补货建议表
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_replenishment_suggestion (
+    SuggestionId INTEGER PRIMARY KEY AUTOINCREMENT,
+    SuggestionNo TEXT NOT NULL,
+    PlmProductId INTEGER NULL,
+    Sku TEXT NOT NULL DEFAULT '',
+    ProductName TEXT NOT NULL DEFAULT '',
+    SourceWarehouseId INTEGER NOT NULL,
+    TargetWarehouseId INTEGER NOT NULL,
+    AvgDailySales DECIMAL(18,4) NOT NULL DEFAULT 0,
+    LeadTimeDays INTEGER NOT NULL DEFAULT 7,
+    SafetyStock DECIMAL(18,4) NOT NULL DEFAULT 0,
+    AvailableQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    InTransitQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    SuggestedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ReasonJson TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'draft',
+    OwnerId INTEGER NULL,
+    StockType TEXT NOT NULL DEFAULT 'duty_paid',
+    TransferId INTEGER NULL,
+    GeneratedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_replenishment_no ON wms_replenishment_suggestion(SuggestionNo);
+CREATE TABLE IF NOT EXISTS wms_rma (
+    RmaId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RmaNo TEXT NOT NULL,
+    AfterSaleNo TEXT NULL,
+    PlatformOrderNo TEXT NULL,
+    OriginalOutboundCode TEXT NULL,
+    WarehouseId INTEGER NOT NULL,
+    PlmProductId INTEGER NULL,
+    ProductName TEXT NOT NULL DEFAULT '',
+    SkuCode TEXT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Reason TEXT NOT NULL DEFAULT '',
+    ReturnAddress TEXT NULL,
+    ReturnCountryCode TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'estimated',
+    AppointmentAt TEXT NULL,
+    Carrier TEXT NULL,
+    ReturnTrackingNo TEXT NULL,
+    InboundCode TEXT NULL,
+    InboundId INTEGER NULL,
+    Note TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    ClosedAt TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_rma_no ON wms_rma(RmaNo);
+CREATE INDEX IF NOT EXISTS IX_wms_rma_after_sale ON wms_rma(AfterSaleNo);
+CREATE TABLE IF NOT EXISTS wms_after_sale_sync (
+    SyncId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AfterSaleNo TEXT NOT NULL,
+    AfterSaleType TEXT NOT NULL DEFAULT '',
+    SkuCode TEXT NULL,
+    PlmProductId INTEGER NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Direction TEXT NOT NULL DEFAULT 'none',
+    AdjustedQty DECIMAL(18,4) NULL,
+    Status TEXT NOT NULL DEFAULT 'applied',
+    Error TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_after_sale_sync_no ON wms_after_sale_sync(AfterSaleNo);";
+                cmd.ExecuteNonQuery();
+            }
+
             // CB-12：存量库新建序列号与贴标换标表
             using (var cmd = conn.CreateCommand())
             {
@@ -1418,6 +2270,25 @@ CREATE INDEX IF NOT EXISTS IX_wms_tracking_alert_status ON wms_tracking_alert(St
                 ("wms_outbound_order", "CurrencyCode", "TEXT NULL"),
                 ("wms_outbound_order", "EstimatedTaxAmount", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
                 ("wms_outbound_order", "TaxQuoteJson", "TEXT NULL"),
+                // CB-36 跨境看板：库龄分桶 + 履约时效
+                ("wms_inventory", "FirstReceivedAt", "TEXT NULL"),
+                ("wms_inventory", "LastReceivedAt", "TEXT NULL"),
+                ("wms_inventory", "LastMoveAt", "TEXT NULL"),
+                ("wms_outbound_order", "PromiseDays", "INTEGER NOT NULL DEFAULT 7"),
+                ("wms_outbound_order", "DeliveredAt", "TEXT NULL"),
+                // CB-24 出库拦截 / 合拆单
+                ("wms_outbound_order", "OmsOrderId", "INTEGER NULL"),
+                ("wms_outbound_order", "PlatformOrderNo", "TEXT NULL"),
+                ("wms_outbound_order", "HoldStatus", "TEXT NOT NULL DEFAULT 'none'"),
+                ("wms_outbound_order", "HoldReason", "TEXT NULL"),
+                ("wms_outbound_order", "HoldAt", "TEXT NULL"),
+                ("wms_outbound_order", "AddressChangeJson", "TEXT NULL"),
+                ("wms_outbound_order", "OriginalShipAddress", "TEXT NULL"),
+                ("wms_outbound_order", "MergedFromOutboundId", "INTEGER NULL"),
+                ("wms_outbound_order", "SplitGroup", "TEXT NULL"),
+                ("wms_outbound_order", "OwnerId", "INTEGER NULL"),
+                // P1c：出库明细精确到 PLM SKU
+                ("wms_outbound_item", "SkuCode", "TEXT NULL"),
             })
             {
                 if (!TableExists(conn, table) || ColumnExists(conn, table, col)) continue;

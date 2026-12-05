@@ -55,6 +55,29 @@ public class WmsDbContext : DbContext
     public DbSet<WmsZone> Zones => Set<WmsZone>();
     public DbSet<WmsBatch> Batches => Set<WmsBatch>();
     public DbSet<WmsTransfer> Transfers => Set<WmsTransfer>();
+    // CB-38 单据文档中心
+    public DbSet<WmsDocument> Documents => Set<WmsDocument>();
+    // CB-39 审计与域事件
+    public DbSet<WmsAuditEvent> AuditEvents => Set<WmsAuditEvent>();
+    public DbSet<WmsDomainEvent> DomainEvents => Set<WmsDomainEvent>();
+    // CB-33 仓储计费引擎
+    public DbSet<WmsBillingRule> BillingRules => Set<WmsBillingRule>();
+    public DbSet<WmsBillingBill> BillingBills => Set<WmsBillingBill>();
+    public DbSet<WmsBillingBillItem> BillingBillItems => Set<WmsBillingBillItem>();
+    public DbSet<WmsChargeEvent> ChargeEvents => Set<WmsChargeEvent>();
+    // CB-40 数据权限范围
+    public DbSet<WmsUserScope> UserScopes => Set<WmsUserScope>();
+    // CB-30 退货质检分级
+    public DbSet<WmsQcOrder> QcOrders => Set<WmsQcOrder>();
+    public DbSet<WmsQcOrderItem> QcOrderItems => Set<WmsQcOrderItem>();
+    // CB-24 出库拦截
+    public DbSet<WmsOutboundIntercept> OutboundIntercepts => Set<WmsOutboundIntercept>();
+    // CB-15 补货建议
+    public DbSet<WmsReplenishmentSuggestion> ReplenishmentSuggestions => Set<WmsReplenishmentSuggestion>();
+    // CB-29 跨境退货授权 RMA
+    public DbSet<WmsRma> Rmas => Set<WmsRma>();
+    // CB-32 OMS 售后联动回执
+    public DbSet<WmsAfterSaleSync> AfterSaleSyncs => Set<WmsAfterSaleSync>();
     // 服装行业
     public DbSet<WmsFabricInventory> FabricInventories => Set<WmsFabricInventory>();
     public DbSet<WmsFabricArrival> FabricArrivals => Set<WmsFabricArrival>();
@@ -149,6 +172,82 @@ public class WmsDbContext : DbContext
         b.Entity<WmsFulfillmentAudit>().HasKey(x => x.AuditId);
         b.Entity<WmsFulfillmentAudit>().Property(x => x.AuditId).ValueGeneratedOnAdd();
         b.Entity<WmsFulfillmentAudit>().HasIndex(x => x.OrderNo);
+
+        // CB-38 单据文档中心
+        b.Entity<WmsDocument>().ToTable("wms_document");
+        b.Entity<WmsDocument>().HasKey(x => x.DocumentId);
+        b.Entity<WmsDocument>().Property(x => x.DocumentId).ValueGeneratedOnAdd();
+        b.Entity<WmsDocument>().HasIndex(x => x.DocNo).IsUnique();
+        b.Entity<WmsDocument>().HasIndex(x => new { x.DocType, x.RefNo });
+
+        // CB-39 审计与域事件
+        b.Entity<WmsAuditEvent>().ToTable("wms_audit_event");
+        b.Entity<WmsAuditEvent>().HasKey(x => x.EventId);
+        b.Entity<WmsAuditEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<WmsAuditEvent>().HasIndex(x => new { x.OccurredAt, x.UserId });
+        b.Entity<WmsDomainEvent>().ToTable("wms_domain_event");
+        b.Entity<WmsDomainEvent>().HasKey(x => x.EventId);
+        b.Entity<WmsDomainEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<WmsDomainEvent>().HasIndex(x => new { x.EventType, x.Status });
+
+        // CB-33 仓储计费引擎
+        b.Entity<WmsBillingRule>().ToTable("wms_billing_rule");
+        b.Entity<WmsBillingRule>().HasKey(x => x.RuleId);
+        b.Entity<WmsBillingRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<WmsBillingRule>().HasIndex(x => new { x.FeeType, x.OwnerId, x.IsActive });
+        b.Entity<WmsBillingBill>().ToTable("wms_billing_bill");
+        b.Entity<WmsBillingBill>().HasKey(x => x.BillId);
+        b.Entity<WmsBillingBill>().Property(x => x.BillId).ValueGeneratedOnAdd();
+        b.Entity<WmsBillingBill>().HasIndex(x => x.BillNo).IsUnique();
+        b.Entity<WmsBillingBillItem>().ToTable("wms_billing_bill_item");
+        b.Entity<WmsBillingBillItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsBillingBillItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsBillingBillItem>()
+            .HasOne(x => x.Bill).WithMany(x => x.Items)
+            .HasForeignKey(x => x.BillId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsChargeEvent>().ToTable("wms_charge_event");
+        b.Entity<WmsChargeEvent>().HasKey(x => x.EventId);
+        b.Entity<WmsChargeEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<WmsChargeEvent>().HasIndex(x => new { x.FeeType, x.RefNo });
+
+        // CB-40 数据权限范围
+        b.Entity<WmsUserScope>().ToTable("wms_user_scope");
+        b.Entity<WmsUserScope>().HasKey(x => x.ScopeId);
+        b.Entity<WmsUserScope>().Property(x => x.ScopeId).ValueGeneratedOnAdd();
+        b.Entity<WmsUserScope>().HasIndex(x => x.UmcUserId);
+
+        // CB-30 退货质检分级
+        b.Entity<WmsQcOrder>().ToTable("wms_qc_order");
+        b.Entity<WmsQcOrder>().HasKey(x => x.QcOrderId);
+        b.Entity<WmsQcOrder>().Property(x => x.QcOrderId).ValueGeneratedOnAdd();
+        b.Entity<WmsQcOrder>().HasIndex(x => x.QcNo).IsUnique();
+        b.Entity<WmsQcOrderItem>().ToTable("wms_qc_order_item");
+        b.Entity<WmsQcOrderItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsQcOrderItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsQcOrderItem>()
+            .HasOne(x => x.Order).WithMany(x => x.Items)
+            .HasForeignKey(x => x.QcOrderId).OnDelete(DeleteBehavior.Cascade);
+
+        // CB-24 出库拦截流水
+        b.Entity<WmsOutboundIntercept>().ToTable("wms_outbound_intercept");
+        b.Entity<WmsOutboundIntercept>().HasKey(x => x.InterceptId);
+        b.Entity<WmsOutboundIntercept>().Property(x => x.InterceptId).ValueGeneratedOnAdd();
+        b.Entity<WmsOutboundIntercept>().HasIndex(x => x.OutboundId);
+
+        // CB-15 补货建议
+        b.Entity<WmsReplenishmentSuggestion>().ToTable("wms_replenishment_suggestion");
+        b.Entity<WmsReplenishmentSuggestion>().HasKey(x => x.SuggestionId);
+        b.Entity<WmsReplenishmentSuggestion>().Property(x => x.SuggestionId).ValueGeneratedOnAdd();
+        b.Entity<WmsReplenishmentSuggestion>().HasIndex(x => x.SuggestionNo).IsUnique();
+        b.Entity<WmsRma>().ToTable("wms_rma");
+        b.Entity<WmsRma>().HasKey(x => x.RmaId);
+        b.Entity<WmsRma>().Property(x => x.RmaId).ValueGeneratedOnAdd();
+        b.Entity<WmsRma>().HasIndex(x => x.RmaNo).IsUnique();
+        b.Entity<WmsRma>().HasIndex(x => x.AfterSaleNo);
+        b.Entity<WmsAfterSaleSync>().ToTable("wms_after_sale_sync");
+        b.Entity<WmsAfterSaleSync>().HasKey(x => x.SyncId);
+        b.Entity<WmsAfterSaleSync>().Property(x => x.SyncId).ValueGeneratedOnAdd();
+        b.Entity<WmsAfterSaleSync>().HasIndex(x => x.AfterSaleNo).IsUnique();
 
         // CB-21 国际面单
         b.Entity<WmsShippingLabel>().ToTable("wms_shipping_label");

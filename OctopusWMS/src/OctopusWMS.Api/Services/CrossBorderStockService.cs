@@ -12,12 +12,16 @@ public record CrossBorderStockRow(
 /// CB-13 多仓统一库存视图：按 国家 + 仓 + 货主 + StockType 汇总，
 /// 头程在途单独列示，绝不并入可售库存。
 /// </summary>
-public class CrossBorderStockService(WmsDbContext db)
+public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
 {
-    public async Task<object> GetViewAsync(string? countryCode, string? warehouseType, string? stockType, string? keyword)
+    public async Task<List<CrossBorderStockRow>> GetRowsAsync(string? countryCode, string? warehouseType, string? stockType, string? keyword)
     {
+        // CB-40：按当前用户数据权限过滤货主（未配置 scope 时 null = 不限制）
+        var allowedOwners = await scope.GetAllowedOwnerIdsAsync();
+        var ownerIds = allowedOwners?.ToList() ?? [];
         var invQuery = from inv in db.Inventories
                        join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId
+                       where allowedOwners == null || ownerIds.Contains(inv.OwnerId ?? 0)
                        select new { Inv = inv, Wh = wh };
         if (!string.IsNullOrWhiteSpace(countryCode))
             invQuery = invQuery.Where(x => x.Wh.CountryCode == countryCode.Trim().ToUpperInvariant());
@@ -46,6 +50,9 @@ public class CrossBorderStockService(WmsDbContext db)
                                select new { h.DestinationWarehouseId, i.Quantity, h.ShipmentId }).ToListAsync();
         var asnTypes = await db.Asns.Where(x => x.HeadwayShipmentId.HasValue)
             .ToDictionaryAsync(x => x.HeadwayShipmentId!.Value, x => x.StockType);
+        // CB-15：调拨在途也计入在途口径（仍不进可售）
+        var transferInTransit = await db.Transfers.Where(x => x.Status == "in_transit")
+            .Select(x => new { x.ToWarehouseId, x.Quantity, x.StockType }).ToListAsync();
 
         foreach (var t in inTransit)
         {
@@ -54,6 +61,22 @@ public class CrossBorderStockService(WmsDbContext db)
             if (row is null)
             {
                 var wh = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseId == t.DestinationWarehouseId);
+                if (wh is null) continue;
+                row = new CrossBorderStockRow(wh.CountryCode ?? "", wh.WarehouseId, wh.WarehouseName,
+                    wh.WarehouseType ?? "", 0, type, 0, 0, 0, 0);
+                grouped.Add(row);
+            }
+            var idx = grouped.IndexOf(row);
+            grouped[idx] = row with { InTransitQty = row.InTransitQty + t.Quantity };
+        }
+
+        foreach (var t in transferInTransit)
+        {
+            var type = StockTypes.Normalize(t.StockType);
+            var row = grouped.FirstOrDefault(x => x.WarehouseId == t.ToWarehouseId && x.StockType == type);
+            if (row is null)
+            {
+                var wh = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseId == t.ToWarehouseId);
                 if (wh is null) continue;
                 row = new CrossBorderStockRow(wh.CountryCode ?? "", wh.WarehouseId, wh.WarehouseName,
                     wh.WarehouseType ?? "", 0, type, 0, 0, 0, 0);
@@ -77,7 +100,12 @@ public class CrossBorderStockService(WmsDbContext db)
             result = result.Where(x => x.WarehouseType == warehouseType.Trim().ToLowerInvariant());
         if (!string.IsNullOrWhiteSpace(stockType))
             result = result.Where(x => x.StockType == StockTypes.Normalize(stockType));
-        var finalRows = result.OrderBy(x => x.CountryCode).ThenBy(x => x.WarehouseId).ThenBy(x => x.StockType).ToList();
+        return result.OrderBy(x => x.CountryCode).ThenBy(x => x.WarehouseId).ThenBy(x => x.StockType).ToList();
+    }
+
+    public async Task<object> GetViewAsync(string? countryCode, string? warehouseType, string? stockType, string? keyword)
+    {
+        var finalRows = await GetRowsAsync(countryCode, warehouseType, stockType, keyword);
         return new { rows = finalRows, total = finalRows.Count };
     }
 }

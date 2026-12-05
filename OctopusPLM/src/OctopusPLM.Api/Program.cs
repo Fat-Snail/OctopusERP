@@ -102,6 +102,7 @@ builder.Services.AddScoped<OctopusPLM.Api.Services.CategoryService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.ProductService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.ChannelService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.CrossSystemService>();
+builder.Services.AddScoped<OctopusPLM.Api.Services.WmsStockService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.MaterialService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.CategoryBomTemplateService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.ManufacturingBomService>();
@@ -133,6 +134,18 @@ _ = Task.Run(async () =>
 
 app.UseMiddleware<OctopusPLM.Api.Middleware.GlobalExceptionMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+// 跨系统链路配置可见性：缺失时启动 Warning，运行时可查 configured 状态（不含密钥）
+var plmLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CrossSystemStatus");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, plmLogger, "PLM", "WMS", "Webhooks:WmsBaseUrl");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, plmLogger, "PLM", "CRM", "Webhooks:CrmBaseUrl");
+app.MapGet("/health/cross-system", () => Results.Ok(new
+{
+    code = 200,
+    msg = "ok",
+    data = OctopusCommon.Security.CrossSystemStatus.Snapshot("PLM"),
+})).AllowAnonymous();
+
 app.UseCors("OctopusPolicy");
 
 // 静态文件：上传图片（不需要认证）

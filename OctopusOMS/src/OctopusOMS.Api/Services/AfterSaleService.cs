@@ -12,12 +12,17 @@ public class AfterSaleService(OmsDbContext db)
 {
     private static readonly string[] AllowedTypes = ["refund", "return", "exchange", "supplement"];
 
-    /// <summary>pending → approved → processing → completed；pending/approved/processing 可 rejected/cancelled。</summary>
+    /// <summary>
+    /// FR-07/CB-29 状态机：pending → approved → processing → completed。
+    /// 退货类在 receiving（WMS 退货入库）后完成；换货类在 replaced（换出）后完成。
+    /// </summary>
     private static readonly Dictionary<string, string[]> Transitions = new()
     {
         ["pending"] = ["approved", "rejected", "cancelled"],
         ["approved"] = ["processing", "rejected", "cancelled"],
-        ["processing"] = ["completed", "cancelled"],
+        ["processing"] = ["receiving", "replaced", "completed", "cancelled"],
+        ["receiving"] = ["completed", "cancelled"],
+        ["replaced"] = ["completed", "cancelled"],
         ["rejected"] = [],
         ["cancelled"] = [],
         ["completed"] = [],
@@ -113,6 +118,32 @@ public class AfterSaleService(OmsDbContext db)
 
     public Task<(OmsAfterSale? row, string? error)> CancelAsync(long id, string? operatorNote, string? operatorName = null) =>
         TransitionAsync(id, "cancelled", "cancel", operatorNote, operatorName);
+
+    /// <summary>CB-29：退货类售后单在 WMS 退货入库后进入 receiving，并登记 RMA 单号。</summary>
+    public async Task<(OmsAfterSale? row, string? error)> MarkReceivingAsync(
+        long id, string? rmaNo = null, string? operatorNote = null, string? operatorName = null)
+    {
+        var (row, error) = await TransitionAsync(id, "receiving", "receiving", operatorNote, operatorName);
+        if (error == null && row != null && !string.IsNullOrWhiteSpace(rmaNo))
+        {
+            row.WmsRmaNo = rmaNo.Trim();
+            await db.SaveChangesAsync();
+        }
+        return (row, error);
+    }
+
+    /// <summary>CB-29：换货类售后单换出后进入 replaced，并登记出库单号。</summary>
+    public async Task<(OmsAfterSale? row, string? error)> MarkReplacedAsync(
+        long id, long? wmsOutboundOrderId = null, string? operatorNote = null, string? operatorName = null)
+    {
+        var (row, error) = await TransitionAsync(id, "replaced", "replaced", operatorNote, operatorName);
+        if (error == null && row != null && wmsOutboundOrderId.HasValue)
+        {
+            row.WmsOutboundOrderId = wmsOutboundOrderId;
+            await db.SaveChangesAsync();
+        }
+        return (row, error);
+    }
 
     public async Task<(OmsAfterSale? row, string? error)> CompleteAsync(
         long id, string? financeVoucherNo = null, long? wmsOutboundOrderId = null,

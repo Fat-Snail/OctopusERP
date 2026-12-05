@@ -19,15 +19,17 @@ public class ProductController : ControllerBase
     private readonly CategoryService _categoryService;
     private readonly VectorService _vector;
     private readonly CrossSystemService _crossSystem;
+    private readonly WmsStockService _wmsStock;
     private readonly PlmDbContext _db;
 
     public ProductController(ProductService service, CategoryService categoryService, VectorService vector,
-        CrossSystemService crossSystem, PlmDbContext db)
+        CrossSystemService crossSystem, WmsStockService wmsStock, PlmDbContext db)
     {
         _service = service;
         _categoryService = categoryService;
         _vector = vector;
         _crossSystem = crossSystem;
+        _wmsStock = wmsStock;
         _db = db;
     }
 
@@ -93,6 +95,14 @@ public class ProductController : ControllerBase
         var product = await _service.GetByIdAsync(id);
         if (product == null) return Ok(new { code = 404, msg = "商品不存在" });
         return Ok(new { code = 200, msg = "ok", data = product });
+    }
+
+    /// <summary>P1b：商品实时仓储（WMS 分仓明细，含在途与库龄，不并入可售）</summary>
+    [HttpGet("{id:long}/wms-stock")]
+    public async Task<IActionResult> GetWmsStock(long id)
+    {
+        var rows = await _wmsStock.GetDetailAsync(id);
+        return Ok(new { code = 200, msg = "ok", data = rows });
     }
 
     /// <summary>创建商品</summary>

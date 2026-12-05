@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OctopusCommon.Security;
 
 namespace OctopusPLM.Api.Services;
 
@@ -26,13 +27,19 @@ public class CrossSystemService(IHttpClientFactory httpFactory, IConfiguration c
                 $"{baseUrl}/api/inventory/by-products",
                 new StringContent(body, Encoding.UTF8, "application/json"));
 
-            if (!resp.IsSuccessStatusCode) return new();
+            CrossSystemStatus.Record("PLM", "WMS", null, DateTimeOffset.UtcNow);
+            if (!resp.IsSuccessStatusCode)
+            {
+                CrossSystemStatus.Record("PLM", "WMS", $"HTTP {(int)resp.StatusCode}", DateTimeOffset.UtcNow);
+                return new();
+            }
             var json = await resp.Content.ReadAsStringAsync();
             var wrapper = JsonSerializer.Deserialize<ApiWrapper<List<StockSummary>>>(json, JsonOpts);
             return (wrapper?.Data ?? new()).ToDictionary(x => x.PlmProductId);
         }
         catch (Exception ex)
         {
+            CrossSystemStatus.Record("PLM", "WMS", ex.Message, DateTimeOffset.UtcNow);
             logger.LogDebug(ex, "WMS by-products 不可达");
             return new();
         }
@@ -56,13 +63,19 @@ public class CrossSystemService(IHttpClientFactory httpFactory, IConfiguration c
                 $"{baseUrl}/api/contract/sales-qty",
                 new StringContent(body, Encoding.UTF8, "application/json"));
 
-            if (!resp.IsSuccessStatusCode) return new();
+            CrossSystemStatus.Record("PLM", "CRM", null, DateTimeOffset.UtcNow);
+            if (!resp.IsSuccessStatusCode)
+            {
+                CrossSystemStatus.Record("PLM", "CRM", $"HTTP {(int)resp.StatusCode}", DateTimeOffset.UtcNow);
+                return new();
+            }
             var json = await resp.Content.ReadAsStringAsync();
             var wrapper = JsonSerializer.Deserialize<ApiWrapper<List<SalesSummary>>>(json, JsonOpts);
             return (wrapper?.Data ?? new()).ToDictionary(x => x.PlmProductId);
         }
         catch (Exception ex)
         {
+            CrossSystemStatus.Record("PLM", "CRM", ex.Message, DateTimeOffset.UtcNow);
             logger.LogDebug(ex, "CRM sales-qty 不可达");
             return new();
         }

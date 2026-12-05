@@ -119,6 +119,100 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
             })
             .ToList();
     }
+
+    /// <summary>
+    /// P1b：按 PlmProductId 返回分仓实时仓储明细。
+    /// 包含库存属性、数量/锁定/可用、在途（头程 + 调拨，不并入可售）与库龄分桶。
+    /// 供 PLM 商品详情页"实时仓储"面板拉取。
+    /// </summary>
+    public async Task<List<ProductStockDetail>> GetDetailsByProductAsync(long plmProductId)
+    {
+        if (plmProductId <= 0) return [];
+
+        var invRows = await (from inv in db.Inventories
+                             join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
+                             from wh in whs.DefaultIfEmpty()
+                             where inv.PlmProductId == plmProductId
+                             select new
+                             {
+                                 inv.InventoryId, inv.WarehouseId,
+                                 WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
+                                 CountryCode = wh == null ? string.Empty : wh.CountryCode,
+                                 inv.StockType, inv.Quantity, inv.LockedQuantity,
+                                 inv.SafetyStock, SkuCodeFallback = (string?)inv.ProductCode,
+                                 inv.FirstReceivedAt, inv.LastReceivedAt, inv.LastMoveAt, inv.UpdatedAt,
+                             }).ToListAsync();
+
+        var details = invRows.Select(x => new ProductStockDetail(
+            x.WarehouseId, x.WarehouseName, x.CountryCode ?? string.Empty, x.StockType,
+            x.SkuCodeFallback ?? string.Empty,
+            x.Quantity, x.LockedQuantity, x.Quantity - x.LockedQuantity, 0m,
+            x.SafetyStock, AgeBucket(x.FirstReceivedAt ?? x.UpdatedAt))).ToList();
+
+        // 头程在途：按目的仓归集（头程明细按 PLM 商品维度关联）
+        var headwayInTransit = await (from h in db.HeadwayShipments
+                                      join i in db.HeadwayItems on h.ShipmentId equals i.ShipmentId
+                                      join wh in db.Warehouses on h.DestinationWarehouseId equals wh.WarehouseId into whs
+                                      from wh in whs.DefaultIfEmpty()
+                                      where (h.Status == "departed" || h.Status == "in_transit")
+                                            && i.PlmProductId == plmProductId
+                                      select new
+                                      {
+                                          WarehouseId = h.DestinationWarehouseId,
+                                          WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
+                                          CountryCode = wh == null ? string.Empty : wh.CountryCode,
+                                          i.Quantity,
+                                      }).ToListAsync();
+        foreach (var t in headwayInTransit)
+        {
+            var row = details.FirstOrDefault(x => x.WarehouseId == t.WarehouseId && x.StockType == "duty_paid");
+            if (row is null)
+            {
+                row = new ProductStockDetail(t.WarehouseId, t.WarehouseName, t.CountryCode ?? string.Empty,
+                    "duty_paid", string.Empty, 0, 0, 0, 0, 0, "无库存记录");
+                details.Add(row);
+            }
+            var idx = details.IndexOf(row);
+            details[idx] = row with { InTransitQty = row.InTransitQty + t.Quantity };
+        }
+
+        // 调拨在途（按 PLM 商品精确匹配）
+        var transferInTransit = await (from t in db.Transfers
+                                       join wh in db.Warehouses on t.ToWarehouseId equals wh.WarehouseId into whs
+                                       from wh in whs.DefaultIfEmpty()
+                                       where t.Status == "in_transit" && t.PlmProductId == plmProductId
+                                       select new
+                                       {
+                                           WarehouseId = t.ToWarehouseId,
+                                           WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
+                                           CountryCode = wh == null ? string.Empty : wh.CountryCode,
+                                           t.Quantity, t.StockType,
+                                       }).ToListAsync();
+        foreach (var t in transferInTransit)
+        {
+            var type = StockTypes.Normalize(t.StockType);
+            var row = details.FirstOrDefault(x => x.WarehouseId == t.WarehouseId && x.StockType == type);
+            if (row is null)
+            {
+                row = new ProductStockDetail(t.WarehouseId, t.WarehouseName, t.CountryCode ?? string.Empty,
+                    type, string.Empty, 0, 0, 0, 0, 0, "无库存记录");
+                details.Add(row);
+            }
+            var idx = details.IndexOf(row);
+            details[idx] = row with { InTransitQty = row.InTransitQty + t.Quantity };
+        }
+
+        return details.OrderBy(x => x.WarehouseName).ThenBy(x => x.StockType).ToList();
+    }
+
+    private static string AgeBucket(DateTime since)
+    {
+        var days = (DateTime.UtcNow - since).Days;
+        if (days <= 30) return "0-30天";
+        if (days <= 90) return "31-90天";
+        if (days <= 180) return "91-180天";
+        return "180天以上";
+    }
 }
 
 /// <summary>库存列表前端契约：补齐实体上没有的仓库名/SKU/占用/可用量字段</summary>
@@ -147,3 +241,17 @@ public record ProductStockSummary
     public decimal LockedQty { get; set; }
     public int WarehouseCount { get; set; }
 }
+
+/// <summary>P1b：单商品分仓实时库存明细（在途单列，不并入可售）。</summary>
+public record ProductStockDetail(
+    long WarehouseId,
+    string WarehouseName,
+    string CountryCode,
+    string StockType,
+    string Sku,
+    decimal Quantity,
+    decimal LockedQty,
+    decimal AvailableQty,
+    decimal InTransitQty,
+    decimal SafetyStock,
+    string AgeBucket);

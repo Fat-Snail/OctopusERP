@@ -108,8 +108,39 @@ public static class OmsDbSeeder
             // 链路 A 用 TS-RED-M，链路 B 用 DR-WHT-S —— 均为 PLM 真实 SKU，不自造编码
             if (!db.Shops.Any(x => x.ShopCode == chain.ShopCode))
                 db.Shops.Add(new OmsShop { ChannelId = channel.ChannelId, ShopCode = chain.ShopCode, ShopName = $"Octopus {chain.ShopCode}", Region = "海外", Currency = chain.Currency, Status = "active", CreatedAt = now });
-            if (!db.SkuMappings.Any(x => x.ChannelId == channel.ChannelId && x.ChannelSkuCode == chain.SkuCode))
-                db.SkuMappings.Add(new OmsSkuMapping { ChannelId = channel.ChannelId, ChannelSkuCode = chain.SkuCode, PlmProductId = chain.SkuCode == "TS-RED-M" ? 4 : 5, Note = $"E2E-DEMO 锚定 PLM 真实 SKU {chain.SkuCode}", CreatedAt = now });
+            // 一单多 SKU：为链路所有明细 SKU 建立真实 PLM 渠道映射（混装链路需多个映射）
+            foreach (var line in DemoScenarioCatalog.Lines(chain))
+            {
+                if (db.SkuMappings.Any(x => x.ChannelId == channel.ChannelId && x.ChannelSkuCode == line.SkuCode)) continue;
+                db.SkuMappings.Add(new OmsSkuMapping
+                {
+                    ChannelId = channel.ChannelId, ChannelSkuCode = line.SkuCode,
+                    PlmProductId = line.SkuCode == "TS-RED-M" ? 4 : 5,
+                    Note = $"E2E-DEMO 锚定 PLM 真实 SKU {line.SkuCode}", CreatedAt = now,
+                });
+            }
+        }
+        db.SaveChanges();
+
+        // 阶段 0.5：存量库升级——旧版链路订单只有单商品明细，按契约 Lines 补多商品并重算金额（保留主键）。
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            var existing = db.Orders.Include(x => x.Items).FirstOrDefault(x => x.ExternalOrderNo == chain.ChainKey);
+            if (existing is null) continue;
+            foreach (var line in DemoScenarioCatalog.Lines(chain))
+            {
+                if (existing.Items.Any(x => x.ChannelSkuCode == line.SkuCode)) continue;
+                existing.Items.Add(new OmsOrderItem
+                {
+                    ChannelSkuCode = line.SkuCode, PlmProductId = line.SkuCode == "TS-RED-M" ? 4 : 5,
+                    ProductName = line.SkuCode == "TS-RED-M" ? "纯棉圆领 T 恤" : "法式碎花连衣裙",
+                    Spec = line.SkuCode == "TS-RED-M" ? "红色 M 码" : "白色 S 码",
+                    Quantity = line.Qty, UnitPrice = line.UnitPrice, Amount = line.Qty * line.UnitPrice,
+                });
+            }
+            existing.TotalAmount = DemoScenarioCatalog.OrderAmount(chain);
+            if (existing.PaidAmount < existing.TotalAmount && existing.Status != "cancelled")
+                existing.PaidAmount = existing.TotalAmount;
         }
         db.SaveChanges();
 
@@ -119,9 +150,8 @@ public static class OmsDbSeeder
             if (db.Orders.Any(x => x.ExternalOrderNo == chain.ChainKey)) continue;
             var shop = db.Shops.First(x => x.ShopCode == chain.ShopCode);
             var channel = db.Channels.First(x => x.ChannelCode == chain.Platform);
-            var qty = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? 2m : 1m;
-            var unitPrice = chain.SkuCode == "TS-RED-M" ? 89m : 299m;
-            var amount = qty * unitPrice;
+            // 订单金额 = 多商品明细之和（契约单一真相来源，与 WMS/FIN 对齐）
+            var amount = DemoScenarioCatalog.OrderAmount(chain);
             var order = new OmsOrder
             {
                 OrderNo = DemoScenarioCatalog.OmsOrderNo(chain),
@@ -137,13 +167,17 @@ public static class OmsDbSeeder
                 ShippedAt = now.AddDays(-4), CompletedAt = chain.OrderStatus == "completed" ? now.AddDays(-1) : null,
                 CreatedBy = 1, CreatedAt = now.AddDays(-6), UpdatedAt = now.AddDays(-1),
             };
-            order.Items.Add(new OmsOrderItem
+            // 一单多 SKU 明细（真实 PLM 商品，混装链路 >1 行）
+            foreach (var line in DemoScenarioCatalog.Lines(chain))
             {
-                ChannelSkuCode = chain.SkuCode, PlmProductId = chain.SkuCode == "TS-RED-M" ? 4 : 5,
-                ProductName = chain.SkuCode == "TS-RED-M" ? "纯棉圆领 T 恤" : "法式碎花连衣裙",
-                Spec = chain.SkuCode == "TS-RED-M" ? "红色 M 码" : "白色 S 码",
-                Quantity = qty, UnitPrice = unitPrice, Amount = amount,
-            });
+                order.Items.Add(new OmsOrderItem
+                {
+                    ChannelSkuCode = line.SkuCode, PlmProductId = line.SkuCode == "TS-RED-M" ? 4 : 5,
+                    ProductName = line.SkuCode == "TS-RED-M" ? "纯棉圆领 T 恤" : "法式碎花连衣裙",
+                    Spec = line.SkuCode == "TS-RED-M" ? "红色 M 码" : "白色 S 码",
+                    Quantity = line.Qty, UnitPrice = line.UnitPrice, Amount = line.Qty * line.UnitPrice,
+                });
+            }
             db.Orders.Add(order);
         }
         db.SaveChanges();
@@ -157,17 +191,23 @@ public static class OmsDbSeeder
             {
                 AfterSaleNo = DemoScenarioCatalog.AfterSaleNo(detained),
                 OrderId = refundedOrder.OrderId, AfterSaleType = "refund",
-                Amount = 299m, Reason = "清关扣关无法交付，平台退款（E2E 演示）",
+                Amount = DemoScenarioCatalog.OrderAmount(detained), Reason = "清关扣关无法交付，平台退款（E2E 演示）",
                 Status = "completed", FinanceVoucherNo = detained.FinVoucherNo,
                 CustomerNote = "买家申请全额退款", OperatorNote = "海关扣关确认后同意退款",
                 CreatedBy = 1, CreatedAt = now.AddDays(-3), ApprovedAt = now.AddDays(-3), CompletedAt = now.AddDays(-2),
             };
-            afterSale.Items.Add(new OmsAfterSaleItem
+            var orderItems = db.OrderItems.Where(x => x.OrderId == refundedOrder.OrderId).ToList();
+            foreach (var line in DemoScenarioCatalog.Lines(detained))
             {
-                OrderItemId = db.OrderItems.First(x => x.OrderId == refundedOrder.OrderId).ItemId,
-                ChannelSkuCode = detained.SkuCode, PlmProductId = 5,
-                ProductName = "法式碎花连衣裙", Quantity = 1, Amount = 299m,
-            });
+                var oi = orderItems.First(x => x.ChannelSkuCode == line.SkuCode);
+                afterSale.Items.Add(new OmsAfterSaleItem
+                {
+                    OrderItemId = oi.ItemId, ChannelSkuCode = line.SkuCode,
+                    PlmProductId = line.SkuCode == "TS-RED-M" ? 4 : 5,
+                    ProductName = line.SkuCode == "TS-RED-M" ? "纯棉圆领 T 恤" : "法式碎花连衣裙",
+                    Quantity = line.Qty, Amount = line.Qty * line.UnitPrice,
+                });
+            }
             db.AfterSales.Add(afterSale);
             db.SaveChanges(); // 先落库拿到真实 AfterSaleId，再写审计
             db.AfterSaleAudits.Add(new OmsAfterSaleAudit
@@ -200,6 +240,29 @@ public static class OmsDbSeeder
                 Spec = "红色 M 码", Quantity = 1, UnitPrice = 89m, Amount = 89m,
             });
             db.Orders.Add(order);
+        }
+        db.SaveChanges();
+
+        // 阶段 4（CB-17）：多渠道库存共享样本——按链路 SKU + 目的仓 + StockType 落库，
+        // 可售口径 = AvailableQty - LockedQty 且仅 duty_paid；在途单独记录不进可售（防超卖）。
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            foreach (var line in DemoScenarioCatalog.Lines(chain))
+            {
+                var whCode = DemoScenarioCatalog.WarehouseCode(chain);
+                var stockType = whCode == "WH-CN-NINGBO" ? "bonded" : "duty_paid";
+                if (db.InventoryStocks.Any(x => x.ChannelSkuCode == line.SkuCode && x.WarehouseCode == whCode
+                        && x.StockType == stockType)) continue;
+                db.InventoryStocks.Add(new OmsInventoryStock
+                {
+                    ChannelSkuCode = line.SkuCode, PlmProductId = line.SkuCode == "TS-RED-M" ? 4 : 5,
+                    WarehouseCode = whCode, StockType = stockType,
+                    CountryCode = chain.DestinationCountry,
+                    AvailableQty = (int)(50 * line.Qty), LockedQty = (int)(5 * line.Qty),
+                    InTransitQty = chain.ChainKey == DemoScenarioCatalog.InTransit.ChainKey ? 20 : 0,
+                    UpdatedAt = now,
+                });
+            }
         }
         db.SaveChanges();
     }
@@ -367,7 +430,10 @@ CREATE TABLE IF NOT EXISTS oms_inventory_stock (
     WarehouseCode TEXT NOT NULL,
     AvailableQty INTEGER NOT NULL DEFAULT 0,
     LockedQty INTEGER NOT NULL DEFAULT 0,
-    UpdatedAt TEXT NOT NULL
+    UpdatedAt TEXT NOT NULL,
+    StockType TEXT NOT NULL DEFAULT 'duty_paid',
+    InTransitQty INTEGER NOT NULL DEFAULT 0,
+    CountryCode TEXT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_inv_stock_sku_wh ON oms_inventory_stock(ChannelSkuCode, WarehouseCode);
 
@@ -464,7 +530,16 @@ CREATE TABLE IF NOT EXISTS oms_tracking_event (
     OrderId INTEGER NULL,
     CreatedAt TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_tracking_event_dedup ON oms_tracking_event(WmsLabelId, Status, EventAt);";
+CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_tracking_event_dedup ON oms_tracking_event(WmsLabelId, Status, EventAt);
+CREATE TABLE IF NOT EXISTS oms_after_sale_webhook (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AfterSaleNo TEXT NOT NULL,
+    AfterSaleType TEXT NOT NULL DEFAULT '',
+    Status TEXT NOT NULL DEFAULT 'skipped',
+    PayloadJson TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_after_sale_webhook_no ON oms_after_sale_webhook(AfterSaleNo);";
                 cmd.ExecuteNonQuery();
             }
 
@@ -487,8 +562,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_tracking_event_dedup ON oms_tracking_ev
                 ("oms_after_sale", "FinanceVoucherNo", "TEXT NULL"),
                 ("oms_after_sale", "WmsOutboundOrderId", "INTEGER NULL"),
                 ("oms_after_sale", "ApprovedAt", "TEXT NULL"),
+                ("oms_after_sale", "WmsRmaNo", "TEXT NULL"),
                 ("oms_order_item", "IsGift", "INTEGER NOT NULL DEFAULT 0"),
                 ("oms_order_item", "SourceRuleId", "INTEGER NULL"),
+                // CB-17 多渠道库存共享：库存属性 / 在途 / 目的国（ADR-007 存量库补列）
+                ("oms_inventory_stock", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                ("oms_inventory_stock", "InTransitQty", "INTEGER NOT NULL DEFAULT 0"),
+                ("oms_inventory_stock", "CountryCode", "TEXT NULL"),
             })
             {
                 if (!TableExists(conn, table) || ColumnExists(conn, table, col)) continue;

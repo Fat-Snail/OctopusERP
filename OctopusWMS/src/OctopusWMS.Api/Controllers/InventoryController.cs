@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusWMS.Api.Services;
@@ -7,7 +9,11 @@ namespace OctopusWMS.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/inventory")]
-public class InventoryController(InventoryService svc, CrossBorderStockService crossBorderSvc) : ControllerBase
+public class InventoryController(
+    InventoryService svc,
+    CrossBorderStockService crossBorderSvc,
+    IConfiguration config,
+    IHostEnvironment env) : ControllerBase
 {
     /// <summary>CB-13 多仓统一库存视图（在途单列，不进可售）。</summary>
     [HttpGet("cross-border-view")]
@@ -63,6 +69,33 @@ public class InventoryController(InventoryService svc, CrossBorderStockService c
     public async Task<IActionResult> GetByProducts([FromBody] ByProductsRequest req)
     {
         var data = await svc.GetByProductsAsync(req.ProductIds ?? Array.Empty<long>());
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>
+    /// P1b：单商品分仓实时仓储明细（供 PLM 商品详情页"实时仓储"面板）。
+    /// HMAC 鉴权：X-Wms-Signature: sha256={HMAC-SHA256(queryString, Webhooks:WmsSecret)}。
+    /// </summary>
+    [HttpGet("by-product/{plmProductId:long}/detail")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetProductDetail(long plmProductId, [FromQuery] string? signature = null)
+    {
+        var secret = config["Webhooks:PlmSecret"];
+        if (string.IsNullOrWhiteSpace(secret) && (env.IsDevelopment() || env.IsEnvironment("Test")))
+            secret = "plm-shared-secret-dev";
+        if (string.IsNullOrWhiteSpace(secret))
+            return StatusCode(503, new { code = 503, msg = "内部接口密钥未配置" });
+
+        // 签名消息固定为商品 ID 字符串，避免查询串顺序/编码歧义
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(plmProductId.ToString())));
+        if (string.IsNullOrEmpty(signature) || !signature.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
+            return Unauthorized(new { code = 401, msg = "缺少签名" });
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(signature["sha256=".Length..])))
+            return Unauthorized(new { code = 401, msg = "签名验证失败" });
+
+        var data = await svc.GetDetailsByProductAsync(plmProductId);
         return Ok(new { code = 200, msg = "ok", data });
     }
 }

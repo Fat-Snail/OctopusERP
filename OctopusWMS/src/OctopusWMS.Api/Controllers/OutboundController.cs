@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Linking;
 using OctopusWMS.Api.Filters;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
@@ -9,7 +11,10 @@ namespace OctopusWMS.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/outbound")]
-public class OutboundController(OutboundService svc) : ControllerBase
+public class OutboundController(
+    OutboundService svc,
+    OutboundInterceptService interceptSvc,
+    WmsDbContext db) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -25,6 +30,40 @@ public class OutboundController(OutboundService svc) : ControllerBase
     {
         var data = await svc.GetByIdAsync(id);
         if (data is null) return Ok(new { code = 404, msg = "出库单不存在", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>
+    /// P2：出库单反查 OMS 订单摘要。使用出库单上已同步的业务键（OmsOrderId / PlatformOrderNo），
+    /// 不引入反向 HTTP 调用；WMS 无法拿到买家/金额等 OMS 主数据，因此返回链接让前端跳转查看。
+    /// </summary>
+    [HttpGet("{id}/oms-order")]
+    public async Task<IActionResult> GetOmsOrder(long id)
+    {
+        var outbound = await db.OutboundOrders.FirstOrDefaultAsync(x => x.OutboundId == id);
+        if (outbound is null) return Ok(new { code = 404, msg = "出库单不存在", data = (object?)null });
+
+        var links = new List<RelatedLink>();
+        if (outbound.OmsOrderId.HasValue)
+            links.Add(new RelatedLink("OMS", "order", outbound.OmsOrderId.ToString(),
+                $"OMS 订单 {outbound.OmsOrderId}", SystemUrls.Order(outbound.OmsOrderId.Value)));
+        if (!string.IsNullOrWhiteSpace(outbound.PlatformOrderNo))
+            links.Add(new RelatedLink("OMS", "platform-order", outbound.PlatformOrderNo,
+                $"平台订单 {outbound.PlatformOrderNo}", null));
+
+        var data = new
+        {
+            outboundId = outbound.OutboundId,
+            outboundCode = outbound.OutboundCode,
+            omsOrderId = outbound.OmsOrderId,
+            platformOrderNo = outbound.PlatformOrderNo,
+            recipient = outbound.Recipient,
+            destinationCountry = outbound.DestinationCountry,
+            status = outbound.Status,
+            holdStatus = outbound.HoldStatus,
+            hasLinkedOrder = outbound.OmsOrderId.HasValue || !string.IsNullOrWhiteSpace(outbound.PlatformOrderNo),
+            links,
+        };
         return Ok(new { code = 200, msg = "ok", data });
     }
 
@@ -72,6 +111,58 @@ public class OutboundController(OutboundService svc) : ControllerBase
         if (data is null) return Ok(new { code = 404, msg = "出库单不存在", data = (object?)null });
         return Ok(new { code = 200, msg = "ok", data });
     }
+
+    // ── CB-24 出库前拦截 / 合拆单 ──────────────────────────────
+    [HttpPut("{id}/hold")]
+    [OperationLog("拦截出库单")]
+    public async Task<IActionResult> Hold(long id, [FromBody] ReasonRequest req)
+        => InterceptResult(await interceptSvc.HoldAsync(id, req.Reason, UserId), "已拦截");
+
+    [HttpPut("{id}/release")]
+    [OperationLog("解除出库拦截")]
+    public async Task<IActionResult> Release(long id)
+        => InterceptResult(await interceptSvc.ReleaseAsync(id, UserId), "已解除拦截");
+
+    [HttpPut("{id}/cancel")]
+    [OperationLog("取消出库单")]
+    public async Task<IActionResult> Cancel(long id, [FromBody] ReasonRequest req)
+        => InterceptResult(await interceptSvc.CancelAsync(id, req.Reason, UserId), "已取消");
+
+    [HttpPut("{id}/change-address")]
+    [OperationLog("出库改址")]
+    public async Task<IActionResult> ChangeAddress(long id, [FromBody] AddressRequest req)
+        => InterceptResult(await interceptSvc.ChangeAddressAsync(id, req.Address, UserId), "已改址");
+
+    [HttpPost("merge")]
+    [OperationLog("合单")]
+    public async Task<IActionResult> Merge([FromBody] MergeRequest req)
+    {
+        var (data, error) = await interceptSvc.MergeAsync(req.Ids, UserId);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已合单", data });
+    }
+
+    [HttpPost("{id}/split")]
+    [OperationLog("拆单")]
+    public async Task<IActionResult> Split(long id)
+    {
+        var (data, error) = await interceptSvc.SplitAsync(id, UserId);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已拆单", data });
+    }
+
+    [HttpGet("{id}/intercepts")]
+    public async Task<IActionResult> Intercepts(long id)
+        => Ok(new { code = 200, msg = "ok", data = await interceptSvc.GetInterceptsAsync(id) });
+
+    private IActionResult InterceptResult((WmsOutboundOrder? Order, string? Error) r, string okMsg)
+        => r.Error is not null
+            ? Ok(new { code = 400, msg = r.Error, data = (object?)null })
+            : Ok(new { code = 200, msg = okMsg, data = r.Order });
 }
+
+public record ReasonRequest(string Reason);
+public record AddressRequest(string Address);
+public record MergeRequest(long[] Ids);
 
 public record PackRequest(decimal WeightKg, decimal VolumeM3, int ParcelCount = 1);

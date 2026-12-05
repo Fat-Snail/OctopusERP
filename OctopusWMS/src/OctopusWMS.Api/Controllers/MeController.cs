@@ -2,13 +2,14 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OctopusWMS.Api.Persistence;
+using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
 
 [Authorize]
 [ApiController]
 [Route("api/me")]
-public class MeController(WmsDbContext db) : ControllerBase
+public class MeController(WmsDbContext db, DataScopeService scopeService) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Me()
@@ -32,10 +33,15 @@ public class MeController(WmsDbContext db) : ControllerBase
             await db.SaveChangesAsync();
         }
 
+        var scopes = await scopeService.GetScopesAsync(userId);
         return Ok(new
         {
             code = 200, msg = "ok",
-            data = new { syncUser.UmcUserId, syncUser.UserName, syncUser.NickName, syncUser.Email, syncUser.Avatar, syncUser.Status }
+            data = new
+            {
+                syncUser.UmcUserId, syncUser.UserName, syncUser.NickName, syncUser.Email, syncUser.Avatar, syncUser.Status,
+                scopes,
+            }
         });
     }
 }

@@ -27,6 +27,66 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '库存看板' }
       },
       {
+        path: 'cross-border-dashboard',
+        name: 'CrossBorderDashboard',
+        component: () => import('@/views/dashboard/CrossBorderDashboardView.vue'),
+        meta: { title: '跨境工作台' }
+      },
+      {
+        path: 'documents',
+        name: 'Documents',
+        component: () => import('@/views/documents/DocumentCenterView.vue'),
+        meta: { title: '单据文档中心' }
+      },
+      {
+        path: 'audit',
+        name: 'AuditCenter',
+        component: () => import('@/views/audit/AuditCenterView.vue'),
+        meta: { title: '审计与告警中心' }
+      },
+      {
+        path: 'billing',
+        name: 'Billing',
+        component: () => import('@/views/billing/BillingView.vue'),
+        meta: { title: '仓储计费引擎' }
+      },
+      {
+        path: 'permissions',
+        name: 'DataScope',
+        component: () => import('@/views/permission/DataScopeView.vue'),
+        meta: { title: '数据权限范围' }
+      },
+      {
+        path: 'qc',
+        name: 'QcOrders',
+        component: () => import('@/views/qc/QcOrderView.vue'),
+        meta: { title: '退货质检分级' }
+      },
+      {
+        path: 'outbound-intercept',
+        name: 'OutboundIntercept',
+        component: () => import('@/views/outbound/OutboundInterceptView.vue'),
+        meta: { title: '出库拦截与合拆单' }
+      },
+      {
+        path: 'replenishment',
+        name: 'Replenishment',
+        component: () => import('@/views/replenishment/ReplenishmentView.vue'),
+        meta: { title: '补货建议' }
+      },
+      {
+        path: 'inventory-share',
+        name: 'InventoryShare',
+        component: () => import('@/views/inventory-share/InventoryShareView.vue'),
+        meta: { title: '多渠道库存共享' }
+      },
+      {
+        path: 'rma',
+        name: 'Rma',
+        component: () => import('@/views/rma/RmaView.vue'),
+        meta: { title: '退货授权 RMA' }
+      },
+      {
         path: 'warehouse',
         name: 'WarehouseList',
         component: () => import('@/views/warehouse/WarehouseListView.vue'),

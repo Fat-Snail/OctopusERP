@@ -2,6 +2,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using OctopusWMS.Api.CrossBorder;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
@@ -101,6 +104,19 @@ builder.Services.AddScoped<InboundService>();
 builder.Services.AddScoped<OutboundService>();
 builder.Services.AddScoped<StocktakeService>();
 builder.Services.AddScoped<WmsStatsService>();
+builder.Services.AddScoped<CrossBorderDashboardService>();
+builder.Services.AddScoped<DocumentService>();
+builder.Services.AddScoped<WmsAuditService>();
+builder.Services.AddScoped<BillingService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<DataScopeService>();
+builder.Services.AddScoped<QcService>();
+builder.Services.AddScoped<OutboundInterceptService>();
+builder.Services.AddScoped<ReplenishmentService>();
+builder.Services.AddScoped<PlmProductService>();
+builder.Services.AddScoped<InventoryPushService>();
+builder.Services.AddScoped<RmaService>();
+builder.Services.AddScoped<AfterSaleSyncService>();
 builder.Services.AddScoped<MovementService>();
 builder.Services.AddScoped<FabricArrivalService>();
 
@@ -124,6 +140,23 @@ builder.Services.AddSingleton<ICustomsProvider>(sp =>
     IsLive(sp.GetRequiredService<IOptions<CrossBorderOptions>>().Value)
         ? sp.GetRequiredService<LiveCustomsProvider>() : sp.GetRequiredService<SimulatedCustomsProvider>());
 
+// CB-39：OTel Traces + Metrics；无 OTLP endpoint 时静默跳过，测试环境不注册。
+if (!builder.Environment.IsEnvironment("Test"))
+{
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(r => r.AddService(serviceName: "octopus-wms"))
+        .WithTracing(t => t
+            .AddAspNetCoreInstrumentation(o => o.Filter = ctx =>
+                !ctx.Request.Path.StartsWithSegments("/health"))
+            .AddHttpClientInstrumentation()
+            .AddOtlpExporter())
+        .WithMetrics(m => m
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation()
+            .AddRuntimeInstrumentation()
+            .AddOtlpExporter());
+}
+
 var app = builder.Build();
 
 // DB init
@@ -146,6 +179,18 @@ using (var scope = app.Services.CreateScope())
 
 app.UseMiddleware<OctopusWMS.Api.Middleware.GlobalExceptionMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+// 跨系统链路配置可见性（P0）：缺失时启动 Warning，运行时可查 configured 状态
+var wmsLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CrossSystemStatus");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, wmsLogger, "WMS", "PLM", "Webhooks:PlmBaseUrl");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, wmsLogger, "WMS", "OMS", "Webhooks:OmsBaseUrl");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, wmsLogger, "WMS", "FIN", "Webhooks:FinBaseUrl");
+app.MapGet("/health/cross-system", () => Results.Ok(new
+{
+    code = 200,
+    msg = "ok",
+    data = OctopusCommon.Security.CrossSystemStatus.Snapshot("WMS"),
+})).AllowAnonymous();
 app.Use(async (ctx, next) => { ctx.Request.EnableBuffering(); await next(); });
 app.UseSwagger();
 app.UseSwaggerUI();

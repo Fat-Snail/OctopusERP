@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OctopusWMS.Api.Persistence;
+using OctopusWMS.Api.Services;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -10,7 +11,7 @@ namespace OctopusWMS.Api.Controllers;
 [ApiController]
 [Route("api/webhook")]
 [AllowAnonymous]
-public class WebhookController(WmsDbContext db, IConfiguration config) : ControllerBase
+public class WebhookController(WmsDbContext db, IConfiguration config, AfterSaleSyncService afterSaleSync) : ControllerBase
 {
     private const string WmsSignatureHeader = "X-Wms-Signature";
 
@@ -98,6 +99,17 @@ public class WebhookController(WmsDbContext db, IConfiguration config) : Control
 
         await db.SaveChangesAsync();
         return Ok(new { code = 200, msg = "ok", data = (object?)null });
+    }
+
+    /// <summary>CB-32：OMS 售后完成事件 → WMS 库存联动，按 AfterSaleNo 幂等。</summary>
+    [HttpPost("aftersale")]
+    public async Task<IActionResult> AfterSale([FromBody] AfterSaleWebhook req)
+    {
+        if (!VerifySignature(config["WmsSync:SharedSecret"] ?? "wms-shared-secret-dev", out var err))
+            return Unauthorized(new { code = 401, msg = err });
+        var (row, created, error) = await afterSaleSync.ReceiveAsync(req);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = created ? "售后联动已处理" : "重复事件，已幂等跳过", data = row });
     }
 
     private bool VerifySignature(string secret, out string error)

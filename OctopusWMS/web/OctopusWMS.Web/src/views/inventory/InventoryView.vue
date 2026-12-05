@@ -14,6 +14,15 @@ import { AlertTriangle, Search, X, Settings2 } from '@lucide/vue'
 import { getInventoryList } from '@/api/inventory'
 import type { InventoryRow } from '@/api/inventory/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
+
+const drawerOpen = ref(false)
+const drawerProductId = ref<number | null>(null)
+function openProduct(id: number | null) {
+  if (!id) return
+  drawerProductId.value = id
+  drawerOpen.value = true
+}
 
 const rows = ref<InventoryRow[]>([])
 const total = ref(0)
@@ -100,7 +109,15 @@ const columns = columnHelper.columns([
   columnHelper.accessor('productName', {
     id: 'productName',
     header: '商品',
-    cell: info => h('span', { class: 'font-medium text-foreground' }, info.getValue()),
+    cell: ({ row }) => h(
+      'button',
+      {
+        class: 'font-medium text-foreground hover:text-primary hover:underline border-0 bg-transparent p-0 cursor-pointer text-left',
+        title: '查看 PLM 商品详情',
+        onClick: () => openProduct(row.original.plmProductId),
+      },
+      row.getValue('productName')
+    ),
     enableHiding: false,
   }),
   columnHelper.accessor('stockType', {
@@ -270,5 +287,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
         >下一页</button>
       </div>
     </div>
+
+    <ProductDetailDrawer :open="drawerOpen" :product-id="drawerProductId" @close="drawerOpen = false" />
   </div>
 </template>

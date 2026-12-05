@@ -96,6 +96,8 @@ export interface ProductListRow {
   sourceChannel: string | null
   createdAt: string
   updatedAt: string
+  crossStockTotal?: number | null
+  crossStockAvailable?: number | null
 }
 
 export interface ProductListQuery {
@@ -108,6 +110,8 @@ export interface ProductListQuery {
   maxPrice?: number
   createdFrom?: string
   createdTo?: string
+  withStock?: boolean
+  withSales?: boolean
 }
 
 export interface ProductListResult {

@@ -126,6 +126,30 @@ export async function getOrder(id: number): Promise<Order> {
   return unwrap(await http.get<ApiResponse<Order>>(`/order/${id}`))
 }
 
+export interface FulfillmentSummary {
+  orderId: number
+  platformOrderNo: string | null
+  wmsOutboundOrderId: number | null
+  carrier: string | null
+  trackingNo: string | null
+  trackingStatus: string | null
+  shippedAt: string | null
+  hasFulfillment: boolean
+  links: RelatedLink[]
+}
+
+export interface RelatedLink {
+  system: string
+  type: string
+  id: string | null
+  label: string
+  url: string | null
+}
+
+export async function getOrderFulfillment(id: number): Promise<FulfillmentSummary> {
+  return unwrap(await http.get<ApiResponse<FulfillmentSummary>>(`/order/${id}/fulfillment`))
+}
+
 export async function payOrder(id: number, amount: number): Promise<Order> {
   return unwrap(await http.put<ApiResponse<Order>>(`/order/${id}/pay`, { amount }))
 }

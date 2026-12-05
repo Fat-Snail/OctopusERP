@@ -97,6 +97,17 @@ public class InventoryController(
         return Ok(new { code = ok ? 200 : 400, msg = message, data = ok });
     }
 
+    /// <summary>CB-17：WMS 按 PLM 商品 + 仓推送可售库存，OMS 展开到全部渠道 SKU 覆盖更新（防超卖）。</summary>
+    [HttpPost("wms/apply-plm")]
+    [OperationLog("WMS 多渠道库存共享")]
+    public async Task<IActionResult> ApplyWmsByPlm([FromBody] WmsPlmStockInput req)
+    {
+        var (ok, message, affected) = await sync.ApplyWmsStockByPlmAsync(
+            req.PlmProductId, req.WarehouseCode, req.AvailableQty,
+            req.StockType, req.InTransitQty, req.CountryCode);
+        return Ok(new { code = ok ? 200 : 400, msg = message, data = new { ok, affected } });
+    }
+
     [HttpPost("push/{shopId:long}")]
     [OperationLog("渠道库存回写")]
     public async Task<IActionResult> PushToChannel(long shopId, [FromBody] PushChannelStockInput? req)
@@ -137,5 +148,8 @@ public class InventoryController(
     }
 
     public record WmsStockInput(string ChannelSkuCode, string WarehouseCode, int AvailableQty, long? PlmProductId);
+    public record WmsPlmStockInput(
+        long PlmProductId, string WarehouseCode, int AvailableQty,
+        string? StockType = null, int InTransitQty = 0, string? CountryCode = null);
     public record PushChannelStockInput(List<string>? SkuCodes);
 }

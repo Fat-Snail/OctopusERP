@@ -19,6 +19,7 @@ const groups: NavGroup[] = [
     group: '工作',
     items: [
       { label: '库存看板', path: '/home' },
+      { label: '跨境工作台', path: '/cross-border-dashboard' },
     ],
   },
   {
@@ -48,6 +49,15 @@ const groups: NavGroup[] = [
       { label: '履约路由', path: '/fulfillment' },
       { label: '国际面单', path: '/shipping-labels' },
       { label: '物流轨迹', path: '/tracking' },
+      { label: '单据文档中心', path: '/documents' },
+      { label: '审计与告警中心', path: '/audit' },
+      { label: '仓储计费引擎', path: '/billing' },
+      { label: '数据权限范围', path: '/permissions' },
+      { label: '退货质检分级', path: '/qc' },
+      { label: '出库拦截与合拆单', path: '/outbound-intercept' },
+      { label: '补货建议', path: '/replenishment' },
+      { label: '多渠道库存共享', path: '/inventory-share' },
+      { label: '退货授权 RMA', path: '/rma' },
     ],
   },
 ]

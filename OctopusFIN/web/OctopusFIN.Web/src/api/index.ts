@@ -50,6 +50,29 @@ export async function getVoucher(id: number): Promise<Voucher> {
   return unwrap(await http.get<ApiResponse<Voucher>>(`/voucher/${id}`))
 }
 
+export interface RelatedLink {
+  system: string
+  type: string
+  id: string | null
+  label: string
+  url: string | null
+}
+
+export interface VoucherSource {
+  voucherId: number
+  voucherNo: string
+  source: string
+  sourceRef: string | null
+  sourceSystem: string | null
+  sourceType: string | null
+  hasSource: boolean
+  links: RelatedLink[]
+}
+
+export async function getVoucherSource(id: number): Promise<VoucherSource> {
+  return unwrap(await http.get<ApiResponse<VoucherSource>>(`/voucher/${id}/source`))
+}
+
 export async function createVoucher(data: {
   periodId?: number
   voucherDate?: string

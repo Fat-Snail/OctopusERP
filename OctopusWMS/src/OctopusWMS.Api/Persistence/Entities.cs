@@ -261,6 +261,10 @@ public class WmsInventory
     public decimal LockedQuantity { get; set; }
     public decimal SafetyStock { get; set; }
     public DateTime UpdatedAt { get; set; }
+    // CB-36 库龄分桶：首次/最近上架与最近移动时间（旧库为 null，按 UpdatedAt 兜底）
+    public DateTime? FirstReceivedAt { get; set; }
+    public DateTime? LastReceivedAt { get; set; }
+    public DateTime? LastMoveAt { get; set; }
 
     public WmsWarehouse? Warehouse { get; set; }
     public WmsBatch? Batch { get; set; }
@@ -328,6 +332,8 @@ public class WmsOutboundOrder
     public string OutboundCode { get; set; } = string.Empty;
     public string OutboundType { get; set; } = "sales";
     public long WarehouseId { get; set; }
+    /// <summary>CB-40 货主维度：出库单归属货主（多货主数据隔离 + 按货主计费）。</summary>
+    public long? OwnerId { get; set; }
     public long? CrmContractId { get; set; }
     public string StockType { get; set; } = "duty_paid"; // CB-11：只能消耗同类库存
     public string Status { get; set; } = "pending";
@@ -352,6 +358,20 @@ public class WmsOutboundOrder
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ShippedAt { get; set; }
+    // CB-36 履约时效：承诺天数 + 妥投时间（由面单回写），用于看板时效对比
+    public int PromiseDays { get; set; } = 7;
+    public DateTime? DeliveredAt { get; set; }
+    // CB-24 出库拦截 / 合拆单
+    public long? OmsOrderId { get; set; }
+    public string? PlatformOrderNo { get; set; }
+    /// <summary>none / held / cancelled</summary>
+    public string HoldStatus { get; set; } = "none";
+    public string? HoldReason { get; set; }
+    public DateTime? HoldAt { get; set; }
+    public string? AddressChangeJson { get; set; }
+    public string? OriginalShipAddress { get; set; }
+    public long? MergedFromOutboundId { get; set; }
+    public string? SplitGroup { get; set; }
 
     public WmsWarehouse? Warehouse { get; set; }
     public List<WmsOutboundItem> Items { get; set; } = new();
@@ -362,6 +382,8 @@ public class WmsOutboundItem
     public long ItemId { get; set; }
     public long OutboundId { get; set; }
     public long? PlmProductId { get; set; }
+    /// <summary>P1c：PLM SKU 业务键，明细精确到 SKU 而非仅商品级（与 DemoScenarioCatalog.Lines 对齐）。</summary>
+    public string? SkuCode { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? Spec { get; set; }
     public string? Unit { get; set; }
@@ -777,4 +799,284 @@ public class WmsClearanceException
     public string? Resolution { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ClosedAt { get; set; }
+}
+
+/// <summary>CB-38 统一文档中心：发票/装箱单/报关单/面单/质检报告归档与检索。</summary>
+public class WmsDocument
+{
+    public long DocumentId { get; set; }
+    public string DocNo { get; set; } = string.Empty;
+    /// <summary>invoice / packing_list / customs_declaration / label / qc_report / other</summary>
+    public string DocType { get; set; } = "other";
+    /// <summary>来源实体类型：CUSTOMS_DOC / SHIPPING_LABEL / BILL_OF_LADING / QC_ORDER / MANUAL</summary>
+    public string RefType { get; set; } = "MANUAL";
+    public string? RefNo { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public string FileUrl { get; set; } = string.Empty;
+    public string? MimeType { get; set; }
+    public long? FileSize { get; set; }
+    public long? OwnerId { get; set; }
+    public long? WarehouseId { get; set; }
+    public string? CountryCode { get; set; }
+    /// <summary>archived</summary>
+    public string Status { get; set; } = "archived";
+    public string? TagsJson { get; set; }
+    public string? UploadedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? ArchivedAt { get; set; }
+}
+
+/// <summary>CB-39 统一审计事件：对齐 Gateway AuditEvent 模型，追加写不可篡改。</summary>
+public class WmsAuditEvent
+{
+    public long EventId { get; set; }
+    public string Tenant { get; set; } = "octopus";
+    public string System { get; set; } = "octopus-wms";
+    public string UserId { get; set; } = "anonymous";
+    public string Operation { get; set; } = string.Empty;
+    public string Method { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public string Params { get; set; } = "{}";
+    public string Result { get; set; } = string.Empty;
+    public int Status { get; set; }
+    public string? Error { get; set; }
+    public long? OwnerId { get; set; }
+    public string? CountryCode { get; set; }
+    public long? WarehouseId { get; set; }
+    public DateTimeOffset OccurredAt { get; set; }
+    public long CostMs { get; set; }
+    public string TraceId { get; set; } = string.Empty;
+}
+
+/// <summary>CB-39 统一域事件：跨境异常（扣关/超卖/库存负/轨迹异常）统一落库并可推送告警。</summary>
+public class WmsDomainEvent
+{
+    public long EventId { get; set; }
+    /// <summary>customs_detained / oversell / stock_negative / tracking_exception / fulfillment_delay</summary>
+    public string EventType { get; set; } = string.Empty;
+    public string Severity { get; set; } = "warning"; // warning / critical
+    public string RefType { get; set; } = string.Empty;
+    public string RefNo { get; set; } = string.Empty;
+    public long? OwnerId { get; set; }
+    public string? PayloadJson { get; set; }
+    /// <summary>open / notified / closed</summary>
+    public string Status { get; set; } = "open";
+    public string TraceId { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+}
+
+/// <summary>CB-33 仓储计费规则：按货主 + 费用类型 + 计费基准定价，有效期可配置。</summary>
+public class WmsBillingRule
+{
+    public long RuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+    /// <summary>storage / inbound / outbound / labeling / first_mile / duty / last_mile</summary>
+    public string FeeType { get; set; } = "storage";
+    /// <summary>volume / pallet / piece / weight / day</summary>
+    public string ChargeBasis { get; set; } = "volume";
+    public decimal UnitPrice { get; set; }
+    public string CurrencyCode { get; set; } = "CNY";
+    public decimal MinQty { get; set; }
+    public long? OwnerId { get; set; }
+    public DateTime? EffectiveFrom { get; set; }
+    public DateTime? EffectiveTo { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>CB-33 货主账单：期间 + 原币合计 + 本位币合计，可过账 FIN。</summary>
+public class WmsBillingBill
+{
+    public long BillId { get; set; }
+    public string BillNo { get; set; } = string.Empty;
+    public long? OwnerId { get; set; }
+    public string CurrencyCode { get; set; } = "CNY";
+    public DateTime PeriodFrom { get; set; }
+    public DateTime PeriodTo { get; set; }
+    public decimal TotalOriginalAmount { get; set; }
+    public decimal TotalBaseAmount { get; set; }
+    /// <summary>draft / confirmed / posted</summary>
+    public string Status { get; set; } = "draft";
+    public string? FinVoucherNo { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public List<WmsBillingBillItem> Items { get; set; } = new();
+}
+
+/// <summary>CB-33 账单明细行：逐笔费用（原币 + 本位币 + 费率 + 规则来源）。</summary>
+public class WmsBillingBillItem
+{
+    public long ItemId { get; set; }
+    public long BillId { get; set; }
+    public string FeeType { get; set; } = string.Empty;
+    public string RefType { get; set; } = string.Empty;
+    public string RefNo { get; set; } = string.Empty;
+    public decimal Qty { get; set; }
+    public string Unit { get; set; } = string.Empty;
+    public decimal UnitPrice { get; set; }
+    public decimal OriginalAmount { get; set; }
+    public decimal BaseAmount { get; set; }
+    public decimal Rate { get; set; }
+    public long? RuleId { get; set; }
+
+    public WmsBillingBill? Bill { get; set; }
+}
+
+/// <summary>CB-33 计费事件：逐笔待计费事件，生成账单后回写 BillId。</summary>
+public class WmsChargeEvent
+{
+    public long EventId { get; set; }
+    public string FeeType { get; set; } = string.Empty;
+    public string RefType { get; set; } = string.Empty;
+    public string RefNo { get; set; } = string.Empty;
+    public long? OwnerId { get; set; }
+    public decimal Qty { get; set; }
+    public string Unit { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string CurrencyCode { get; set; } = "CNY";
+    public DateTime OccurredAt { get; set; }
+    public long? BilledBillId { get; set; }
+}
+
+/// <summary>CB-40 数据权限范围：按用户授予货主/国家/仓/店铺维度的 allow/deny。</summary>
+public class WmsUserScope
+{
+    public long ScopeId { get; set; }
+    public long UmcUserId { get; set; }
+    /// <summary>allow / deny</summary>
+    public string ScopeType { get; set; } = "allow";
+    public long? OwnerId { get; set; }
+    public string? CountryCode { get; set; }
+    public long? WarehouseId { get; set; }
+    public string? ShopId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>CB-30 退货质检单：分级（可再售/换标/维修/报废）后回写对应库存状态。</summary>
+public class WmsQcOrder
+{
+    public long QcOrderId { get; set; }
+    public string QcNo { get; set; } = string.Empty;
+    /// <summary>关联 RMA 单号（CB-29）或退货入库单号</summary>
+    public string? RmaNo { get; set; }
+    public long WarehouseId { get; set; }
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? ProductCode { get; set; }
+    public decimal Quantity { get; set; }
+    /// <summary>resalable / relabel / repair / scrap</summary>
+    public string? Grade { get; set; }
+    public string? DefectJson { get; set; }
+    /// <summary>pending / graded / relisted</summary>
+    public string Status { get; set; } = "pending";
+    public string? Inspector { get; set; }
+    public long? OwnerId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? GradedAt { get; set; }
+    public DateTime? RelistedAt { get; set; }
+    public List<WmsQcOrderItem> Items { get; set; } = new();
+}
+
+/// <summary>CB-30 质检明细：按序列号/批次逐件记录分级结果。</summary>
+public class WmsQcOrderItem
+{
+    public long ItemId { get; set; }
+    public long QcOrderId { get; set; }
+    public string? SerialNo { get; set; }
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? Grade { get; set; }
+    public string? DefectNote { get; set; }
+
+    public WmsQcOrder? Order { get; set; }
+}
+
+/// <summary>CB-24 出库拦截流水：取消 / 改址 / 拦截的每一次操作留痕。</summary>
+public class WmsOutboundIntercept
+{
+    public long InterceptId { get; set; }
+    public long OutboundId { get; set; }
+    /// <summary>cancel / address_change / hold / release</summary>
+    public string Type { get; set; } = string.Empty;
+    public string? PayloadJson { get; set; }
+    /// <summary>applied / rejected</summary>
+    public string Status { get; set; } = "applied";
+    public long OperatorId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>CB-15 补货建议：按销量 / 安全库存 / 在途生成，可一键转调拨。</summary>
+public class WmsReplenishmentSuggestion
+{
+    public long SuggestionId { get; set; }
+    public string SuggestionNo { get; set; } = string.Empty;
+    public long? PlmProductId { get; set; }
+    public string Sku { get; set; } = string.Empty;
+    public string ProductName { get; set; } = string.Empty;
+    public long SourceWarehouseId { get; set; }
+    public long TargetWarehouseId { get; set; }
+    public decimal AvgDailySales { get; set; }
+    public int LeadTimeDays { get; set; }
+    public decimal SafetyStock { get; set; }
+    public decimal AvailableQty { get; set; }
+    public decimal InTransitQty { get; set; }
+    public decimal SuggestedQty { get; set; }
+    public string? ReasonJson { get; set; }
+    /// <summary>draft / converted / ignored</summary>
+    public string Status { get; set; } = "draft";
+    public long? OwnerId { get; set; }
+    public string StockType { get; set; } = "duty_paid";
+    public long? TransferId { get; set; }
+    public DateTime GeneratedAt { get; set; }
+}
+
+/// <summary>
+/// CB-29 跨境退货授权（RMA）：关联 OMS 售后单与原出库单，含海外仓本地退货地址与预约。
+/// </summary>
+public class WmsRma
+{
+    public long RmaId { get; set; }
+    public string RmaNo { get; set; } = string.Empty;
+    /// <summary>OMS 售后单号（AfterSaleNo），原单关联键</summary>
+    public string? AfterSaleNo { get; set; }
+    public string? PlatformOrderNo { get; set; }
+    public string? OriginalOutboundCode { get; set; }
+    public long WarehouseId { get; set; }
+    public long? PlmProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? SkuCode { get; set; }
+    public decimal Quantity { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    /// <summary>海外仓本地退货地址</summary>
+    public string? ReturnAddress { get; set; }
+    public string? ReturnCountryCode { get; set; }
+    /// <summary>estimated / appointed / shipped / receiving / received / closed</summary>
+    public string Status { get; set; } = "estimated";
+    public DateTime? AppointmentAt { get; set; }
+    public string? Carrier { get; set; }
+    public string? ReturnTrackingNo { get; set; }
+    /// <summary>退货入库生成的入库单（复用 InboundService）</summary>
+    public string? InboundCode { get; set; }
+    public long? InboundId { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+}
+
+/// <summary>CB-32 OMS 售后联动回执：按 AfterSaleNo 幂等，记录库存调整方向与数量。</summary>
+public class WmsAfterSaleSync
+{
+    public long SyncId { get; set; }
+    public string AfterSaleNo { get; set; } = string.Empty;
+    /// <summary>refund / return / exchange / supplement</summary>
+    public string AfterSaleType { get; set; } = string.Empty;
+    public string? SkuCode { get; set; }
+    public long? PlmProductId { get; set; }
+    public decimal Quantity { get; set; }
+    /// <summary>库存调整方向：in（退货回补）/ out（补发换货扣减）/ none（纯退款）</summary>
+    public string Direction { get; set; } = "none";
+    public decimal? AdjustedQty { get; set; }
+    public string Status { get; set; } = "applied";
+    public string? Error { get; set; }
+    public DateTime CreatedAt { get; set; }
 }

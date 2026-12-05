@@ -105,6 +105,8 @@ public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedger
     {
         var order = await db.OutboundOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OutboundId == id);
         if (order is null || order.Status != "pending") return null;
+        // CB-24：被拦截的出库单禁止发货（需先 release）
+        if (order.HoldStatus == "held") return null;
 
         // CB-20 验收：跨境单缺 HS Code / 申报价值不得出库。
         if (!string.IsNullOrWhiteSpace(order.DestinationCountry))

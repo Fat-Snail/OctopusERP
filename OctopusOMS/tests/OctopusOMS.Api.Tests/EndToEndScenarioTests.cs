@@ -31,14 +31,21 @@ public class EndToEndScenarioTests : IClassFixture<OmsTestFactory>
             order.DestinationCountry.Should().Be(chain.DestinationCountry);
             order.TrackingNo.Should().Be(DemoScenarioCatalog.TrackingNo(chain));
 
-            var item = order.Items.Single();
-            item.ChannelSkuCode.Should().Be(chain.SkuCode);
-            // TS-RED-M → PLM 4（纯棉圆领 T 恤）；DR-WHT-S → PLM 5（法式碎花连衣裙）
-            item.PlmProductId.Should().Be(chain.SkuCode == "TS-RED-M" ? 4 : 5);
-            item.ProductName.Should().Be(chain.SkuCode == "TS-RED-M" ? "纯棉圆领 T 恤" : "法式碎花连衣裙");
-
-            db.SkuMappings.Any(x => x.ChannelSkuCode == chain.SkuCode && x.PlmProductId == item.PlmProductId)
-                .Should().BeTrue("订单 SKU 必须能在渠道映射中找到真实 PLM 锚点");
+            // 一单多 SKU：订单明细必须覆盖链路契约声明的全部商品，且金额之和=订单总额
+            var expectedSkus = DemoScenarioCatalog.Lines(chain).Select(x => x.SkuCode).ToList();
+            order.Items.Should().HaveCount(expectedSkus.Count, $"{chain.ChainKey} 应有 {expectedSkus.Count} 个商品明细");
+            foreach (var line in DemoScenarioCatalog.Lines(chain))
+            {
+                var item = order.Items.First(x => x.ChannelSkuCode == line.SkuCode);
+                // TS-RED-M → PLM 4（纯棉圆领 T 恤）；DR-WHT-S → PLM 5（法式碎花连衣裙）
+                item.PlmProductId.Should().Be(line.SkuCode == "TS-RED-M" ? 4 : 5);
+                item.ProductName.Should().Be(line.SkuCode == "TS-RED-M" ? "纯棉圆领 T 恤" : "法式碎花连衣裙");
+                item.Quantity.Should().Be(line.Qty);
+                db.SkuMappings.Any(x => x.ChannelSkuCode == line.SkuCode && x.PlmProductId == item.PlmProductId)
+                    .Should().BeTrue("订单 SKU 必须能在渠道映射中找到真实 PLM 锚点");
+            }
+            order.Items.Sum(x => x.Amount).Should().Be(DemoScenarioCatalog.OrderAmount(chain),
+                "订单金额必须等于多商品明细之和");
         }
     }
 

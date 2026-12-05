@@ -44,7 +44,7 @@ public class CatalogController(CatalogService svc) : ControllerBase
 [Authorize]
 [ApiController]
 [Route("api/after-sale")]
-public class AfterSaleController(AfterSaleService svc) : ControllerBase
+public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService webhook) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -116,6 +116,26 @@ public class AfterSaleController(AfterSaleService svc) : ControllerBase
         return Ok(new { code = 200, msg = "已取消", data });
     }
 
+    /// <summary>CB-29：退货入库后进入 receiving，登记 WMS RMA 单号。</summary>
+    [HttpPut("{id:long}/receiving")]
+    [OperationLog("退货已入库")]
+    public async Task<IActionResult> Receiving(long id, [FromBody] ReceivingAfterSaleRequest? req)
+    {
+        var (data, error) = await svc.MarkReceivingAsync(id, req?.RmaNo, req?.Note, User.Identity?.Name);
+        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已登记退货入库", data });
+    }
+
+    /// <summary>CB-29：换货换出后进入 replaced，登记 WMS 出库单号。</summary>
+    [HttpPut("{id:long}/replaced")]
+    [OperationLog("换货已换出")]
+    public async Task<IActionResult> Replaced(long id, [FromBody] CompleteAfterSaleRequest? req)
+    {
+        var (data, error) = await svc.MarkReplacedAsync(id, req?.WmsOutboundOrderId, req?.Note, User.Identity?.Name);
+        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已登记换出", data });
+    }
+
     [HttpPut("{id:long}/complete")]
     [OperationLog("完成售后")]
     public async Task<IActionResult> Complete(long id, [FromBody] CompleteAfterSaleRequest? req)
@@ -123,8 +143,15 @@ public class AfterSaleController(AfterSaleService svc) : ControllerBase
         var (data, error) = await svc.CompleteAsync(id, req?.FinanceVoucherNo, req?.WmsOutboundOrderId,
             req?.Note, User.Identity?.Name);
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        // CB-32：售后完成事件推送 WMS 联动库存（未配置地址时落 skipped 事件，不阻断主流程）
+        if (data != null) await webhook.PushAsync(data);
         return Ok(new { code = 200, msg = "已完成", data });
     }
+
+    /// <summary>CB-32 售后联动回执列表。</summary>
+    [HttpGet("webhooks")]
+    public async Task<IActionResult> Webhooks()
+        => Ok(new { code = 200, msg = "ok", data = await webhook.GetEventsAsync() });
 }
 
 public record CreateMappingRequest(long ChannelId, string ChannelSkuCode, long PlmProductId, string? Note);
@@ -133,3 +160,4 @@ public record CreateAfterSaleRequest(long OrderId, string Type, decimal Amount, 
 public record AfterSaleItemRequest(string ChannelSkuCode, decimal Quantity, decimal Amount = 0);
 public record ApproveAfterSaleRequest(string? Note);
 public record CompleteAfterSaleRequest(string? FinanceVoucherNo, long? WmsOutboundOrderId, string? Note);
+public record ReceivingAfterSaleRequest(string? RmaNo, string? Note);

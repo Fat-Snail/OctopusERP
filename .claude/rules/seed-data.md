@@ -17,9 +17,11 @@
 
 8. **跨系统引用必须关联真实主数据**：演示数据引用其他系统（PLM / OMS / MES 等）的实体时，禁止自造 ID 配自造名称。必须：① 按**业务键**（PLM `SkuCode`、平台单号等）引用，而非凭空造 ID；② 在**单一契约表**集中声明引用（WMS 为 `Persistence/DemoPlmCatalog.cs`），演示种子和测试一律从契约取值，不得散落硬编码；③ 引用的 ID 必须在源系统主数据中**真实存在**，且名称/SKU/申报要素与主数据一致；④ 加**跨系统一致性测试**校验契约与源库匹配（如 `CrossSystemMasterDataTests`）。违反表现：`PlmProductId = 4` 配"智能手表"——PLM 里 4 实际是"纯棉圆领 T 恤"，点开产品完全对不上。
 
-9. **端到端链路必须用共享契约、按同一业务键串联**：禁止"每个模块各建几条互不相关的孤立样本"。PLM→OMS→WMS→FIN 的演示数据必须在**单一共享契约** `OctopusCommon/Seeding/DemoScenarioCatalog.cs`（OMS/WMS/FIN 三项目共同引用）中声明链路，统一业务键 = 平台订单号 `ChainKey`，各系统单号/凭证号由契约派生（`OutboundCode` / `LabelNo` / `TrackingNo` / `ClearanceNo` / `CustomsDocNo` / `OmsOrderNo` / `AfterSaleNo` / FIN `SourceRef`）。禁止在三处硬编码同一订单号漂移。FIN 凭证号用 `CBV-` 前缀（不用 `SIM-`，那是 `FinDbSeeder` 的跳过 marker）。违反表现：双金额台账引用不存在的出库单号（`OUT-DEMO-CB04`）、面单挂 iPhone 出库单但轨迹是连衣裙、FIN 凭证与任何订单无关。
+9. **端到端链路必须用共享契约、按同一业务键串联**：禁止"每个模块各建几条互不相关的孤立样本"。PLM→OMS→WMS→FIN 的演示数据必须在**单一共享契约** `OctopusCommon/Seeding/DemoScenarioCatalog.cs`（OMS/WMS/FIN 三项目共同引用）中声明链路，统一业务键 = 平台订单号 `ChainKey`，各系统单号/凭证号由契约派生：基础链路 `OutboundCode` / `LabelNo` / `TrackingNo` / `ClearanceNo` / `CustomsDocNo` / `OmsOrderNo` / `AfterSaleNo` / FIN `SourceRef`，B5 功能 `RmaNo` / `QcNo` / `BillNo` / `SuggestionNo` / `LabelOrderNo` / `HeadwayNo` / `InboundNo` / `AuditTraceId`（均为 `xxx-{ChainKey}`）。禁止在三处硬编码同一订单号漂移。FIN 凭证号用 `CBV-` 前缀（不用 `SIM-`，那是 `FinDbSeeder` 的跳过 marker）。违反表现：双金额台账引用不存在的出库单号（`OUT-DEMO-CB04`）、面单挂 iPhone 出库单但轨迹是连衣裙、FIN 凭证与任何订单无关。
 
 10. **订单与库存状态必须多样化**：演示数据要能触发不同业务分支，而非全是"已完成/可用"单一态。订单至少覆盖 `completed / refunded / shipped / paid / risk_hold / presale / cancelled`（见 `DemoScenarioCatalog.ExtraOrderStates`）；库存至少覆盖 `duty_paid / bonded / inspect / defect / return` 五种 `StockType`，并体现锁定量与安全库存告警。链路要同时覆盖**成功闭环、异常扣关退款闭环、在途未过账**三类，异常链路必须有告警/异常单，在途链路 FIN 侧必须留空（draft）。
+
+11. **一单多 SKU 且金额/数量/费用自洽**：每条链路的明细由契约 `DemoScenarioCatalog.Lines(chain)` 声明（主 SKU + 搭售 SKU，全部是 PLM 真实商品），OMS 订单明细、WMS 出库明细、双金额台账、FIN 过账金额共用同一明细；`OrderAmount(chain) = Σ Qty × UnitPrice`，禁止各环节各写一套数量/金额。计费事件 `Charges(chain)` 的 `RefNo` 必须指向真实业务单号（出库/头程/库存），账单金额 = 事件之和，可逐笔追溯。货主与仓号由 `OwnerId(chain)` / `WarehouseCode(chain)` 派生，数据隔离（CB-40）与计费（CB-33）必须按链路货主落库，禁止留空。
 
 ---
 
@@ -53,19 +55,33 @@
 | 禁限运规则 | `/compliance/rules` | `wms_compliance_rule` | `BATTERY-ALL` / `LIQUID-DE` / `BRAND-DEMO` | 3 |
 | 清关单 | `/customs-clearance` | `wms_customs_clearance` | `CLR-DEMO-0001`（detained） | 1 |
 | 清关异常单 | `/customs-clearance/exceptions` | `wms_clearance_exception` | `CLR-DEMO-0001` 的 `detained` | 1 |
+| 跨境看板 | `/dashboard/cross-border-dashboard` | 聚合视图 | 由链路出库/库存/库龄/轨迹聚合 | — |
+| 单据文档中心 | `/documents` | `wms_document` | `DOC-{ChainKey}`（报关单/面单/提单/质检报告归档） | 7 |
+| 审计中心 | `/audit` | `wms_audit_event` / `wms_domain_event` | `trace-{ChainKey}`（脱敏落库） | ≥3 |
+| 仓储计费 | `/billing` | `wms_billing_rule` / `wms_billing_bill` / `wms_billing_bill_item` / `wms_charge_event` | `BILL-{ChainKey}`（事件金额=账单金额） | 3 |
+| 数据隔离 | `/permissions` | `wms_user_scope` | 链路 A/C 货主 1、链路 B 货主 2 | 2 |
+| 退货质检 | `/qc` | `wms_qc_order` / `wms_qc_order_item` | `QC-{ChainKey}`（四级 grade → 库存态） | 3 |
+| 出库拦截 | `/outbound-intercept` | `wms_outbound_intercept` | `OUT-DEMO-HOLD-0001`（挂链路 A 货主/单号） | 1 |
+| 补货建议 | `/replenishment` | `wms_replenishment_suggestion` | `RPL-{ChainKey}`（按真实库存/在途计算） | 3 |
+| 库存共享 | `/inventory-share` | `oms_inventory_stock` / WMS 推送 | 按 PLM SKU 展开覆盖多渠道，可售扣在途 | 3 |
+| 退货授权 RMA | `/rma` | `wms_rma` | `RMA-{ChainKey}` / 入库 `IN-RMA-{ChainKey}` | 2 |
+| 售后联动 | `/rma`（同步区） | `wms_after_sale_sync` | 按 `AfterSaleNo` 幂等、HMAC 推送 | 2 |
 
-> 演示数据统一使用独立编号段：`*-DEMO-*`；PLM 商品引用**真实主数据** `4`（纯棉圆领 T 恤 / `TS-RED-M`）、`5`（法式碎花连衣裙 / `DR-WHT-S`），集中声明于 `DemoPlmCatalog`（PLM `3` 刻意不建档，用于 `/validate` 缺档案拦截演示）；独立仓号 `WH-DE01` / `WH-CN-NINGBO`。**主键不固定**，由数据库自增生成。
+> 演示数据统一使用独立编号段：`*-DEMO-*` 与 `CB-*` / `xxx-{ChainKey}`；PLM 商品引用**真实主数据** `4`（纯棉圆领 T 恤 / `TS-RED-M`）、`5`（法式碎花连衣裙 / `DR-WHT-S`），集中声明于 `DemoPlmCatalog`（PLM `3` 刻意不建档，用于 `/validate` 缺档案拦截演示）；独立仓号 `WH-DE01` / `WH-CN-NINGBO` / `WH-US-LAX`。**主键不固定**，由数据库自增生成。
 
 ### 端到端链路（`DemoScenarioCatalog`，编号段 `CB-*`）
 
-| 链路 | 业务键 ChainKey | 商品 | 状态闭环 | FIN |
-|---|---|---|---|---|
-| A 完结 | `CB-AMZ-DE-2601` | PLM 4 / TS-RED-M | 订单 completed → 出库 shipped → 面单 delivered → 清关 released → 轨迹 5 态齐全 | 收入确认 + 关税计提，凭证 `CBV-AMZ-DE-2601` |
-| B 异常 | `CB-SHP-EU-2602` | PLM 5 / DR-WHT-S | 订单 refunded → 面单 exception → 轨迹 customs_hold → 清关 detained + 异常单 → 售后退款 | 红冲凭证 `CBV-SHP-EU-2602-R`，售后单登记该号 |
-| C 在途 | `CB-TT-US-2603` | PLM 4 / TS-RED-M | 订单 shipped → 面单 in_transit → 清关 declared，未妥投 | 双金额台账 draft、无凭证 |
+| 链路 | 业务键 ChainKey | 多商品明细（契约 `Lines`） | 商品金额 | 状态闭环 | FIN |
+|---|---|---|---|---|---|
+| A 完结 | `CB-AMZ-DE-2601` | `TS-RED-M`×2 + `DR-WHT-S`×1 | ¥477.00 | 订单 completed → 出库 shipped（多明细）→ 面单 delivered → 清关 released → 轨迹 5 态齐全；头程/贴标/计费事件/账单/RMA/质检/审计/文档全部挂同一链 | 收入确认 + 关税计提，凭证 `CBV-AMZ-DE-2601` |
+| B 异常 | `CB-SHP-EU-2602` | `DR-WHT-S`×1 + `TS-RED-M`×1 | ¥388.00 | 订单 refunded → 面单 exception → 轨迹 customs_hold → 清关 detained + 异常单 → 售后退款 + WMS 回写；第三方货主 2 | 红冲凭证 `CBV-SHP-EU-2602-R`，售后单登记该号 |
+| C 在途 | `CB-TT-US-2603` | `TS-RED-M`×1 | ¥89.00 | 订单 shipped → 面单 in_transit → 清关 declared，未妥投 | 双金额台账 draft、无凭证 |
 
+> 商品金额 = `OrderAmount(chain) = Σ Qty×UnitPrice`，与 FIN 过账金额 `AmountCny`（含税费、链路 A 1369.23 / B 2300.00 / C 0）分开保管，测试按各自口径断言，禁止混用。
+> B5 功能单号全部由 ChainKey 派生：`OUT-*` / `LBL-*` / `TRK-*` / `CLR-*` / `DEC-*` / `OMS-*` / `AS-*` / `RMA-*` / `QC-*` / `BILL-*` / `RPL-*` / `LB-*` / `HW-*` / `IN-RMA-*` / `trace-*`；货主 `OwnerId(chain)`、仓号 `WarehouseCode(chain)` 同源，杜绝数据隔离与计费货主为空。
 > 库存状态矩阵：`WH-DE01`(TS-RED-M duty_paid/inspect/return、DR-WHT-S duty_paid 低库存)、`WH-CN-NINGBO`(DR-WHT-S bonded/defect)、`WH-US-LAX`(TS-RED-M duty_paid 高锁定)。**不触碰**仓 4（在途 800/可售 0 断言）与 PLM 1/2（汇总 700/600 断言）。
-> 跨系统串联校验：`WMS/EndToEndScenarioTests`（履约链完整 + 库存矩阵 + 幂等）、`OMS/EndToEndScenarioTests`（订单锚定 PLM SKU + 售后串联 FIN + 状态多样化）。
+> 跨系统串联校验：`WMS/EndToEndScenarioTests`（履约链完整 + 库存矩阵 + 幂等）、`WMS/CrossModuleComplexityTests`（多 SKU 出库 + 头程/贴标/计费/账单/RMA/质检/审计/文档同源）、`OMS/EndToEndScenarioTests`（订单锚定 PLM SKU + 售后串联 FIN + 状态多样化）。
+> 存量库升级：`WmsDbSeeder.MigrateChainEnrichment` 为旧演示明细补 `PlatformOrderNo/OwnerId`、把"演示规格"就地迁移为真实 SKU 并删重复行；`OmsDbSeeder` 幂等补齐金额与多商品明细；质检旧别名 `QC-DEMO-*` 迁移为 `QC-{ChainKey}`。
 
 ---
 
@@ -86,6 +102,8 @@ Seed(db):
 阶段 2：补库存 / 海关档案 / SKU 映射 / 头程 / ASN（引用真实 WarehouseId、ShipmentId）→ SaveChanges() → 得到真实 InventoryId / AsnId / AsnItemId
 阶段 3：补差异单 / 流水账（引用真实 InventoryId / AsnItemId）→ SaveChanges()
 ```
+
+B5 与复杂链路数据在基准种子之后按契约补种：`SeedLinkedScenarioDemo`（多商品出库/头程/贴标/计费事件/账单）→ `SeedQcDemo` / `SeedRmaDemo` / `SeedReplenishmentDemo` / `SeedAuditDemo` / `SeedDocumentDemo`（均用 ChainKey 派生单号）→ OMS `SeedLinkedOrders` / `SeedInventoryShare`。存量库先执行 `MigrateChainEnrichment` 就地迁移旧演示数据，再补种；所有方法按业务键判重，重复执行无副作用。
 
 - **禁止**把演示数据写进 `SeedBaseline` 里用 `if (!db.X.Any())` 整表判断的块——演示数据先插入会"占位"，导致基准种子被跳过（曾导致 9 项测试失败）。
 - **禁止**硬编码主键做跨单据关联（旧规则"显式固定 ID"已被废弃：曾在真实存量库撞 `wms_inventory.InventoryId`，服务启动崩溃、全部演示数据回滚）。改为分阶段保存后查询真实生成 ID。
@@ -108,8 +126,10 @@ Seed(db):
 
 ## 五、验收
 
-- `SeedDataTests.EveryListView_HasDemoRows`：每个栏目列表 API 返回非空（Theory，11 个端点）。
+- `SeedDataTests.EveryListView_HasDemoRows`：每个栏目列表 API 返回非空（含 B5 新增栏目）。
 - `SeedDataTests.Seed_Again_IsIdempotent_ForDemoData`：重复执行 Seed 后各演示表计数不变。
 - `SeedDataTests.Seed_OnExistingDb_StillAddsDemoData`：模拟存量库（已有基准数据、无演示数据）执行 Seed 后演示数据补齐，且基准种子不重复执行。
 - `CrossSystemMasterDataTests`：契约声明的 PLM ID/名称/SKU 与源库真实主数据一致；已落库的演示库存/档案只引用契约产品；未声明 ID 被拒绝。
+- `CrossModuleComplexityTests`：三条链路的多 SKU 明细金额/数量自洽，出库多明细、头程/贴标/计费事件/账单/RMA/质检/审计/文档均按 ChainKey 串联；幂等重跑不重复。
+- 真实库（data/*.db）自愈验证：直接调 Seed 后 `outbounds=3`、`multiSkuOutbounds=2`、`headways=3`、`labels=3`、`bills=3`、`chargeEvents>0`，四库按 ChainKey 可串联；验证后删除临时项目。
 - 全量测试与前端构建通过，8 个历史坏 `package-lock.json` 不进入变更。

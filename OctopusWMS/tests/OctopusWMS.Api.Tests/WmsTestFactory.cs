@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,6 +25,15 @@ public class WmsTestFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // P0 起 appsettings 配了真实跨系统地址；测试环境保持隔离，避免真推外部系统，
+        // 同时保留显式覆盖配置的测试能力（如推送成功路径）。
+        builder.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Webhooks:OmsBaseUrl"] = "",
+            ["Webhooks:FinBaseUrl"] = "",
+            ["Webhooks:PlmBaseUrl"] = "",
+        }));
+
         builder.ConfigureServices(services =>
         {
             var descriptor = services.SingleOrDefault(

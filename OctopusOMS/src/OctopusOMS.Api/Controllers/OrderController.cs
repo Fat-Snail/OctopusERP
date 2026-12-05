@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Linking;
 using OctopusOMS.Api.Filters;
 using OctopusOMS.Api.Services;
 
@@ -25,6 +26,39 @@ public class OrderController(OrderService svc) : ControllerBase
     {
         var data = await svc.GetByIdAsync(id);
         if (data == null) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>
+    /// P2：订单履约聚合。数据来自订单实体已同步的 WMS 回写字段，
+    /// 不引入跨系统 HTTP 调用，避免 WMS 不可达时拖慢订单页。
+    /// </summary>
+    [HttpGet("{id:long}/fulfillment")]
+    public async Task<IActionResult> GetFulfillment(long id)
+    {
+        var order = await svc.GetByIdAsync(id);
+        if (order is null) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+
+        var links = new List<RelatedLink>();
+        if (order.WmsOutboundOrderId.HasValue)
+            links.Add(new RelatedLink("WMS", "outbound", order.WmsOutboundOrderId.ToString(),
+                $"出库单 {order.WmsOutboundOrderId}", SystemUrls.Outbound(order.WmsOutboundOrderId.Value)));
+        if (!string.IsNullOrWhiteSpace(order.PlatformOrderNo))
+            links.Add(new RelatedLink("OMS", "platform-order", order.PlatformOrderNo,
+                $"平台订单 {order.PlatformOrderNo}", null));
+
+        var data = new
+        {
+            orderId = order.OrderId,
+            platformOrderNo = order.PlatformOrderNo ?? order.ExternalOrderNo,
+            wmsOutboundOrderId = order.WmsOutboundOrderId,
+            carrier = order.Carrier,
+            trackingNo = order.TrackingNo,
+            trackingStatus = order.TrackingStatus,
+            shippedAt = order.ShippedAt,
+            hasFulfillment = order.WmsOutboundOrderId.HasValue || !string.IsNullOrWhiteSpace(order.TrackingNo),
+            links,
+        };
         return Ok(new { code = 200, msg = "ok", data });
     }
 

@@ -30,6 +30,56 @@ public class     InventorySyncService(
         return ok;
     }
 
+    /// <summary>
+    /// CB-17 多渠道库存共享防超卖：WMS 按 PLM 商品 + 仓推送可售库存，
+    /// OMS 按 SKU 映射展开到该商品的全部渠道 SKU，**覆盖**（非累加）每个渠道在该仓的库存账，
+    /// 保证同一份实物库存被多渠道共享时不会出现超卖。
+    /// </summary>
+    public async Task<(bool ok, string message, int affected)> ApplyWmsStockByPlmAsync(
+        long plmProductId, string warehouseCode, int availableQty,
+        string? stockType = null, int inTransitQty = 0, string? countryCode = null)
+    {
+        if (plmProductId <= 0) return (false, "PLM 商品 ID 无效", 0);
+        if (string.IsNullOrWhiteSpace(warehouseCode)) return (false, "仓库编码不能为空", 0);
+        if (availableQty < 0 || inTransitQty < 0) return (false, "库存数量不能为负数", 0);
+
+        var type = string.IsNullOrWhiteSpace(stockType) ? "duty_paid" : stockType.Trim().ToLowerInvariant();
+        // 只有完税可售库存才回写渠道；保税/待检/不良/退货库存一律不计入可售。
+        var sellableQty = type == "duty_paid" ? availableQty : 0;
+        var skus = await db.SkuMappings.Where(x => x.PlmProductId == plmProductId)
+            .Select(x => x.ChannelSkuCode).Distinct().ToListAsync();
+        if (skus.Count == 0) return (false, $"PLM {plmProductId} 未配置渠道 SKU 映射", 0);
+
+        var wh = warehouseCode.Trim();
+        var now = DateTime.UtcNow;
+        var affected = 0;
+        foreach (var sku in skus)
+        {
+            var row = await db.InventoryStocks.FirstOrDefaultAsync(x => x.ChannelSkuCode == sku && x.WarehouseCode == wh);
+            if (row is null)
+            {
+                row = new OmsInventoryStock
+                {
+                    ChannelSkuCode = sku, WarehouseCode = wh, PlmProductId = plmProductId,
+                    UpdatedAt = now,
+                };
+                db.InventoryStocks.Add(row);
+            }
+            // 覆盖而非累加：多渠道看到的是同一份 WMS 可售库存。
+            row.AvailableQty = sellableQty;
+            row.StockType = type;
+            row.InTransitQty = inTransitQty;
+            row.CountryCode = countryCode;
+            row.PlmProductId = plmProductId;
+            row.UpdatedAt = now;
+            affected++;
+        }
+        await db.SaveChangesAsync();
+        logger.LogInformation("[inventory-share] WMS pushed plm={Plm} wh={Wh} sellable={Qty} transit={Transit} -> {Count} channel skus",
+            plmProductId, wh, sellableQty, inTransitQty, affected);
+        return (true, "ok", affected);
+    }
+
     /// <summary>按 sync 规则汇总指定店铺渠道可售库存并回写。返回每个 SKU 的回写结果。</summary>
     public async Task<List<StockSyncResult>> PushToChannelAsync(long shopId, List<string>? skuCodes = null)
     {
@@ -135,10 +185,14 @@ public class     InventorySyncService(
         var q = db.InventoryStocks.AsQueryable();
         if (warehouses.Count > 0) q = q.Where(s => warehouses.Contains(s.WarehouseCode));
         if (skuCodes != null && skuCodes.Count > 0) q = q.Where(s => skuCodes.Contains(s.ChannelSkuCode));
+        // CB-17 防超卖：仅完税可售库存参与渠道回写，保税/待检/不良/退货库存不可售。
+        q = q.Where(s => s.StockType == "duty_paid");
         var rows = await q.ToListAsync();
 
         var items = rows.GroupBy(s => s.ChannelSkuCode)
-            .Select(g => new ChannelStockSyncItem(g.Key, g.Sum(s => Math.Max(0, s.AvailableQty - s.LockedQty))))
+            // CB-17 防超卖：可售 = 账面 - 锁定 - 在途（在途不可重复承诺给渠道）。
+            .Select(g => new ChannelStockSyncItem(g.Key,
+                g.Sum(s => Math.Max(0, s.AvailableQty - s.LockedQty - s.InTransitQty))))
             .ToList();
         return (items, ruleId);
     }

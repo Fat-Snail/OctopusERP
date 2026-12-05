@@ -25,6 +25,7 @@ public class OmsDbContext : DbContext
     public DbSet<OmsSyncUser> SyncUsers => Set<OmsSyncUser>();
     // CB-22 物流轨迹回执
     public DbSet<OmsTrackingEvent> TrackingEvents => Set<OmsTrackingEvent>();
+    public DbSet<OmsAfterSaleWebhook> AfterSaleWebhooks => Set<OmsAfterSaleWebhook>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -125,6 +126,10 @@ public class OmsDbContext : DbContext
         b.Entity<OmsTrackingEvent>().HasKey(x => x.EventId);
         b.Entity<OmsTrackingEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
         b.Entity<OmsTrackingEvent>().HasIndex(x => new { x.WmsLabelId, x.Status, x.EventAt }).IsUnique();
+        b.Entity<OmsAfterSaleWebhook>().ToTable("oms_after_sale_webhook");
+        b.Entity<OmsAfterSaleWebhook>().HasKey(x => x.EventId);
+        b.Entity<OmsAfterSaleWebhook>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<OmsAfterSaleWebhook>().HasIndex(x => x.AfterSaleNo);
 
         b.Entity<OmsShop>()
             .HasOne(x => x.Channel)

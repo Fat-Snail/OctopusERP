@@ -30,6 +30,8 @@ public class OmsTestFactory : WebApplicationFactory<Program>
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Inventory:SyncWorkerEnabled"] = "false",
+                // P0 起 appsettings 配了真实 WMS 地址；测试保持隔离，避免真推外部系统
+                ["Webhooks:WmsBaseUrl"] = "",
             }));
         builder.ConfigureServices(services =>
         {

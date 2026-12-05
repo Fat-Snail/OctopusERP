@@ -4,9 +4,10 @@ import { Plus, Search, Eye, CheckCircle, Ban } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
+import RelatedLinks from '@/components/app/RelatedLinks.vue'
 import {
-  getVouchers, getVoucher, createVoucher, postVoucher, voidVoucher, getAccounts, getPeriods,
-  type Voucher, type Account, type Period, type VoucherEntryInput,
+  getVouchers, getVoucher, getVoucherSource, createVoucher, postVoucher, voidVoucher, getAccounts, getPeriods,
+  type Voucher, type Account, type Period, type VoucherEntryInput, type VoucherSource,
 } from '@/api'
 
 const rows = ref<Voucher[]>([])
@@ -18,6 +19,7 @@ const statusFilter = ref('')
 const sourceFilter = ref('')
 const detail = ref<Voucher | null>(null)
 const detailOpen = ref(false)
+const source = ref<VoucherSource | null>(null)
 
 const createOpen = ref(false)
 const accounts = ref<Account[]>([])
@@ -51,7 +53,11 @@ async function loadData() {
 }
 
 async function openDetail(id: number) {
-  try { detail.value = await getVoucher(id); detailOpen.value = true } catch { /* ignore */ }
+  try {
+    detail.value = await getVoucher(id)
+    source.value = await getVoucherSource(id)
+    detailOpen.value = true
+  } catch { /* ignore */ }
 }
 
 async function openCreate() {
@@ -172,7 +178,9 @@ onMounted(async () => {
           <div><span class="text-muted-foreground">日期：</span>{{ detail.voucherDate?.slice(0, 10) }}</div>
           <div><span class="text-muted-foreground">状态：</span><StatusBadge :value="detail.status" :labels="statusLabels" /></div>
           <div class="col-span-2"><span class="text-muted-foreground">摘要：</span>{{ detail.summary || '—' }}</div>
+          <div class="col-span-2"><span class="text-muted-foreground">业务来源：</span>{{ source?.sourceRef || '—' }} <span v-if="source?.sourceSystem" class="text-[10px] text-muted-foreground">（{{ source.sourceSystem }}）</span></div>
         </div>
+        <RelatedLinks v-if="source" :links="source.links" title="关联单据" />
         <table class="w-full text-[12px] border border-border rounded">
           <thead class="bg-muted text-muted-foreground"><tr><th class="text-left px-2 py-1.5">科目</th><th class="text-left px-2 py-1.5">摘要</th><th class="text-right px-2 py-1.5">借方</th><th class="text-right px-2 py-1.5">贷方</th></tr></thead>
           <tbody>

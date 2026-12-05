@@ -13,6 +13,8 @@ import {
   rejectProduct, publishProduct, discontinueProduct, deleteProduct,
 } from '@/api/product'
 import type { ProductResponse, ReviewActionRequest } from '@/api/product/types'
+import { getWmsStock } from '@/api/product/wms-stock'
+import type { WmsStockDetail } from '@/api/product/wms-stock'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,12 +23,25 @@ const productId = Number(route.params['id'])
 const product = ref<ProductResponse | null>(null)
 const loading = ref(true)
 const error = ref('')
+const wmsStock = ref<WmsStockDetail[]>([])
+const wmsStockLoading = ref(false)
+const wmsStockError = ref('')
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
     product.value = await getProductById(productId)
+    // WMS 实时仓储独立加载，失败不影响商品主信息展示
+    wmsStockLoading.value = true
+    try {
+      wmsStock.value = await getWmsStock(productId)
+      if (wmsStock.value.length === 0) wmsStockError.value = 'WMS 链路未配置、不可达，或该商品暂无库存记录'
+    } catch (e) {
+      wmsStockError.value = (e as Error).message || 'WMS 仓储加载失败'
+    } finally {
+      wmsStockLoading.value = false
+    }
   } catch (e: unknown) {
     error.value = (e as Error).message || '加载失败'
   } finally {
@@ -367,7 +382,7 @@ const attrEntries = computed(() =>
               <th class="text-left px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">规格</th>
               <th class="text-right px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">售价</th>
               <th class="text-right px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">成本</th>
-              <th class="text-right px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">库存</th>
+              <th class="text-right px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium" title="PLM 账面库存，实时库存见下方 WMS 面板">账面库存</th>
             </tr>
           </thead>
           <tbody>
@@ -388,6 +403,47 @@ const attrEntries = computed(() =>
                 {{ sku.costPrice != null ? `¥${sku.costPrice.toFixed(2)}` : '—' }}
               </td>
               <td class="px-3 py-2 font-mono-tnum text-right">{{ sku.stock }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- WMS 实时仓储（P1b） -->
+      <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+        <div class="flex items-center gap-2 text-[13px] font-semibold text-foreground p-4 border-b border-border">
+          <Package :size="15" class="text-primary" />
+          WMS 实时仓储
+          <span class="text-[11px] text-muted-foreground font-normal ml-1">分仓 · 库存属性 · 在途单列 · 库龄</span>
+        </div>
+        <div v-if="wmsStockLoading" class="p-6 text-[12px] text-muted-foreground">加载中…</div>
+        <div v-else-if="wmsStockError" class="p-6 text-[12px] text-muted-foreground">{{ wmsStockError }}</div>
+        <table v-else class="w-full text-[12px]">
+          <thead>
+            <tr class="border-b border-border bg-subtle">
+              <th class="text-left px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">仓库</th>
+              <th class="text-left px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">属性</th>
+              <th class="text-left px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">SKU</th>
+              <th class="text-right px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">库存量</th>
+              <th class="text-right px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">可用</th>
+              <th class="text-right px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">在途</th>
+              <th class="text-left px-3 py-2 text-[11px] uppercase tracking-[0.04em] text-muted-foreground font-medium">库龄</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, i) in wmsStock" :key="i" class="border-b border-border last:border-0">
+              <td class="px-3 py-2">
+                <span class="text-foreground">{{ row.warehouseName }}</span>
+                <span class="text-[10px] text-muted-foreground ml-1">{{ row.countryCode }}</span>
+              </td>
+              <td class="px-3 py-2 text-muted-foreground">{{ row.stockType }}</td>
+              <td class="px-3 py-2 font-mono text-[11px] text-muted-foreground">{{ row.sku || '—' }}</td>
+              <td class="px-3 py-2 font-mono-tnum text-right">{{ row.quantity }}</td>
+              <td class="px-3 py-2 font-mono-tnum text-right">{{ row.availableQty }}</td>
+              <td class="px-3 py-2 font-mono-tnum text-right text-primary">{{ row.inTransitQty || '—' }}</td>
+              <td class="px-3 py-2 text-muted-foreground">{{ row.ageBucket }}</td>
+            </tr>
+            <tr v-if="wmsStock.length === 0">
+              <td colspan="7" class="text-center py-6 text-muted-foreground">暂无实时仓储数据</td>
             </tr>
           </tbody>
         </table>

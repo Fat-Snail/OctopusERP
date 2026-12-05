@@ -134,6 +134,8 @@ public class OmsAfterSale
     public string? FinanceVoucherNo { get; set; }
     /// <summary>换货/补发出库关联 WMS 单号</summary>
     public long? WmsOutboundOrderId { get; set; }
+    /// <summary>CB-29 退货授权：关联 WMS RMA 单号（海外仓本地退货地址/预约/入库）</summary>
+    public string? WmsRmaNo { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ApprovedAt { get; set; }
@@ -230,6 +232,10 @@ public class OmsInventoryStock
     public int AvailableQty { get; set; }
     public int LockedQty { get; set; }
     public DateTime UpdatedAt { get; set; }
+    // CB-17 多渠道库存共享：WMS 推送的库存属性/在途/目的国；仅 duty_paid 计入渠道可售。
+    public string StockType { get; set; } = "duty_paid";
+    public int InTransitQty { get; set; }
+    public string? CountryCode { get; set; }
 }
 
 /// <summary>FR-08 风控黑名单：按买家/电话/地址关键词拦截，支持到期时间。</summary>
@@ -327,5 +333,18 @@ public class OmsTrackingEvent
     /// <summary>sent / skipped / failed；平台回传结果</summary>
     public string PlatformPushStatus { get; set; } = "skipped";
     public long? OrderId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+
+/// <summary>CB-32：售后完成事件推送 WMS 的回执记录。</summary>
+public class OmsAfterSaleWebhook
+{
+    public long EventId { get; set; }
+    public string AfterSaleNo { get; set; } = string.Empty;
+    public string AfterSaleType { get; set; } = string.Empty;
+    /// <summary>success / failed / skipped</summary>
+    public string Status { get; set; } = "skipped";
+    public string? PayloadJson { get; set; }
     public DateTime CreatedAt { get; set; }
 }

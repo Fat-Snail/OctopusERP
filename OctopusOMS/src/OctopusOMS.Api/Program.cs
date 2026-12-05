@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using OctopusOMS.Api.Channels;
 using OctopusOMS.Api.Persistence;
 using OctopusOMS.Api.Services;
@@ -80,6 +83,7 @@ builder.Services.AddHostedService<InventorySyncRetryWorker>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<AfterSaleService>();
+builder.Services.AddScoped<AfterSaleWebhookService>();
 
 // ── P2 渠道适配层：Mock 沙箱先行，真实平台凭证到位后按 IChannelAdapter 契约注册 ──
 builder.Services.AddSingleton<MockChannelAdapter>();
@@ -108,6 +112,23 @@ builder.Services.AddScoped<ChannelSyncService>();
 builder.Services.AddScoped<TrackingWebhookService>();
 builder.Services.AddScoped<IInventoryPushClient>(sp => sp.GetRequiredService<ChannelSyncService>());
 
+// CB-39：OTel Traces + Metrics；无 OTLP endpoint 时静默跳过，测试环境不注册。
+if (!builder.Environment.IsEnvironment("Test"))
+{
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(r => r.AddService(serviceName: "octopus-oms"))
+        .WithTracing(t => t
+            .AddAspNetCoreInstrumentation(o => o.Filter = ctx =>
+                !ctx.Request.Path.StartsWithSegments("/health"))
+            .AddHttpClientInstrumentation()
+            .AddOtlpExporter())
+        .WithMetrics(m => m
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation()
+            .AddRuntimeInstrumentation()
+            .AddOtlpExporter());
+}
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -119,6 +140,16 @@ using (var scope = app.Services.CreateScope())
 
 app.UseMiddleware<OctopusOMS.Api.Middleware.GlobalExceptionMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+// 跨系统链路配置可见性（P0）：缺失时启动 Warning，运行时可查 configured 状态
+var omsLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CrossSystemStatus");
+OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, omsLogger, "OMS", "WMS", "Webhooks:WmsBaseUrl");
+app.MapGet("/health/cross-system", () => Results.Ok(new
+{
+    code = 200,
+    msg = "ok",
+    data = OctopusCommon.Security.CrossSystemStatus.Snapshot("OMS"),
+})).AllowAnonymous();
 app.Use(async (ctx, next) => { ctx.Request.EnableBuffering(); await next(); });
 app.UseSwagger();
 app.UseSwaggerUI();
