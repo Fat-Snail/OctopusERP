@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Seeding;
 using System.Data;
 
 namespace OctopusOMS.Api.Persistence;
@@ -81,6 +82,126 @@ public static class OmsDbSeeder
 
         // CB-18 跨境平台案例数据：按业务键幂等补种，存量库重启也能看到新渠道。
         SeedCrossBorderDemo(db);
+        // E2E-DEMO：PLM→OMS→WMS→FIN 端到端场景订单，按 ExternalOrderNo 业务键幂等。
+        SeedLinkedScenarioDemo(db);
+    }
+
+    /// <summary>
+    /// 端到端演示订单：与 WMS/FIN 共享 DemoScenarioCatalog 契约，按平台订单号（ExternalOrderNo）幂等。
+    /// 商品按真实 PLM 主数据：TS-RED-M（PLM 4 纯棉圆领 T 恤）、DR-WHT-S（PLM 5 法式碎花连衣裙）。
+    /// 订单状态覆盖 completed / refunded / shipped 三条完整链路，另补 paid/risk_hold/presale/cancelled 展示状态分布。
+    /// </summary>
+    private static void SeedLinkedScenarioDemo(OmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // 阶段 0：端到端链路需要的渠道/店铺/真实 SKU 映射（按业务键幂等）
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            var channel = db.Channels.FirstOrDefault(x => x.ChannelCode == chain.Platform);
+            if (channel == null)
+            {
+                channel = new OmsChannel { ChannelCode = chain.Platform, ChannelName = $"{chain.Platform} 跨境", ChannelType = "marketplace", Status = "active", CreatedAt = now };
+                db.Channels.Add(channel);
+                db.SaveChanges();
+            }
+            // 链路 A 用 TS-RED-M，链路 B 用 DR-WHT-S —— 均为 PLM 真实 SKU，不自造编码
+            if (!db.Shops.Any(x => x.ShopCode == chain.ShopCode))
+                db.Shops.Add(new OmsShop { ChannelId = channel.ChannelId, ShopCode = chain.ShopCode, ShopName = $"Octopus {chain.ShopCode}", Region = "海外", Currency = chain.Currency, Status = "active", CreatedAt = now });
+            if (!db.SkuMappings.Any(x => x.ChannelId == channel.ChannelId && x.ChannelSkuCode == chain.SkuCode))
+                db.SkuMappings.Add(new OmsSkuMapping { ChannelId = channel.ChannelId, ChannelSkuCode = chain.SkuCode, PlmProductId = chain.SkuCode == "TS-RED-M" ? 4 : 5, Note = $"E2E-DEMO 锚定 PLM 真实 SKU {chain.SkuCode}", CreatedAt = now });
+        }
+        db.SaveChanges();
+
+        // 阶段 1：三条端到端订单（状态与契约一致），主键自增，按 ExternalOrderNo 判重
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            if (db.Orders.Any(x => x.ExternalOrderNo == chain.ChainKey)) continue;
+            var shop = db.Shops.First(x => x.ShopCode == chain.ShopCode);
+            var channel = db.Channels.First(x => x.ChannelCode == chain.Platform);
+            var qty = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? 2m : 1m;
+            var unitPrice = chain.SkuCode == "TS-RED-M" ? 89m : 299m;
+            var amount = qty * unitPrice;
+            var order = new OmsOrder
+            {
+                OrderNo = DemoScenarioCatalog.OmsOrderNo(chain),
+                ShopId = shop.ShopId, ChannelId = channel.ChannelId,
+                ExternalOrderNo = chain.ChainKey, PlatformOrderNo = chain.ChainKey,
+                CustomerName = $"E2E-{chain.DestinationCountry} 买家", CustomerPhone = "138****0000",
+                ShipAddress = $"{chain.DestinationCountry} 演示收货地址",
+                TotalAmount = amount, PaidAmount = amount, Currency = chain.Currency, CurrencyCode = chain.Currency,
+                Status = chain.OrderStatus, DestinationCountry = chain.DestinationCountry,
+                Carrier = "SIM-DHL", TrackingNo = DemoScenarioCatalog.TrackingNo(chain),
+                TrackingStatus = chain.LabelStatus,
+                OrderDate = now.AddDays(-6), PaidAt = now.AddDays(-6).AddHours(1),
+                ShippedAt = now.AddDays(-4), CompletedAt = chain.OrderStatus == "completed" ? now.AddDays(-1) : null,
+                CreatedBy = 1, CreatedAt = now.AddDays(-6), UpdatedAt = now.AddDays(-1),
+            };
+            order.Items.Add(new OmsOrderItem
+            {
+                ChannelSkuCode = chain.SkuCode, PlmProductId = chain.SkuCode == "TS-RED-M" ? 4 : 5,
+                ProductName = chain.SkuCode == "TS-RED-M" ? "纯棉圆领 T 恤" : "法式碎花连衣裙",
+                Spec = chain.SkuCode == "TS-RED-M" ? "红色 M 码" : "白色 S 码",
+                Quantity = qty, UnitPrice = unitPrice, Amount = amount,
+            });
+            db.Orders.Add(order);
+        }
+        db.SaveChanges();
+
+        // 阶段 2：售后退款单（链路 B），与订单、FIN 红冲凭证用 AfterSaleNo 串联
+        var detained = DemoScenarioCatalog.Detained;
+        var refundedOrder = db.Orders.First(x => x.ExternalOrderNo == detained.ChainKey);
+        if (!db.AfterSales.Any(x => x.AfterSaleNo == DemoScenarioCatalog.AfterSaleNo(detained)))
+        {
+            var afterSale = new OmsAfterSale
+            {
+                AfterSaleNo = DemoScenarioCatalog.AfterSaleNo(detained),
+                OrderId = refundedOrder.OrderId, AfterSaleType = "refund",
+                Amount = 299m, Reason = "清关扣关无法交付，平台退款（E2E 演示）",
+                Status = "completed", FinanceVoucherNo = detained.FinVoucherNo,
+                CustomerNote = "买家申请全额退款", OperatorNote = "海关扣关确认后同意退款",
+                CreatedBy = 1, CreatedAt = now.AddDays(-3), ApprovedAt = now.AddDays(-3), CompletedAt = now.AddDays(-2),
+            };
+            afterSale.Items.Add(new OmsAfterSaleItem
+            {
+                OrderItemId = db.OrderItems.First(x => x.OrderId == refundedOrder.OrderId).ItemId,
+                ChannelSkuCode = detained.SkuCode, PlmProductId = 5,
+                ProductName = "法式碎花连衣裙", Quantity = 1, Amount = 299m,
+            });
+            db.AfterSales.Add(afterSale);
+            db.SaveChanges(); // 先落库拿到真实 AfterSaleId，再写审计
+            db.AfterSaleAudits.Add(new OmsAfterSaleAudit
+            {
+                AfterSaleId = afterSale.AfterSaleId, FromStatus = "approved", ToStatus = "completed",
+                Action = "refund_completed", Operator = "system", Note = "FIN 红冲凭证已登记", CreatedAt = now.AddDays(-2),
+            });
+        }
+        db.SaveChanges();
+
+        // 阶段 3：订单状态多样化补充（只展示渠道订单状态分布，不生成履约链）
+        foreach (var (chainKey, status, orderType) in DemoScenarioCatalog.ExtraOrderStates)
+        {
+            if (db.Orders.Any(x => x.ExternalOrderNo == chainKey)) continue;
+            var shop = db.Shops.First(x => x.ShopCode == "AMZ-DE");
+            var channel = db.Channels.First(x => x.ChannelCode == "AMAZON");
+            var order = new OmsOrder
+            {
+                OrderNo = $"OMS-{chainKey}", ShopId = shop.ShopId, ChannelId = channel.ChannelId,
+                ExternalOrderNo = chainKey, PlatformOrderNo = chainKey,
+                CustomerName = $"状态演示-{status}", ShipAddress = "DE 演示地址",
+                TotalAmount = 89m, PaidAmount = status == "paid" || status == "presale" ? 89m : 0m,
+                Currency = "EUR", CurrencyCode = "EUR", Status = status,
+                DestinationCountry = "DE", OrderType = orderType,
+                OrderDate = now.AddDays(-2), CreatedBy = 1, CreatedAt = now.AddDays(-2), UpdatedAt = now.AddDays(-1),
+            };
+            order.Items.Add(new OmsOrderItem
+            {
+                ChannelSkuCode = "TS-RED-M", PlmProductId = 4, ProductName = "纯棉圆领 T 恤",
+                Spec = "红色 M 码", Quantity = 1, UnitPrice = 89m, Amount = 89m,
+            });
+            db.Orders.Add(order);
+        }
+        db.SaveChanges();
     }
 
     /// <summary>

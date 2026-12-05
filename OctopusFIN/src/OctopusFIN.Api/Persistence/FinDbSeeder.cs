@@ -1,3 +1,5 @@
+using OctopusCommon.Seeding;
+
 namespace OctopusFIN.Api.Persistence;
 
 public static class FinDbSeeder
@@ -6,7 +8,66 @@ public static class FinDbSeeder
     {
         SeedBaseIfEmpty(db);
         SeedSimulatedBusiness(db); // 幂等：已有 SIM- 凭证则跳过
+        SeedLinkedScenarioVouchers(db); // E2E-DEMO：按业务键与 OMS/WMS 串联的跨境凭证
         db.SaveChanges();
+    }
+
+    /// <summary>
+    /// E2E-DEMO：为端到端链路生成财务凭证，按 Source + SourceRef 幂等。
+    /// - 链路 A（妥投完结）：来源 oms-order，SourceRef=平台订单号，确认收入并计提关税；
+    /// - 链路 B（扣关退款）：来源 oms-aftersale，SourceRef=售后单号，红冲收入并退回关税计提；
+    /// - 链路 C（在途）：无已过账凭证，只在 WMS 双金额台账保留 draft，体现"未过账"状态。
+    /// 凭证号使用 CBV- 前缀，避开 FinDbSeeder 的 SIM- 跳过 marker。
+    /// </summary>
+    private static void SeedLinkedScenarioVouchers(FinDbContext db)
+    {
+        if (!db.Accounts.Any()) return;
+        var period = db.Periods.FirstOrDefault(p => p.Status == "open") ?? db.Periods.OrderByDescending(p => p.PeriodId).FirstOrDefault();
+        if (period == null) return;
+        var accounts = db.Accounts.ToDictionary(a => a.AccountCode);
+        var now = DateTime.UtcNow;
+
+        void AddVoucher(string voucherNo, DemoScenarioCatalog.ScenarioChain chain, string sourceRef, string summary,
+            params (string code, decimal debit, decimal credit)[] lines)
+        {
+            if (db.Vouchers.Any(v => v.SourceRef == sourceRef)) return;
+            var voucher = new FinVoucher
+            {
+                VoucherNo = voucherNo, PeriodId = period.PeriodId,
+                VoucherDate = new DateTime(period.Year, period.Month, 18, 0, 0, 0, DateTimeKind.Utc),
+                VoucherType = "normal", Summary = summary,
+                TotalDebit = lines.Sum(l => l.debit), TotalCredit = lines.Sum(l => l.credit),
+                Status = "posted", Source = chain.FinSource, SourceRef = sourceRef,
+                CreatedBy = 1, CreatedAt = now, PostedAt = now,
+            };
+            db.Vouchers.Add(voucher);
+            db.SaveChanges(); // 先落库拿 VoucherId
+            var lineNo = 0;
+            foreach (var l in lines)
+            {
+                var acct = accounts[l.code];
+                db.VoucherEntries.Add(new FinVoucherEntry
+                {
+                    VoucherId = voucher.VoucherId, LineOrder = ++lineNo,
+                    AccountId = acct.AccountId, AccountCode = acct.AccountCode, AccountName = acct.AccountName,
+                    Summary = summary, DebitAmount = l.debit, CreditAmount = l.credit,
+                    Currency = "CNY",
+                });
+            }
+            db.SaveChanges();
+        }
+
+        // 链路 A：收入确认（应收 1122 / 收入 6001）+ 关税计提费用（销售费用 6601 / 应交税费 2221）
+        var completed = DemoScenarioCatalog.Completed;
+        AddVoucher(completed.FinVoucherNo!, completed, completed.ChainKey, $"跨境收入确认 {completed.ChainKey}（已妥投）",
+            ("1122", completed.AmountCny, 0m), ("6001", 0m, completed.AmountCny));
+        AddVoucher($"{completed.FinVoucherNo!}-TAX", completed, $"{completed.ChainKey}-TAX", $"跨境关税计提 {completed.ChainKey}",
+            ("6601", completed.AmountCny * 0.19m, 0m), ("2221", 0m, completed.AmountCny * 0.19m));
+
+        // 链路 B：退款红冲（收入 6001 借记红冲 / 应收 1122 贷记红冲）
+        var detained = DemoScenarioCatalog.Detained;
+        AddVoucher(detained.FinVoucherNo!, detained, DemoScenarioCatalog.AfterSaleNo(detained), $"跨境退款红冲 {detained.ChainKey}（扣关退款）",
+            ("6001", detained.AmountCny, 0m), ("1122", 0m, detained.AmountCny));
     }
 
     // ============ 基础数据（仅首次建库）============

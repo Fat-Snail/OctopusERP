@@ -17,6 +17,10 @@
 
 8. **跨系统引用必须关联真实主数据**：演示数据引用其他系统（PLM / OMS / MES 等）的实体时，禁止自造 ID 配自造名称。必须：① 按**业务键**（PLM `SkuCode`、平台单号等）引用，而非凭空造 ID；② 在**单一契约表**集中声明引用（WMS 为 `Persistence/DemoPlmCatalog.cs`），演示种子和测试一律从契约取值，不得散落硬编码；③ 引用的 ID 必须在源系统主数据中**真实存在**，且名称/SKU/申报要素与主数据一致；④ 加**跨系统一致性测试**校验契约与源库匹配（如 `CrossSystemMasterDataTests`）。违反表现：`PlmProductId = 4` 配"智能手表"——PLM 里 4 实际是"纯棉圆领 T 恤"，点开产品完全对不上。
 
+9. **端到端链路必须用共享契约、按同一业务键串联**：禁止"每个模块各建几条互不相关的孤立样本"。PLM→OMS→WMS→FIN 的演示数据必须在**单一共享契约** `OctopusCommon/Seeding/DemoScenarioCatalog.cs`（OMS/WMS/FIN 三项目共同引用）中声明链路，统一业务键 = 平台订单号 `ChainKey`，各系统单号/凭证号由契约派生（`OutboundCode` / `LabelNo` / `TrackingNo` / `ClearanceNo` / `CustomsDocNo` / `OmsOrderNo` / `AfterSaleNo` / FIN `SourceRef`）。禁止在三处硬编码同一订单号漂移。FIN 凭证号用 `CBV-` 前缀（不用 `SIM-`，那是 `FinDbSeeder` 的跳过 marker）。违反表现：双金额台账引用不存在的出库单号（`OUT-DEMO-CB04`）、面单挂 iPhone 出库单但轨迹是连衣裙、FIN 凭证与任何订单无关。
+
+10. **订单与库存状态必须多样化**：演示数据要能触发不同业务分支，而非全是"已完成/可用"单一态。订单至少覆盖 `completed / refunded / shipped / paid / risk_hold / presale / cancelled`（见 `DemoScenarioCatalog.ExtraOrderStates`）；库存至少覆盖 `duty_paid / bonded / inspect / defect / return` 五种 `StockType`，并体现锁定量与安全库存告警。链路要同时覆盖**成功闭环、异常扣关退款闭环、在途未过账**三类，异常链路必须有告警/异常单，在途链路 FIN 侧必须留空（draft）。
+
 ---
 
 ## 二、WMS 栏目 ↔ 表 ↔ 演示标识映射
@@ -51,6 +55,17 @@
 | 清关异常单 | `/customs-clearance/exceptions` | `wms_clearance_exception` | `CLR-DEMO-0001` 的 `detained` | 1 |
 
 > 演示数据统一使用独立编号段：`*-DEMO-*`；PLM 商品引用**真实主数据** `4`（纯棉圆领 T 恤 / `TS-RED-M`）、`5`（法式碎花连衣裙 / `DR-WHT-S`），集中声明于 `DemoPlmCatalog`（PLM `3` 刻意不建档，用于 `/validate` 缺档案拦截演示）；独立仓号 `WH-DE01` / `WH-CN-NINGBO`。**主键不固定**，由数据库自增生成。
+
+### 端到端链路（`DemoScenarioCatalog`，编号段 `CB-*`）
+
+| 链路 | 业务键 ChainKey | 商品 | 状态闭环 | FIN |
+|---|---|---|---|---|
+| A 完结 | `CB-AMZ-DE-2601` | PLM 4 / TS-RED-M | 订单 completed → 出库 shipped → 面单 delivered → 清关 released → 轨迹 5 态齐全 | 收入确认 + 关税计提，凭证 `CBV-AMZ-DE-2601` |
+| B 异常 | `CB-SHP-EU-2602` | PLM 5 / DR-WHT-S | 订单 refunded → 面单 exception → 轨迹 customs_hold → 清关 detained + 异常单 → 售后退款 | 红冲凭证 `CBV-SHP-EU-2602-R`，售后单登记该号 |
+| C 在途 | `CB-TT-US-2603` | PLM 4 / TS-RED-M | 订单 shipped → 面单 in_transit → 清关 declared，未妥投 | 双金额台账 draft、无凭证 |
+
+> 库存状态矩阵：`WH-DE01`(TS-RED-M duty_paid/inspect/return、DR-WHT-S duty_paid 低库存)、`WH-CN-NINGBO`(DR-WHT-S bonded/defect)、`WH-US-LAX`(TS-RED-M duty_paid 高锁定)。**不触碰**仓 4（在途 800/可售 0 断言）与 PLM 1/2（汇总 700/600 断言）。
+> 跨系统串联校验：`WMS/EndToEndScenarioTests`（履约链完整 + 库存矩阵 + 幂等）、`OMS/EndToEndScenarioTests`（订单锚定 PLM SKU + 售后串联 FIN + 状态多样化）。
 
 ---
 

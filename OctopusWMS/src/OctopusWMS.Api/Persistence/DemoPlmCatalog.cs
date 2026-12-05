@@ -67,4 +67,9 @@ public static class DemoPlmCatalog
     public static PlmProductRef Require(long plmProductId) =>
         All.FirstOrDefault(x => x.ProductId == plmProductId)
         ?? throw new InvalidOperationException($"PLM {plmProductId} 未在跨系统主数据契约中声明，禁止在演示数据中使用。");
+
+    /// <summary>按 SkuCode（跨系统业务键）取契约，供端到端场景契约 DemoScenarioCatalog 引用。</summary>
+    public static PlmProductRef RequireSku(string skuCode) =>
+        All.FirstOrDefault(x => x.SkuCode == skuCode)
+        ?? throw new InvalidOperationException($"SKU {skuCode} 未在跨系统主数据契约中声明，禁止在演示数据中使用。");
 }

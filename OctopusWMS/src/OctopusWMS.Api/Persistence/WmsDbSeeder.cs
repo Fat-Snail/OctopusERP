@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Seeding;
 
 namespace OctopusWMS.Api.Persistence;
 
@@ -20,6 +21,9 @@ public static class WmsDbSeeder
         db.SaveChanges();
         // 演示数据按唯一键幂等补种，存量库重启后也能看到各栏目案例。
         SeedCrossBorderDemo(db);
+        db.SaveChanges();
+        // E2E-DEMO：PLM→OMS→WMS→FIN 端到端履约链 + 库存状态多样化（与 OMS/FIN 共享契约）。
+        SeedLinkedScenarioDemo(db);
         db.SaveChanges();
     }
 
@@ -703,6 +707,213 @@ public static class WmsDbSeeder
         }
 
         db.SaveChanges();
+    }
+
+    /// <summary>
+    /// E2E-DEMO：PLM→OMS→WMS→FIN 端到端履约链 + 库存状态多样化。
+    /// 与 OMS/FIN 共享 OctopusCommon.Seeding.DemoScenarioCatalog 契约，按业务键幂等：
+    /// - 出库单按 OutboundCode（= OUT-{ChainKey}）判重；
+    /// - 面单按 LabelNo、轨迹按 (LabelId, Status, EventAt)、清关按 ClearanceNo、报关按 DocNo；
+    /// - 流水按 RefNo、双金额台账按 (RefType, RefNo, CurrencyCode) 判重。
+    /// 库存只用契约 SKU（TS-RED-M / DR-WHT-S）与演示仓，避开仓 4 与 PLM 1/2 的精确断言。
+    /// </summary>
+    private static void SeedLinkedScenarioDemo(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var tshirt = DemoPlmCatalog.Tshirt;
+        var dress = DemoPlmCatalog.Dress;
+
+        // ── 阶段 1：补仓（含新增美西仓 WH-US-LAX）→ SaveChanges 拿真实 WarehouseId ──
+        foreach (var s in DemoScenarioCatalog.StockStates.Select(x => x.WarehouseCode).Distinct())
+        {
+            if (db.Warehouses.Any(x => x.WarehouseCode == s)) continue;
+            var (name, type, country, currency, regime) = s switch
+            {
+                "WH-DE01" => ("德国海外仓", "overseas", "DE", "EUR", (string?)"9610"),
+                "WH-CN-NINGBO" => ("宁波保税仓", "bonded", "CN", "CNY", (string?)"1210"),
+                "WH-US-LAX" => ("美西海外仓", "overseas", "US", "USD", (string?)"9810"),
+                _ => (s, "overseas", "US", "USD", (string?)"9610"),
+            };
+            db.Warehouses.Add(new WmsWarehouse
+            {
+                WarehouseCode = s, WarehouseName = name, WarehouseType = type,
+                CountryCode = country, CurrencyCode = currency, CustomsRegime = regime,
+                Status = "active", Remark = "E2E-DEMO 端到端场景仓", CreatedAt = now.AddDays(-30),
+            });
+        }
+        db.SaveChanges();
+
+        // ── 阶段 2：补库存状态矩阵 → SaveChanges 拿真实 InventoryId ──
+        // 已有相同 (仓, SKU, StockType) 的行不重复插入；只用业务键判重，不硬编码主键。
+        foreach (var st in DemoScenarioCatalog.StockStates)
+        {
+            var wh = db.Warehouses.First(x => x.WarehouseCode == st.WarehouseCode);
+            var product = DemoPlmCatalog.RequireSku(st.SkuCode);
+            if (db.Inventories.Any(x => x.WarehouseId == wh.WarehouseId && x.ProductCode == st.SkuCode && x.StockType == st.StockType)) continue;
+            db.Inventories.Add(new WmsInventory
+            {
+                WarehouseId = wh.WarehouseId, PlmProductId = product.ProductId,
+                ProductName = product.ProductName, ProductCode = st.SkuCode,
+                Spec = st.SkuCode == "TS-RED-M" ? "红色 M 码" : "白色 S 码", Unit = "件",
+                StockType = st.StockType, Quantity = st.Quantity,
+                LockedQuantity = st.LockedQuantity, SafetyStock = st.SafetyStock,
+                UpdatedAt = now,
+            });
+        }
+        db.SaveChanges();
+
+        // ── 阶段 3：每条链路建出库单 + 明细 + 面单 + 轨迹 + 清关 + 报关 + 流水 + 双金额台账 ──
+        foreach (var chain in DemoScenarioCatalog.All)
+        {
+            var outboundCode = DemoScenarioCatalog.OutboundCode(chain);
+            var product = DemoPlmCatalog.RequireSku(chain.SkuCode);
+            var warehouseCode = chain.ChainKey == DemoScenarioCatalog.Detained.ChainKey ? "WH-CN-NINGBO"
+                : chain.ChainKey == DemoScenarioCatalog.InTransit.ChainKey ? "WH-US-LAX" : "WH-DE01";
+            var wh = db.Warehouses.First(x => x.WarehouseCode == warehouseCode);
+            var qty = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? 2m : 1m;
+
+            var outbound = db.OutboundOrders.FirstOrDefault(x => x.OutboundCode == outboundCode);
+            if (outbound == null)
+            {
+                outbound = new WmsOutboundOrder
+                {
+                    OutboundCode = outboundCode, OutboundType = "sales",
+                    WarehouseId = wh.WarehouseId,
+                    StockType = warehouseCode == "WH-CN-NINGBO" ? "bonded" : "duty_paid",
+                    Status = chain.OutboundStatus, Recipient = $"E2E-{chain.DestinationCountry} 买家",
+                    ShipAddress = $"{chain.DestinationCountry} 演示地址",
+                    DestinationCountry = chain.DestinationCountry, CurrencyCode = chain.Currency,
+                    ParcelCount = 1, PackageWeight = product.GrossWeight * qty, PackageVolume = product.Length * product.Width * product.Height / 1_000_000m * qty,
+                    EstimatedTaxAmount = chain.AmountCny * 0.19m,
+                    DeclareInfoJson = $"{{\"hsCode\":\"{product.HsCode}\",\"declareNameEn\":\"{product.DeclareNameEn}\",\"declareValue\":{product.DeclareValue},\"quantity\":{qty}}}",
+                    TaxQuoteJson = $"{{\"country\":\"{chain.DestinationCountry}\",\"incoterm\":\"DDP\",\"amountCny\":{chain.AmountCny}}}",
+                    Remark = chain.Remark, CreatedBy = 1, CreatedAt = now.AddDays(-6),
+                    ShippedAt = now.AddDays(-4),
+                };
+                db.OutboundOrders.Add(outbound);
+                db.SaveChanges(); // 拿真实 OutboundId
+                db.OutboundItems.Add(new WmsOutboundItem
+                {
+                    OutboundId = outbound.OutboundId, PlmProductId = product.ProductId,
+                    ProductName = product.ProductName, Spec = "演示规格", Unit = "件",
+                    RequestedQty = qty, ShippedQty = qty,
+                });
+                db.SaveChanges();
+            }
+
+            // 面单：一个出库单一张（OutboundId 唯一索引）
+            if (!db.ShippingLabels.Any(x => x.OutboundId == outbound.OutboundId))
+            {
+                var label = new WmsShippingLabel
+                {
+                    LabelNo = DemoScenarioCatalog.LabelNo(chain), OutboundId = outbound.OutboundId,
+                    OutboundCode = outboundCode, TrackingNo = DemoScenarioCatalog.TrackingNo(chain),
+                    Carrier = "SIM-DHL", LabelUrl = $"sim://labels/{DemoScenarioCatalog.LabelNo(chain)}",
+                    CustomsDocsJson = $"{{\"declareNo\":\"{DemoScenarioCatalog.CustomsDocNo(chain)}\",\"hsCode\":\"{product.HsCode}\"}}",
+                    DestinationCountry = chain.DestinationCountry, Status = chain.LabelStatus,
+                    ShippedAt = now.AddDays(-4),
+                    DeliveredAt = chain.LabelStatus == "delivered" ? now.AddDays(-1) : null,
+                    CreatedAt = now.AddDays(-5),
+                };
+                db.ShippingLabels.Add(label);
+                db.SaveChanges(); // 拿真实 LabelId
+
+                // 轨迹：按链路状态铺完整/部分事件；异常链路带 customs_hold
+                var events = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey
+                    ? new[] { "picked_up", "in_transit", "customs_clearance", "out_for_delivery", "delivered" }
+                    : chain.ChainKey == DemoScenarioCatalog.Detained.ChainKey
+                        ? new[] { "picked_up", "in_transit", "customs_clearance", "exception" }
+                        : new[] { "picked_up", "in_transit" };
+                for (var i = 0; i < events.Length; i++)
+                {
+                    var ev = events[i];
+                    db.TrackingEvents.Add(new WmsTrackingEvent
+                    {
+                        LabelId = label.LabelId, TrackingNo = label.TrackingNo, Status = ev,
+                        ExceptionType = ev == "exception" ? "customs_hold" : null,
+                        Location = $"{chain.DestinationCountry} 节点 {i + 1}",
+                        Description = $"E2E 演示轨迹：{ev}",
+                        EventAt = now.AddDays(-5 + i), CreatedAt = now.AddDays(-5 + i),
+                    });
+                }
+                db.SaveChanges();
+            }
+
+            // 报关单（报关报检栏目）+ 清关单（清关栏目），按 DocNo / ClearanceNo 幂等
+            var declareDocNo = DemoScenarioCatalog.CustomsDocNo(chain);
+            if (!db.CustomsDocuments.Any(x => x.DocNo == declareDocNo))
+            {
+                db.CustomsDocuments.Add(new WmsCustomsDocument
+                {
+                    DocNo = declareDocNo, DocType = "customs_declaration", OutboundId = outbound.OutboundId,
+                    CustomsRegime = warehouseCode == "WH-CN-NINGBO" ? "1210" : "9610",
+                    DestinationCountry = chain.DestinationCountry,
+                    DeclareJson = $"{{\"hsCode\":\"{product.HsCode}\",\"name\":\"{product.DeclareNameEn}\",\"qty\":{qty},\"value\":{product.DeclareValue}}}",
+                    Status = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? "archived" : "submitted",
+                    FileUrl = $"sim://docs/{declareDocNo}", Remark = chain.Remark,
+                    CreatedAt = now.AddDays(-5), ArchivedAt = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? now.AddDays(-3) : null,
+                });
+                db.SaveChanges();
+            }
+            var declareDoc = db.CustomsDocuments.First(x => x.DocNo == declareDocNo);
+            var clearanceNo = DemoScenarioCatalog.ClearanceNo(chain);
+            if (!db.Clearances.Any(x => x.ClearanceNo == clearanceNo))
+            {
+                db.Clearances.Add(new WmsCustomsClearance
+                {
+                    ClearanceNo = clearanceNo, CustomsDocumentId = declareDoc.DocId, OutboundId = outbound.OutboundId,
+                    DestinationCountry = chain.DestinationCountry,
+                    CustomsRegime = warehouseCode == "WH-CN-NINGBO" ? "1210" : "9610",
+                    Status = chain.ClearanceStatus, Remark = chain.Remark,
+                    CreatedAt = now.AddDays(-5), UpdatedAt = now.AddDays(-3),
+                });
+                db.SaveChanges();
+                if (chain.ClearanceStatus == "detained")
+                {
+                    var clearance = db.Clearances.First(x => x.ClearanceNo == clearanceNo);
+                    db.ClearanceExceptions.Add(new WmsClearanceException
+                    {
+                        ClearanceId = clearance.ClearanceId, ExceptionType = "customs_hold",
+                        Severity = "critical", Status = "open",
+                        Description = "申报要素与实物不符，海关扣关待补充资料（E2E 演示）",
+                        CreatedAt = now.AddDays(-4),
+                    });
+                    db.SaveChanges();
+                }
+            }
+
+            // 库存流水：出库扣减，余额与库存自洽（BalanceAfter = 当前行数量）
+            var inv = db.Inventories.First(x => x.WarehouseId == wh.WarehouseId && x.ProductCode == chain.SkuCode && x.StockType == (warehouseCode == "WH-CN-NINGBO" ? "bonded" : "duty_paid"));
+            var ledgerRef = outboundCode;
+            if (!db.BondedLedgers.Any(x => x.RefType == "OUTBOUND" && x.RefNo == ledgerRef))
+            {
+                db.BondedLedgers.Add(new WmsBondedLedger
+                {
+                    WarehouseId = wh.WarehouseId, InventoryId = inv.InventoryId,
+                    PlmProductId = product.ProductId, ProductName = product.ProductName,
+                    StockType = inv.StockType, CustomsRegime = warehouseCode == "WH-CN-NINGBO" ? "1210" : "9610",
+                    ChangeType = "out", Quantity = -qty, BalanceAfter = inv.Quantity,
+                    RefType = "OUTBOUND", RefNo = ledgerRef, Remark = "E2E 出库扣减",
+                    CreatedAt = now.AddDays(-4),
+                });
+            }
+
+            // 双金额台账：FIN 凭证号回写可追溯（在途链路未过账，FinVoucherNo 留空）
+            var rate = chain.Currency == "EUR" ? 0.13m : 0.14m;
+            if (!db.CurrencyAmounts.Any(x => x.RefType == "OUTBOUND" && x.RefNo == ledgerRef && x.CurrencyCode == chain.Currency))
+            {
+                var original = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? 178m : chain.Currency == "EUR" ? 299m : 89m;
+                db.CurrencyAmounts.Add(new WmsCurrencyAmount
+                {
+                    RefType = "OUTBOUND", RefNo = ledgerRef, CurrencyCode = chain.Currency,
+                    OriginalAmount = original, BaseCurrency = "CNY", BaseAmount = chain.AmountCny == 0 ? original / rate : chain.AmountCny,
+                    Rate = rate, RateDate = now.AddDays(-5).Date,
+                    Status = chain.FinVoucherNo == null ? "draft" : "posted", FinVoucherNo = chain.FinVoucherNo,
+                    CreatedAt = now.AddDays(-5),
+                });
+            }
+            db.SaveChanges();
+        }
     }
 
     /// <summary>

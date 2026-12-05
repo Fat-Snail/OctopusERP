@@ -107,7 +107,11 @@ public class CrossSystemMasterDataTests : IClassFixture<WmsTestFactory>
         legacy.ProductCode.Should().Be(DemoPlmCatalog.Tshirt.SkuCode, "旧业务键应就地迁移");
         legacy.ProductName.Should().Be(DemoPlmCatalog.Tshirt.ProductName, "应改为 PLM 真实名称");
         legacy.InventoryId.Should().Be(legacyId, "必须保留主键，避免关联断裂");
-        db.Inventories.Count(x => x.ProductCode == DemoPlmCatalog.Tshirt.SkuCode).Should().Be(1, "不得重复插入");
+        // 断言精确到「同仓同库存属性」：状态多样化后同一 SKU 合法存在 duty_paid/inspect/return 多行，
+        // 但旧业务键就地迁移不得在 WH-DE01/duty_paid 产生重复行。
+        db.Inventories.Count(x => x.ProductCode == DemoPlmCatalog.Tshirt.SkuCode
+            && x.WarehouseId == warehouse.WarehouseId && x.StockType == "duty_paid")
+            .Should().Be(1, "不得重复插入同一仓同一库存属性");
     }
 
     [Fact]
