@@ -62,20 +62,18 @@ public class GatewayTestFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.ConfigureAppConfiguration(cfg => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+        var defaults = new Dictionary<string, string?>
         {
             ["RateLimit:PermitLimit"] = "3",
             ["RateLimit:WindowSeconds"] = "60",
             ["Audit:DbPath"] = _auditDbPath,
-            ["ReverseProxy:Clusters:self:Destinations:d1:Address"] = StubUrl + "/",
-            // FR-10：全部系统集群指向同一 stub，验证 5 条新路由的匹配与前缀剥离
-            ["ReverseProxy:Clusters:crm:Destinations:d1:Address"] = StubUrl + "/",
-            ["ReverseProxy:Clusters:umc:Destinations:d1:Address"] = StubUrl + "/",
-            ["ReverseProxy:Clusters:oa:Destinations:d1:Address"] = StubUrl + "/",
-            ["ReverseProxy:Clusters:plm:Destinations:d1:Address"] = StubUrl + "/",
-            ["ReverseProxy:Clusters:hrm:Destinations:d1:Address"] = StubUrl + "/",
-            ["ReverseProxy:Clusters:oms:Destinations:d1:Address"] = StubUrl + "/",
-        }));
+        };
+        // FR-10 + /health/full：全部 10 个集群默认指向 stub。
+        // 测试不得探测宿主真实端口（localhost:5001…5100），否则本地有服务时绿、
+        // CI/容器无服务时 /health/full 返回 503（SelfEndpoints_Anonymous_Returns200 失败）。
+        foreach (var system in AllSystems)
+            defaults[$"ReverseProxy:Clusters:{system}:Destinations:d1:Address"] = StubUrl + "/";
+        builder.ConfigureAppConfiguration(cfg => cfg.AddInMemoryCollection(defaults));
 
         builder.ConfigureTestServices(services =>
         {
