@@ -170,6 +170,8 @@ builder.Services.AddScoped<OctopusUMC.Api.Services.DeptSyncService>();
 builder.Services.AddScoped<OctopusUMC.Api.Services.NoticeSyncService>();
 // P9 M2: UMC → Keycloak 单向用户同步
 builder.Services.AddScoped<OctopusUMC.Api.Services.KeycloakSyncService>();
+// P9-补: 独立作用域同步调度器（单例，只持有 IServiceScopeFactory）
+builder.Services.AddSingleton<OctopusUMC.Api.Services.KeycloakUserSyncDispatcher>();
 // ADR-010：客户资料（手机号/姓名）变更后回推零售域快照
 builder.Services.AddScoped<OctopusUMC.Api.Services.RetailProfileSyncService>();
 // 存量用户回填：仅开开关不会同步已有用户，启动后补一次全量 upsert

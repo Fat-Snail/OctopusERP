@@ -21,6 +21,7 @@ namespace OctopusUMC.Api.Tests;
 /// - 网络异常时不抛、不阻塞主流程
 /// - 自定义 attributes（octopus_user_id / primary_dept / company / scope）正确注入 payload
 /// </summary>
+[Collection("KeycloakStaticTokenCache")]
 public class KeycloakSyncServiceTests
 {
     private static IConfiguration BuildConfig(bool syncEnabled = true) =>

@@ -16,14 +16,20 @@ public class UserController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
     private readonly UserSyncService _syncService;
-    private readonly KeycloakSyncService _keycloak;
+    private readonly KeycloakUserSyncDispatcher _keycloakSync;
     private readonly RetailProfileSyncService _retailProfile;
     private readonly IDistributedCache _cache;
-    public UserController(ApplicationDbContext context, UserSyncService syncService, KeycloakSyncService keycloak, RetailProfileSyncService retailProfile, IDistributedCache cache)
+
+    public UserController(
+        ApplicationDbContext context,
+        UserSyncService syncService,
+        KeycloakUserSyncDispatcher keycloakSync,
+        RetailProfileSyncService retailProfile,
+        IDistributedCache cache)
     {
         _context = context;
         _syncService = syncService;
-        _keycloak = keycloak;
+        _keycloakSync = keycloakSync;
         _retailProfile = retailProfile;
         _cache = cache;
     }
@@ -41,10 +47,6 @@ public class UserController : ControllerBase
             UserType = user.UserType,
         });
     }
-
-    /// <summary>P9 M2：同步到 Keycloak（fire-and-forget，失败不阻塞主流程）</summary>
-    private void SyncUserToKeycloak(User user) =>
-        _ = _keycloak.SyncUserAsync(user);
 
     private UserResponse MapUser(User u)
     {
@@ -191,7 +193,7 @@ public class UserController : ControllerBase
         AccountController.InvalidateUserPermsCache(_cache, user.UserId);
 
         _ = SyncUserToOAAsync(user);
-        SyncUserToKeycloak(user);
+        _ = _keycloakSync.SyncUserAsync(user, req.Password);
         return ApiResponse<UserResponse>.Success(MapUser(user), "新增成功");
     }
 
@@ -234,7 +236,7 @@ public class UserController : ControllerBase
         // P1：用户角色变更后主动失效权限缓存
         AccountController.InvalidateUserPermsCache(_cache, u.UserId);
         _ = SyncUserToOAAsync(u);
-        SyncUserToKeycloak(u);
+        _ = _keycloakSync.SyncUserAsync(u);
         // 客户的手机号/姓名可能被改过：回推零售域，避免成员列表长期显示旧值
         _ = _retailProfile.NotifyProfileChangedAsync(u.KcSub, u.UserName, u.NickName, u.PhoneNumber);
         return ApiResponse<UserResponse>.Success(MapUser(u), "修改成功");
@@ -260,7 +262,7 @@ public class UserController : ControllerBase
         _context.Users.RemoveRange(items);
         _context.SaveChanges();
         foreach (var un in deletedUserNames)
-            _ = _keycloak.DeleteUserAsync(un);
+            _ = _keycloakSync.DeleteUserAsync(un);
         return ApiResponse<object?>.Success(null, "删除成功");
     }
 
@@ -275,7 +277,7 @@ public class UserController : ControllerBase
         u.Status = req.Status;
         _context.SaveChanges();
         _ = SyncUserToOAAsync(u);
-        SyncUserToKeycloak(u);
+        _ = _keycloakSync.SyncUserAsync(u);
         return ApiResponse<object?>.Success(null, "状态更新成功");
     }
 
@@ -293,7 +295,7 @@ public class UserController : ControllerBase
         u.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword);
         _context.SaveChanges();
         // P9 M2：Keycloak 密码也同步重置
-        _ = _keycloak.ResetPasswordAsync(u.UserId, u.UserName, req.NewPassword);
+        _ = _keycloakSync.ResetPasswordAsync(u.UserId, u.UserName, req.NewPassword);
         return ApiResponse<object?>.Success(null, "密码重置成功");
     }
 
