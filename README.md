@@ -4,7 +4,7 @@
 
 **企业级多系统一体化平台 · 统一身份认证 · 办公自动化 · 商品生命周期管理**
 
-[![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-6B46C1?logo=anthropic&logoColor=white)](https://claude.ai/code)
+[![Sponsored by Loomy & WorkBuddy](https://img.shields.io/badge/Sponsored%20by-Loomy%20%26%20WorkBuddy-2563eb)](#特别鸣谢)
 [![.NET](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com)
 [![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs)](https://vuejs.org)
 [![OpenIddict](https://img.shields.io/badge/OpenIddict-7.x-blue)](https://github.com/openiddict/openiddict-core)
@@ -42,38 +42,14 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 
 ---
 
-## 🤖 由 Claude Code 构建
+## 特别鸣谢
 
-> 本项目（后端、前端、测试、文档）**100% 由 [Claude Code](https://claude.ai/code) 辅助完成**，是 AI 辅助编程在企业级项目中的完整实践案例。
+本项目（后端、前端、测试、文档）在 AI Agent 的协作下完成，特别感谢以下两大 AI Agent 提供赞助与支持：
 
-### 什么让 AI 编程真正可用？—— Harness（驾驭框架）
+- **Loomy** —— 智能办公 / 编程 AI Agent
+- **WorkBuddy** —— AI 编程 Agent
 
-单纯调用 AI 编写代码，会产生风格漂移、架构违反、重复解释同一约定的问题。本项目通过 **`.claude/` Harness** 解决了这些问题：
-
-```
-.claude/
-├── rules/          ← 硬性约束（架构分层、TS strict、API 格式）Claude 每次会话都会遵守
-├── commands/       ← 工作流菜单（/build /review /deploy /migrate）
-├── agents/         ← 专用子 Agent（code-reviewer、security-auditor）
-├── skills/         ← 条件触发知识（涉及部署时自动加载检查单）
-└── settings.json   ← 工具权限矩阵（允许/禁止哪些 Bash 命令）
-
-CLAUDE.md           ← 项目系统提示词（架构、规范、已知坑点）
-```
-
-**Harness 的核心价值**：
-
-| 问题 | Harness 的解决方式 |
-|------|-------------------|
-| AI 忘记项目架构 | `CLAUDE.md` 每次会话自动加载，Claude 始终知道项目结构 |
-| AI 生成不符合规范的代码 | `rules/` 中的约束是硬性的，不是建议 |
-| 踩重复的坑 | `CLAUDE.md` "已知坑点"章节让 Claude 自动回避历史 Bug |
-| 多步操作容易出错 | `commands/` 提供精确的操作步骤和成功标准 |
-| PR 质量难以保证 | `agents/code-reviewer` 自动输出结构化审查报告 |
-
-**688 个集成测试、10 个服务、OIDC SSO + 多租户、自定义审批引擎** — 全部在 Harness 约束下，由 Claude Code 辅助完成，无架构漂移。
-
-> 📁 可复用的 Harness 模板在 [`harness-template/`](./harness-template) 目录，附完整使用说明。
+**688 个集成测试、10 个服务、OIDC SSO + 多租户、自定义审批引擎** —— 全部在 AI Agent 协作下完成，无架构漂移。
 
 ---
 
@@ -531,7 +507,6 @@ OctopusERP/
 ├── scripts/             # 运维脚本（Keycloak 密码/脱敏）
 ├── data/                # 本地 SQLite（git 忽略）
 ├── DECISIONS.md         # 架构决策记录 ADR-001 ~ ADR-011
-├── CLAUDE.md            # AI 协作指南 + 已知坑点速查
 ├── README.md            # 本文件
 └── restart.sh           # 一键重启（清理端口 + 启动 Aspire）
 ```
@@ -744,7 +719,6 @@ Step 6 功能验收 ← Step 5 SSO打通 ← Step 4 前后端联调
 | 文档 | 内容 |
 |---|---|
 | [README.md](README.md) | 本文件：快速开始、架构、测试、安全 |
-| [CLAUDE.md](CLAUDE.md) | AI 协作指南：架构约定、端口表、**已知坑点速查**（Aspire/Keycloak/EF 等） |
 | [DECISIONS.md](DECISIONS.md) | 架构决策记录 ADR-001 ~ ADR-011 |
 | [design/](design/) | 设计方案：零售多租户（含实现日志与缺陷记录）、离散制造排产 |
 | [docs/acceptance/](docs/acceptance/) | 验收清单（零售多租户邀请流程） |
@@ -773,8 +747,7 @@ Step 6 功能验收 ← Step 5 SSO打通 ← Step 4 前后端联调
 
 <div align="center">
   <sub>
-    Built with <a href="https://claude.ai/code">Claude Code</a> · 
-    Powered by .NET 11 + Vue 3 + OpenIddict · 
-    AI-assisted development guided by <a href="./harness-template">Claude Code Harness</a>
+    AI-assisted development sponsored by <b>Loomy</b> &amp; <b>WorkBuddy</b> · 
+    Powered by .NET 11 + Vue 3 + OpenIddict
   </sub>
 </div>
