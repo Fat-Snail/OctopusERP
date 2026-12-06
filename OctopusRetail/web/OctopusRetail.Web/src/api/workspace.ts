@@ -16,3 +16,23 @@ export const getProfiles = () =>
     items: { profileId: number; tenantId: string; kcSub: string; displayName: string; phone: string | null }[]
     total: number
   }>('/profiles')
+
+export interface CreateTenantBody {
+  tenantCode: string
+  tenantName: string
+  tenantType?: string
+  parentTenantId?: string | null
+}
+
+export interface CreateTenantResult {
+  tenantId: string
+  tenantCode: string
+  tenantName: string
+  role: string
+  groupSynced: boolean
+  nextStep: string
+}
+
+/** 跨租户：自助建店（当前用户成为 owner） */
+export const createTenant = (body: CreateTenantBody) =>
+  api.post<CreateTenantResult>('/tenants', body)
