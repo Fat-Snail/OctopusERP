@@ -41,6 +41,60 @@ public class InternalUserController(
 
     private const string NotConfigured = "服务端未配置内部接口密钥（InternalApi:SharedSecret），已拒绝请求";
 
+    /// <summary>
+    /// 按 ID 批量查询用户展示信息（供 WMS/MES/OMS 等把操作人 ID 渲染成「姓名（部门）」）。
+    ///
+    /// 鉴权沿用 X-Internal-Secret（fail-closed），但本端点返回 401 而不是 403：
+    /// 它是**读**接口，语义上「未认证」比「无权限」准确，且与 PLM 内部批量的 401 对齐。
+    /// 只返回展示字段；查不到的 ID 静默跳过，停用用户照常返回。
+    /// </summary>
+    [HttpPost("batch")]
+    public async Task<ApiResponse<List<InternalUserDto>>> Batch(
+        [FromBody] InternalUserBatchRequest req, CancellationToken ct)
+    {
+        if (SharedSecret is null)
+            return ApiResponse<List<InternalUserDto>>.Fail(NotConfigured, 401);
+        if (!Authorized())
+            return ApiResponse<List<InternalUserDto>>.Fail("无权访问", 401);
+
+        var ids = (req.UserIds ?? []).Where(x => x > 0).Distinct().Take(200).ToList();
+        if (ids.Count == 0) return ApiResponse<List<InternalUserDto>>.Success([]);
+
+        var users = await db.Users.AsNoTracking()
+            .Where(u => ids.Contains(u.UserId))
+            .Select(u => new InternalUserDto
+            {
+                UserId = u.UserId,
+                UserName = u.UserName,
+                NickName = u.NickName,
+                Status = u.Status,
+                UserType = u.UserType,
+            })
+            .ToListAsync(ct);
+
+        // UserDept 支持多部门：主部门优先（与 UserController.MapUser 一致），
+        // 一次性批量查出后在内存分组，避免逐用户 N+1 查询。
+        var deptRows = await (from ud in db.UserDepts.AsNoTracking()
+                              join d in db.Depts.AsNoTracking() on ud.DeptId equals d.DeptId
+                              where ids.Contains(ud.UserId)
+                              orderby ud.UserId, ud.IsPrimary descending, ud.DeptId
+                              select new { ud.UserId, ud.DeptId, d.DeptName })
+                             .ToListAsync(ct);
+        var primaryDept = deptRows.GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        foreach (var user in users)
+        {
+            if (primaryDept.TryGetValue(user.UserId, out var dept))
+            {
+                user.DeptId = dept.DeptId;
+                user.DeptName = dept.DeptName;
+            }
+        }
+
+        return ApiResponse<List<InternalUserDto>>.Success(users, "ok");
+    }
+
     /// <summary>零售域邀请注册：在 UMC 建号并同步到 Keycloak</summary>
     [HttpPost("retail")]
     public async Task<ApiResponse<object?>> CreateForRetail(
