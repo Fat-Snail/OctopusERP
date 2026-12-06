@@ -2,11 +2,15 @@
 import { onMounted, reactive, ref } from 'vue'
 import {
   addSelfProduct,
+  getPlmSelection,
   listFromPlm,
   listProducts,
   offlineProduct,
+  searchPlm,
   updateStock,
   type MallProduct,
+  type PlmProductSummary,
+  type PlmSelection,
 } from '@/api/mall'
 
 const products = ref<MallProduct[]>([])
@@ -15,7 +19,14 @@ const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
 const selfForm = reactive({ name: '', price: 0, availableQty: 0 })
-const plmForm = reactive({ plmProductId: 0, plmSkuId: 0, name: '', price: 0, lockQty: 1 })
+
+const plmKeyword = ref('')
+const plmSearching = ref(false)
+const plmResults = ref<PlmProductSummary[]>([])
+const plmSelected = ref<PlmSelection | null>(null)
+const plmSkuId = ref(0)
+const plmPrice = ref(0)
+const plmLockQty = ref(1)
 
 const editingId = ref<number | null>(null)
 const stockDraft = ref(0)
@@ -58,18 +69,57 @@ async function submitSelf() {
   }
 }
 
-async function submitPlm() {
+async function doSearchPlm() {
+  error.value = null
+  plmSearching.value = true
+  try {
+    plmResults.value = (await searchPlm(plmKeyword.value.trim())).rows
+    plmSelected.value = null
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    plmSearching.value = false
+  }
+}
+
+async function pickPlm(p: PlmProductSummary) {
+  error.value = null
+  try {
+    const sel = await getPlmSelection(p.productId)
+    plmSelected.value = sel
+    const first = sel.skus[0]
+    plmSkuId.value = first?.skuId ?? 0
+    plmPrice.value = first?.price ?? 0
+    plmLockQty.value = 1
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function onPlmSkuChange() {
+  const sku = plmSelected.value?.skus.find((s) => s.skuId === plmSkuId.value)
+  if (sku) plmPrice.value = sku.price
+}
+
+async function submitPlmSelection() {
+  if (!plmSelected.value || !plmSkuId.value) {
+    error.value = '请先选择商品与 SKU'
+    return
+  }
   error.value = null
   notice.value = null
   try {
     await listFromPlm({
-      plmProductId: Number(plmForm.plmProductId),
-      plmSkuId: Number(plmForm.plmSkuId),
-      name: plmForm.name || undefined,
-      price: Number(plmForm.price),
-      lockQty: Number(plmForm.lockQty),
+      plmProductId: plmSelected.value.productId,
+      plmSkuId: plmSkuId.value,
+      name: plmSelected.value.productName,
+      price: Number(plmPrice.value),
+      lockQty: Number(plmLockQty.value),
     })
     notice.value = '已从 PLM 选中并锁定库存上架'
+    plmSelected.value = null
+    plmResults.value = []
+    plmKeyword.value = ''
     await load()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -132,23 +182,66 @@ onMounted(load)
       </form>
 
       <!-- 从 PLM 选品 -->
-      <form class="rounded-lg border border-gray-200 bg-white p-4" @submit.prevent="submitPlm">
+      <div class="rounded-lg border border-gray-200 bg-white p-4">
         <h2 class="mb-3 text-sm font-medium">从 PLM 选品上架</h2>
-        <div class="space-y-2">
-          <div class="flex gap-2">
-            <input v-model.number="plmForm.plmProductId" type="number" min="1" placeholder="PLM 商品 ID" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm" />
-            <input v-model.number="plmForm.plmSkuId" type="number" min="1" placeholder="PLM SKU ID" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm" />
-          </div>
-          <div class="flex gap-2">
-            <input v-model.number="plmForm.price" type="number" min="0" step="0.01" placeholder="售价" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm" />
-            <input v-model.number="plmForm.lockQty" type="number" min="1" step="1" placeholder="锁定库存" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm" />
-          </div>
-          <input v-model="plmForm.name" placeholder="上架名称（可选，默认用 SKU 码）" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm" />
+        <div class="flex gap-2">
+          <input
+            v-model="plmKeyword"
+            placeholder="搜索 PLM 商品名（留空看全部）"
+            class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm"
+            @keyup.enter="doSearchPlm"
+          />
+          <button
+            type="button"
+            :disabled="plmSearching"
+            class="shrink-0 rounded-md border border-gray-300 px-3 text-sm hover:bg-gray-50 disabled:opacity-60"
+            @click="doSearchPlm"
+          >
+            {{ plmSearching ? '搜索中…' : '搜索' }}
+          </button>
         </div>
-        <button type="submit" class="mt-3 rounded-md bg-blue-600 px-4 py-1.5 text-sm text-white hover:bg-blue-700">
-          锁定并上架
-        </button>
-      </form>
+
+        <ul v-if="plmResults.length && !plmSelected" class="mt-2 max-h-48 overflow-auto rounded-md border border-gray-100">
+          <li
+            v-for="p in plmResults"
+            :key="p.productId"
+            class="flex cursor-pointer items-center justify-between border-b border-gray-100 px-3 py-2 text-sm last:border-0 hover:bg-gray-50"
+            @click="pickPlm(p)"
+          >
+            <span class="truncate" :title="p.productName">{{ p.productName }}</span>
+            <span class="ml-2 shrink-0 text-xs text-gray-400">
+              ¥{{ p.minPrice }}~{{ p.maxPrice }} · {{ p.skuCount }} SKU
+            </span>
+          </li>
+        </ul>
+
+        <div v-if="plmSelected" class="mt-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-medium">{{ plmSelected.productName }}</span>
+            <button type="button" class="text-xs text-gray-400" @click="plmSelected = null">重新选择</button>
+          </div>
+          <select
+            v-model.number="plmSkuId"
+            class="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+            @change="onPlmSkuChange"
+          >
+            <option v-for="s in plmSelected.skus" :key="s.skuId" :value="s.skuId">
+              {{ s.skuCode }} · 可用 {{ s.available }} · ¥{{ s.price }}
+            </option>
+          </select>
+          <div class="flex gap-2">
+            <input v-model.number="plmPrice" type="number" min="0" step="0.01" placeholder="售价" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm" />
+            <input v-model.number="plmLockQty" type="number" min="1" step="1" placeholder="锁定库存" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm" />
+          </div>
+          <button
+            type="button"
+            class="w-full rounded-md bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
+            @click="submitPlmSelection"
+          >
+            锁定并上架
+          </button>
+        </div>
+      </div>
     </div>
 
     <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">

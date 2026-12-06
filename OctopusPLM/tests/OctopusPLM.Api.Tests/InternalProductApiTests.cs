@@ -56,4 +56,25 @@ public class InternalProductApiTests(PlmTestFactory factory) : IClassFixture<Plm
         data.EnumerateArray().Should().Contain(x => x.GetProperty("productId").GetInt64() == 4);
         data.EnumerateArray().Should().Contain(x => x.GetProperty("productId").GetInt64() == 5);
     }
+
+    [Fact]
+    public async Task Search_WithValidSignature_ReturnsProductRows()
+    {
+        var client = factory.CreateClient();
+        var body = "{\"keyword\":\"\",\"page\":1,\"size\":10}";
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/product/internal/search")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(Secret));
+        var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(body)));
+        req.Headers.TryAddWithoutValidation("X-Plm-Signature", "sha256=" + sig);
+
+        var resp = await client.SendAsync(req);
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await resp.Content.ReadFromJsonAsync<JsonDocument>();
+        var data = json!.RootElement.GetProperty("data");
+        data.GetProperty("rows").ValueKind.Should().Be(JsonValueKind.Array);
+        data.GetProperty("total").GetInt32().Should().BeGreaterThan(0);
+    }
 }

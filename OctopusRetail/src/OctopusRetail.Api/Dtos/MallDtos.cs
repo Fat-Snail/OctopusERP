@@ -86,3 +86,47 @@ public class WmsInventoryRow
     public decimal AvailableQuantity { get; set; }
     public long WarehouseId { get; set; }
 }
+
+// ── PLM 选品搜索 / 详情 ────────────────────────────────
+public class PlmSearchRequest
+{
+    public string? Keyword { get; set; }
+    public int Page { get; set; } = 1;
+    public int Size { get; set; } = 20;
+}
+
+public class PlmProductSummaryDto
+{
+    public long ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? MainImage { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string StatusLabel { get; set; } = string.Empty;
+    public decimal MinPrice { get; set; }
+    public decimal MaxPrice { get; set; }
+    public int SkuCount { get; set; }
+}
+
+public class PlmSearchData
+{
+    public List<PlmProductSummaryDto> Rows { get; set; } = new();
+    public int Total { get; set; }
+}
+
+public class PlmSelectionResponse
+{
+    public long ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? MainImage { get; set; }
+    public List<PlmSelectionSku> Skus { get; set; } = new();
+}
+
+public class PlmSelectionSku
+{
+    public long SkuId { get; set; }
+    public string SkuCode { get; set; } = string.Empty;
+    public string? Barcode { get; set; }
+    public decimal Price { get; set; }
+    public decimal? CostPrice { get; set; }
+    public decimal Available { get; set; }
+}

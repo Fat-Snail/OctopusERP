@@ -101,4 +101,21 @@ public class MallClientTests
         call.Path.Should().EndWith("/api/inventory/internal/11/freeze-delta");
         call.Body.Should().Contain("\"delta\":5");
     }
+
+    [Fact]
+    public async Task PlmClient_Search_ReturnsRows_AndSigns()
+    {
+        var handler = new RecordingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/api/product/internal/search")
+            ? Json("""{"code":200,"msg":"ok","data":{"rows":[{"productId":5,"productName":"测试品"}],"total":1}}""")
+            : Json("""{"code":404,"data":null}"""));
+        var (plm, _) = Build(handler);
+
+        var result = await plm.SearchProductsAsync("测试", 1, 20);
+
+        result.Rows.Should().ContainSingle().Which.ProductId.Should().Be(5);
+        result.Total.Should().Be(1);
+        var call = handler.Calls.Single();
+        call.Path.Should().EndWith("/api/product/internal/search");
+        call.PlmSig.Should().StartWith("sha256=");
+    }
 }

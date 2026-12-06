@@ -53,3 +53,39 @@ export const updateStock = (id: number, availableQty: number) =>
 
 export const offlineProduct = (id: number) =>
   api.post<MallProduct>(`/mall/products/${id}/offline`)
+
+// ── PLM 选品搜索 / 详情 ────────────────────────────────
+export interface PlmProductSummary {
+  productId: number
+  productName: string
+  mainImage?: string | null
+  status: string
+  statusLabel: string
+  minPrice: number
+  maxPrice: number
+  skuCount: number
+}
+
+export interface PlmSelectionSku {
+  skuId: number
+  skuCode: string
+  barcode?: string | null
+  price: number
+  costPrice?: number | null
+  available: number
+}
+
+export interface PlmSelection {
+  productId: number
+  productName: string
+  mainImage?: string | null
+  skus: PlmSelectionSku[]
+}
+
+/** 搜索 PLM 商品（店主） */
+export const searchPlm = (keyword: string, page = 1, size = 20) =>
+  api.get<{ rows: PlmProductSummary[]; total: number }>('/mall/plm/products', { keyword, page, size })
+
+/** 取 PLM 商品详情 + 各 SKU 的 WMS 可用量（店主） */
+export const getPlmSelection = (plmProductId: number) =>
+  api.get<PlmSelection>(`/mall/plm/products/${plmProductId}`)

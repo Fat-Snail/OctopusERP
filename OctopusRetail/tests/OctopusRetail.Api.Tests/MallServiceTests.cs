@@ -217,4 +217,18 @@ public class MallServiceTests
         stock.LockedQty.Should().Be(50m);
         handler!.Calls.Should().Contain(c => c.Path.EndsWith("/freeze-delta") && c.Body!.Contains("\"delta\":20"));
     }
+
+    [Fact]
+    public async Task GetPlmSelection_MergesWmsAvailablePerSku()
+    {
+        var (svc, _, conn, _) = Build("t_shanghai_001", DefaultResponder);
+        using var __ = conn;
+
+        var sel = await svc.GetPlmSelectionAsync(5);
+
+        sel.Should().NotBeNull();
+        sel!.Skus.Should().ContainSingle();
+        sel.Skus[0].SkuCode.Should().Be("S7");
+        sel.Skus[0].Available.Should().Be(100m);
+    }
 }

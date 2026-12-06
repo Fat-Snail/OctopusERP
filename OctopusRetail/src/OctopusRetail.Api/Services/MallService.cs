@@ -173,6 +173,39 @@ public class MallService(
         await db.SaveChangesAsync(ct);
     }
 
+    // ── PLM 选品搜索 / 详情（供前端搜索选品）──────────────
+    public async Task<PlmSearchData> SearchPlmAsync(string? keyword, int page, int size, CancellationToken ct = default)
+        => await plm.SearchProductsAsync(keyword, page, size, ct);
+
+    /// <summary>取 PLM 商品详情，并把 WMS 各 SKU 的可用量并入（供选品时展示）。</summary>
+    public async Task<PlmSelectionResponse?> GetPlmSelectionAsync(long plmProductId, CancellationToken ct = default)
+    {
+        var product = await plm.GetProductAsync(plmProductId, ct);
+        if (product == null) return null;
+
+        var rows = await wms.GetRowsByProductAsync(plmProductId, ct);
+        var available = rows
+            .Where(r => !string.IsNullOrEmpty(r.ProductCode))
+            .GroupBy(r => r.ProductCode!)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.AvailableQuantity));
+
+        return new PlmSelectionResponse
+        {
+            ProductId = product.ProductId,
+            ProductName = product.ProductName,
+            MainImage = product.MainImage,
+            Skus = product.Skus.Select(s => new PlmSelectionSku
+            {
+                SkuId = s.SkuId,
+                SkuCode = s.SkuCode,
+                Barcode = s.Barcode,
+                Price = s.Price,
+                CostPrice = s.CostPrice,
+                Available = available.TryGetValue(s.SkuCode, out var a) ? a : 0m,
+            }).ToList(),
+        };
+    }
+
     private static MallProductResponse Map(RetailMallProduct p) => new()
     {
         Id = p.Id,

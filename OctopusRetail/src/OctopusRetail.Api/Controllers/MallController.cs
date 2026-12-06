@@ -116,6 +116,25 @@ public class MallController(
         return await LoadAsync(id, listedOnly: !manage, ct);
     }
 
+    // ── PLM 选品（店主侧搜索/看 SKU 与可用量）──────────
+    [HttpGet("plm/products")]
+    public async Task<ApiResponse<PlmSearchData>> SearchPlm(
+        [FromQuery] string? keyword, [FromQuery] int page = 1, [FromQuery] int size = 20, CancellationToken ct = default)
+    {
+        if (!await CanManageAsync(ct)) return ApiResponse<PlmSearchData>.Fail("无权访问", 403);
+        return ApiResponse<PlmSearchData>.Success(await svc.SearchPlmAsync(keyword, page, size, ct));
+    }
+
+    [HttpGet("plm/products/{id:long}")]
+    public async Task<ApiResponse<PlmSelectionResponse>> PlmProduct(long id, CancellationToken ct)
+    {
+        if (!await CanManageAsync(ct)) return ApiResponse<PlmSelectionResponse>.Fail("无权访问", 403);
+        var r = await svc.GetPlmSelectionAsync(id, ct);
+        return r is null
+            ? ApiResponse<PlmSelectionResponse>.Fail("PLM 商品不存在或不可达", 404)
+            : ApiResponse<PlmSelectionResponse>.Success(r);
+    }
+
     private async Task<ApiResponse<MallProductResponse>> LoadAsync(long id, bool listedOnly, CancellationToken ct)
     {
         var dto = await svc.GetProductAsync(id, listedOnly, ct);
