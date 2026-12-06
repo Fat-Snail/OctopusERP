@@ -3,6 +3,8 @@ import { ref, onMounted } from 'vue'
 import { Plus, CheckCircle, CircleCheck, XCircle, Play, Ban, Eye, History } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
+import UserBadge from '@/components/app/UserBadge.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import Modal from '@/components/ui/Modal.vue'
 import {
   getAfterSales, getAfterSale, getAfterSaleAudit, createAfterSale, approveAfterSale,
@@ -22,6 +24,18 @@ const detail = ref<AfterSale | null>(null)
 const detailOpen = ref(false)
 const audits = ref<AfterSaleAudit[]>([])
 const auditOpen = ref(false)
+
+// V2 P2：售后明细点击商品名 → PLM 详情抽屉
+const productDrawerOpen = ref(false)
+const productDrawerId = ref<number | null>(null)
+const productDrawerTitle = ref('')
+
+function openProduct(id: number | null | undefined, name?: string) {
+  if (!id) return
+  productDrawerId.value = id
+  productDrawerTitle.value = name ?? ''
+  productDrawerOpen.value = true
+}
 
 const statusLabels: Record<string, string> = {
   pending: '待审批', approved: '已批准', processing: '处理中',
@@ -110,18 +124,20 @@ onMounted(load)
             <th class="text-left px-4 py-2.5 font-medium">售后单号</th><th class="text-left px-4 py-2.5 font-medium">订单 ID</th>
             <th class="text-left px-4 py-2.5 font-medium">类型</th><th class="text-right px-4 py-2.5 font-medium">金额</th>
             <th class="text-left px-4 py-2.5 font-medium">原因</th><th class="text-left px-4 py-2.5 font-medium">状态</th>
+            <th class="text-left px-4 py-2.5 font-medium">创建人</th>
             <th class="text-left px-4 py-2.5 font-medium">凭证/WMS</th>
             <th class="text-right px-4 py-2.5 font-medium">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-if="loading"><td colspan="8" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="8" class="text-center py-8 text-muted-foreground">暂无售后单</td></tr>
+            <tr v-if="loading"><td colspan="9" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
+            <tr v-else-if="rows.length === 0"><td colspan="9" class="text-center py-8 text-muted-foreground">暂无售后单</td></tr>
             <tr v-for="r in rows" :key="r.afterSaleId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.afterSaleNo }}</td><td class="px-4 py-2.5 font-mono-tnum">{{ r.orderId }}</td>
               <td class="px-4 py-2.5">{{ typeLabels[r.afterSaleType] ?? r.afterSaleType }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.amount) }}</td>
               <td class="px-4 py-2.5 max-w-[180px] truncate text-muted-foreground">{{ r.reason || '—' }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
+              <td class="px-4 py-2.5"><UserBadge :display="r.createdByDisplay" :name="r.createdByName" :dept="r.createdByDept" /></td>
               <td class="px-4 py-2.5 text-muted-foreground max-w-[140px] truncate">{{ r.financeVoucherNo || (r.wmsOutboundOrderId ? `WMS#${r.wmsOutboundOrderId}` : '—') }}</td>
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1 whitespace-nowrap">
@@ -174,7 +190,7 @@ onMounted(load)
             <tbody>
               <tr v-for="it in detail.items" :key="it.itemId" class="border-t border-border">
                 <td class="px-2 py-1.5 font-mono">{{ it.channelSkuCode }}</td>
-                <td class="px-2 py-1.5">{{ it.productName }}</td>
+                <td class="px-2 py-1.5"><button v-if="it.plmProductId" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0" @click="openProduct(it.plmProductId, it.productName)">{{ it.productName }}</button><span v-else>{{ it.productName }}</span></td>
                 <td class="px-2 py-1.5 text-right">{{ it.quantity }}</td>
                 <td class="px-2 py-1.5 text-right">{{ fmt(it.amount) }}</td>
               </tr>
@@ -195,5 +211,12 @@ onMounted(load)
       </div>
       <template #footer><button class="px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="auditOpen = false">关闭</button></template>
     </Modal>
+
+    <ProductDetailDrawer
+      :open="productDrawerOpen"
+      :product-id="productDrawerId"
+      :title="productDrawerTitle"
+      @close="productDrawerOpen = false"
+    />
   </div>
 </template>

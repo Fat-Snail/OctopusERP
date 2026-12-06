@@ -5,6 +5,8 @@ import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import RelatedLinks from '@/components/app/RelatedLinks.vue'
+import UserBadge from '@/components/app/UserBadge.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import { getOrders, getOrder, getOrderFulfillment, getShops, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type FulfillmentSummary, type RelatedLink as RelatedLinkType } from '@/api'
 
 const rows = ref<Order[]>([])
@@ -18,6 +20,18 @@ const shopFilter = ref<number | undefined>()
 const detail = ref<Order | null>(null)
 const detailOpen = ref(false)
 const fulfillment = ref<FulfillmentSummary | null>(null)
+
+// V2 P2：订单明细点击商品名 → PLM 详情抽屉（含 SKU 库存）
+const productDrawerOpen = ref(false)
+const productDrawerId = ref<number | null>(null)
+const productDrawerTitle = ref('')
+
+function openProduct(id: number | null | undefined, name?: string) {
+  if (!id) return
+  productDrawerId.value = id
+  productDrawerTitle.value = name ?? ''
+  productDrawerOpen.value = true
+}
 
 async function openDetail(id: number) {
   try {
@@ -87,11 +101,11 @@ onMounted(async () => {
             <th class="text-left px-4 py-2.5 font-medium">订单号</th><th class="text-left px-4 py-2.5 font-medium">平台订单号</th>
             <th class="text-left px-4 py-2.5 font-medium">店铺</th><th class="text-left px-4 py-2.5 font-medium">客户</th>
             <th class="text-right px-4 py-2.5 font-medium">订单金额</th><th class="text-left px-4 py-2.5 font-medium">状态</th>
-            <th class="text-left px-4 py-2.5 font-medium">下单时间</th><th class="text-right px-4 py-2.5 font-medium">操作</th>
+            <th class="text-left px-4 py-2.5 font-medium">创建人</th><th class="text-left px-4 py-2.5 font-medium">下单时间</th><th class="text-right px-4 py-2.5 font-medium">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-if="loading"><td colspan="8" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="8" class="text-center py-8 text-muted-foreground">暂无订单</td></tr>
+            <tr v-if="loading"><td colspan="9" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
+            <tr v-else-if="rows.length === 0"><td colspan="9" class="text-center py-8 text-muted-foreground">暂无订单</td></tr>
             <tr v-for="r in rows" :key="r.orderId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.orderNo }}</td>
               <td class="px-4 py-2.5 font-mono-tnum text-muted-foreground">{{ r.externalOrderNo }}</td>
@@ -99,6 +113,7 @@ onMounted(async () => {
               <td class="px-4 py-2.5">{{ r.customerName || '—' }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.totalAmount) }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
+              <td class="px-4 py-2.5"><UserBadge :display="r.createdByDisplay" :name="r.createdByName" :dept="r.createdByDept" /></td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.orderDate?.slice(0, 16) }}</td>
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
@@ -138,7 +153,7 @@ onMounted(async () => {
           <thead class="bg-muted text-muted-foreground"><tr><th class="text-left px-2 py-1.5">SKU</th><th class="text-left px-2 py-1.5">商品</th><th class="text-right px-2 py-1.5">数量</th><th class="text-right px-2 py-1.5">单价</th><th class="text-right px-2 py-1.5">小计</th></tr></thead>
           <tbody>
             <tr v-for="it in detail.items ?? []" :key="it.itemId" class="border-t border-border">
-              <td class="px-2 py-1.5 font-mono-tnum">{{ it.channelSkuCode }}</td><td class="px-2 py-1.5">{{ it.productName }}<span v-if="it.isGift" class="ml-1 text-[10px] text-success">赠品</span></td>
+              <td class="px-2 py-1.5 font-mono-tnum">{{ it.channelSkuCode }}</td><td class="px-2 py-1.5"><button v-if="it.plmProductId" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0" @click="openProduct(it.plmProductId, it.productName)">{{ it.productName }}</button><span v-else>{{ it.productName }}</span><span v-if="it.isGift" class="ml-1 text-[10px] text-success">赠品</span></td>
               <td class="px-2 py-1.5 text-right font-mono-tnum">{{ it.quantity }}</td><td class="px-2 py-1.5 text-right font-mono-tnum">{{ fmt(it.unitPrice) }}</td>
               <td class="px-2 py-1.5 text-right font-mono-tnum">{{ fmt(it.amount) }}</td>
             </tr>
@@ -183,5 +198,12 @@ onMounted(async () => {
         <button class="px-3 py-1.5 bg-primary text-primary-foreground rounded text-[12px] cursor-pointer border-0" @click="doShip">回传</button>
       </template>
     </Modal>
+
+    <ProductDetailDrawer
+      :open="productDrawerOpen"
+      :product-id="productDrawerId"
+      :title="productDrawerTitle"
+      @close="productDrawerOpen = false"
+    />
   </div>
 </template>

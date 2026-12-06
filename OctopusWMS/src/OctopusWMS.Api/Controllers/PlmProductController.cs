@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Services;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;

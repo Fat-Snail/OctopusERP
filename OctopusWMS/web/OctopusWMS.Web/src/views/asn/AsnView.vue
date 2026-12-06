@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { Plus, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import {
   getAsns, createAsn, arriveAsn, generateInbound, receiveAsn, getDiffs, confirmDiff,
 } from '@/api/asn'
@@ -26,6 +27,15 @@ const createForm = ref<AsnInput>({
 
 const receiveRow = ref<AsnRow | null>(null)
 const receiveLines = ref<Array<{ itemId: number; receivedQty: number; damageQty: number }>>([])
+
+// V2 P2：ASN 明细里的商品名可直接打开 PLM 商品详情
+const drawerOpen = ref(false)
+const drawerProductId = ref<number | null>(null)
+function openProduct(id: number | null) {
+  if (!id) return
+  drawerProductId.value = id
+  drawerOpen.value = true
+}
 
 async function loadData() {
   loading.value = true
@@ -144,7 +154,19 @@ async function handleConfirm(diff: ReceivingDiff, approved: boolean) {
               <td class="px-3 py-2.5 text-[11px] text-muted-foreground">#{{ row.headwayShipmentId ?? '—' }} / WH-{{ row.warehouseId }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.stockType }}</td>
               <td class="px-3 py-2.5 text-[11px] text-muted-foreground">{{ row.expectedArrivalAt.slice(0, 10) }}</td>
-              <td class="px-3 py-2.5 text-[11px] font-mono-tnum text-foreground">{{ row.items.reduce((s, i) => s + i.expectedQty, 0) }} / {{ row.items.reduce((s, i) => s + i.receivedQty, 0) }}</td>
+              <td class="px-3 py-2.5 text-[11px] font-mono-tnum text-foreground">
+                <div>{{ row.items.reduce((s, i) => s + i.expectedQty, 0) }} / {{ row.items.reduce((s, i) => s + i.receivedQty, 0) }}</div>
+                <div class="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+                  <button
+                    v-for="item in row.items"
+                    :key="item.itemId"
+                    class="border-0 bg-transparent p-0 cursor-pointer text-left text-[11px] text-muted-foreground hover:text-primary hover:underline disabled:cursor-default disabled:hover:text-muted-foreground disabled:hover:no-underline"
+                    :disabled="!item.plmProductId"
+                    :title="item.plmProductId ? '查看 PLM 商品详情' : '该明细未关联 PLM 商品'"
+                    @click="openProduct(item.plmProductId)"
+                  >{{ item.productName }}</button>
+                </div>
+              </td>
               <td class="px-3 py-2.5 text-[12px]"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-primary-soft text-primary-soft-fg">{{ ASN_STATUS[row.status] || row.status }}</span></td>
               <td class="px-3 py-2.5 text-[12px] whitespace-nowrap">
                 <button v-if="row.status === 'scheduled'" class="border-0 bg-transparent cursor-pointer text-primary hover:underline mr-2 text-[11px]" @click="act(() => arriveAsn(row.asnId))">确认到港</button>
@@ -240,5 +262,7 @@ async function handleConfirm(diff: ReceivingDiff, approved: boolean) {
         </div>
       </div>
     </div>
+
+    <ProductDetailDrawer :open="drawerOpen" :product-id="drawerProductId" @close="drawerOpen = false" />
   </div>
 </template>

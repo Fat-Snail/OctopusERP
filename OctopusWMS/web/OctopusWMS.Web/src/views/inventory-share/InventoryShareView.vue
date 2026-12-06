@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { preview, push, type InventoryPushRow, type InventoryPushResult } from '@/api/inventory-share'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
+
+const drawerOpen = ref(false)
+const drawerProductId = ref<number | null>(null)
+function openProduct(id: number) {
+  drawerProductId.value = id
+  drawerOpen.value = true
+}
 
 const rows = ref<InventoryPushRow[]>([])
 const loading = ref(false)
@@ -76,7 +84,12 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-for="r in rows" :key="`${r.plmProductId}-${r.warehouseCode}-${r.stockType}`">
-            <td>{{ r.productName }} <span class="muted">#{{ r.plmProductId }}</span></td>
+            <td>
+              <button class="product-link" title="查看 PLM 商品详情" @click="openProduct(r.plmProductId)">
+                {{ r.productName }}
+              </button>
+              <span class="muted">#{{ r.plmProductId }}</span>
+            </td>
             <td>{{ r.skuCode || '—' }}</td>
             <td>{{ r.warehouseName }} <span class="muted">{{ r.warehouseCode }}</span></td>
             <td>{{ r.countryCode }}</td>
@@ -91,11 +104,15 @@ onMounted(load)
         </tbody>
       </table>
     </div>
+
+    <ProductDetailDrawer :open="drawerOpen" :product-id="drawerProductId" @close="drawerOpen = false" />
   </div>
 </template>
 
 <style scoped>
 .page { padding: 16px; }
+.product-link { border: 0; background: transparent; padding: 0; color: #1677ff; cursor: pointer; font: inherit; }
+.product-link:hover { text-decoration: underline; }
 .toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .hint { color: #888; font-size: 12px; max-width: 700px; margin: 4px 0 0; }
 .actions { display: flex; gap: 8px; flex-shrink: 0; }

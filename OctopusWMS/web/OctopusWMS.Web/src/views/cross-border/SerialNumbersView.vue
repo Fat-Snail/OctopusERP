@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import DataTable from './DataTable.vue'
 import { getSerials } from '@/api/cross-border'
 import type { SerialNumber } from '@/api/cross-border/types'
@@ -8,6 +9,17 @@ import type { SerialNumber } from '@/api/cross-border/types'
 const rows = ref<SerialNumber[]>([])
 const loading = ref(false)
 const errorMsg = ref('')
+
+// V2 P2：商品名 → PLM 详情（含 SKU 库存）
+const productOpen = ref(false)
+const productId = ref<number | null>(null)
+const productTitle = ref('')
+function openProduct(id: number, name: string) {
+  if (!id) return
+  productId.value = id
+  productTitle.value = name
+  productOpen.value = true
+}
 
 async function load() {
   loading.value = true; errorMsg.value = ''
@@ -48,7 +60,7 @@ onMounted(load)
     { key: 'productCode', label: 'SKU', mono: true }, { key: 'productName', label: '商品', mono: false },
     { key: 'stockType', label: '库存属性', mono: false }, { key: 'batchNo', label: '批次', mono: false },
     { key: 'fnsku', label: 'FNSKU', mono: true }, { key: 'status', label: '贴标状态', mono: false },
-  ]" :key="c.key" class="px-3 py-2.5 text-[12px] text-foreground" :class="c.mono ? 'font-mono-tnum' : ''">{{ row[c.key as keyof typeof row] ?? '—' }}</td>
+  ]" :key="c.key" class="px-3 py-2.5 text-[12px] text-foreground" :class="c.mono ? 'font-mono-tnum' : ''"><button v-if="c.key === 'productName'" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId, row.productName)">{{ row.productName }}</button><span v-else>{{ row[c.key as keyof typeof row] ?? '—' }}</span></td>
               
             </tr>
             <tr v-if="rows.length === 0"><td :colspan="[
@@ -61,5 +73,12 @@ onMounted(load)
         </table>
       </div>
     </div>
+
+    <ProductDetailDrawer
+      :open="productOpen"
+      :product-id="productId"
+      :title="productTitle"
+      @close="productOpen = false"
+    />
   </div>
 </template>

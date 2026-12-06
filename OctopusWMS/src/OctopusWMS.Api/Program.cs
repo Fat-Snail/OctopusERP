@@ -119,7 +119,11 @@ builder.Services.AddScoped<DataScopeService>();
 builder.Services.AddScoped<QcService>();
 builder.Services.AddScoped<OutboundInterceptService>();
 builder.Services.AddScoped<ReplenishmentService>();
-builder.Services.AddScoped<PlmProductService>();
+builder.Services.AddScoped(sp => new OctopusCommon.Services.PlmProductService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    sp.GetRequiredService<IConfiguration>(),
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.PlmProductService>>(),
+    "WMS"));
 builder.Services.AddScoped<InventoryPushService>();
 builder.Services.AddScoped<RmaService>();
 builder.Services.AddScoped<AfterSaleSyncService>();

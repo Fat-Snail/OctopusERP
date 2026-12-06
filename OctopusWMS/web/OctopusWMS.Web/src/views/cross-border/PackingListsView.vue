@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import { getPackingLists } from '@/api/cross-border'
 import type { PackingList } from '@/api/cross-border/types'
 
@@ -19,6 +20,17 @@ const rows = ref<PackingList[]>([])
 const selected = ref<PackingList | null>(null)
 const loading = ref(false)
 const errorMsg = ref('')
+
+// V2 P2：装箱明细商品名 → PLM 详情（含 SKU 库存）
+const productOpen = ref(false)
+const productId = ref<number | null>(null)
+const productTitle = ref('')
+function openProduct(id: number, name: string) {
+  if (!id) return
+  productId.value = id
+  productTitle.value = name
+  productOpen.value = true
+}
 
 async function load() {
   loading.value = true; errorMsg.value = ''
@@ -71,7 +83,7 @@ onMounted(load)
             <tr v-for="(item, i) in selected.items" :key="i" class="border-b border-border last:border-0">
               <td class="px-3 py-2 text-[12px] text-foreground">{{ item.boxNo }}</td>
               <td class="px-3 py-2 text-[12px] text-foreground">{{ item.productCode }}</td>
-              <td class="px-3 py-2 text-[12px] text-foreground">{{ item.productName }}</td>
+              <td class="px-3 py-2 text-[12px] text-foreground"><button class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(item.plmProductId, item.productName)">{{ item.productName }}</button></td>
               <td class="px-3 py-2 text-[12px] text-right font-mono-tnum text-foreground">{{ item.quantity }}</td>
               <td class="px-3 py-2 text-[12px] text-right font-mono-tnum text-foreground">{{ item.receivedQty }}</td>
             </tr>
@@ -80,5 +92,12 @@ onMounted(load)
         <div class="flex justify-end pt-3"><button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="selected = null">关闭</button></div>
       </div>
     </div>
+
+    <ProductDetailDrawer
+      :open="productOpen"
+      :product-id="productId"
+      :title="productTitle"
+      @close="productOpen = false"
+    />
   </div>
 </template>
