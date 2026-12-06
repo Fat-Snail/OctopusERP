@@ -48,8 +48,12 @@ public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
                                join i in db.HeadwayItems on h.ShipmentId equals i.ShipmentId
                                where h.Status == "departed" || h.Status == "in_transit"
                                select new { h.DestinationWarehouseId, i.Quantity, h.ShipmentId }).ToListAsync();
-        var asnTypes = await db.Asns.Where(x => x.HeadwayShipmentId.HasValue)
-            .ToDictionaryAsync(x => x.HeadwayShipmentId!.Value, x => x.StockType);
+        // 同一条头程可能对应多张 ASN（如分批到货），取第一张的库存属性即可；
+        // 不能用 ToDictionary（键重复会抛异常），用 GroupBy 取首项。
+        var asnTypes = (await db.Asns.Where(x => x.HeadwayShipmentId.HasValue)
+                .Select(x => new { x.HeadwayShipmentId!.Value, x.StockType }).ToListAsync())
+            .GroupBy(x => x.Value)
+            .ToDictionary(g => g.Key, g => g.First().StockType);
         // CB-15：调拨在途也计入在途口径（仍不进可售）
         var transferInTransit = await db.Transfers.Where(x => x.Status == "in_transit")
             .Select(x => new { x.ToWarehouseId, x.Quantity, x.StockType }).ToListAsync();

@@ -25,7 +25,7 @@ public class CrossSystemMasterDataTests : IClassFixture<WmsTestFactory>
         using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={plmDb};Mode=ReadOnly");
         conn.Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT ProductId, ProductName FROM plm_product WHERE ProductId IN (4, 5)";
+        cmd.CommandText = "SELECT ProductId, ProductName FROM plm_product";
         var found = new Dictionary<long, string>();
         using (var reader = cmd.ExecuteReader())
             while (reader.Read()) found[reader.GetInt64(0)] = reader.GetString(1);

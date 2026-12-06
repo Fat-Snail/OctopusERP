@@ -435,6 +435,28 @@ public static class WmsDbSeeder
         var tshirt = DemoPlmCatalog.Tshirt;
         var dress = DemoPlmCatalog.Dress;
 
+        // 基础种子的 iPhone/小米用的是自造编码（SKU-IPHONE15PRO-001 / SKU-MI14-001），
+        // 与 PLM 真实 SKU 不一致 → 商品跨境档案、SKU 映射、跨系统查询全都对不上。
+        // 就地迁移为 PLM 真实 SKU（保留主键，不新增库存行，不影响库存汇总断言）。
+        var iphone = DemoPlmCatalog.Iphone;
+        var mi14 = DemoPlmCatalog.Mi14;
+        foreach (var inv in db.Inventories.Where(x => x.ProductCode == "SKU-IPHONE15PRO-001").ToList())
+        {
+            inv.ProductCode = iphone.SkuCode;
+            inv.ProductName = iphone.ProductName;
+            inv.PlmProductId = iphone.ProductId;
+            inv.Spec = "256GB 钛金色";
+            inv.Unit = "台";
+        }
+        foreach (var inv in db.Inventories.Where(x => x.ProductCode == "SKU-MI14-001").ToList())
+        {
+            inv.ProductCode = mi14.SkuCode;
+            inv.ProductName = mi14.ProductName;
+            inv.PlmProductId = mi14.ProductId;
+            inv.Spec = "256GB 黑色";
+            inv.Unit = "台";
+        }
+
         var oldWatch = db.Inventories.FirstOrDefault(x => x.ProductCode == "SKU-WATCH-S2");
         if (oldWatch != null)
         {
@@ -761,6 +783,18 @@ public static class WmsDbSeeder
             else if (item.PlmProductId == 1) item.SkuCode = "IP15P-256-8";
             else if (item.PlmProductId == 2) item.SkuCode = "MI14-256-12";
         }
+
+        // 存量库升级：演示 ASN 的 HeadwayShipmentId 可能是脏值 0 或 NULL（早期种子未挂头程），
+        // 导致「预约到货」看不出货从哪条头程来。按目的仓匹配演示头程单补挂，只填空不覆盖。
+        var demoHeadway = db.HeadwayShipments.FirstOrDefault(x => x.ShipmentNo == "HW-DEMO-0003");
+        if (demoHeadway is not null)
+        {
+            foreach (var asn in db.Asns.Where(x => x.AsnNo == "ASN-DEMO-0003" || x.AsnNo == "ASN-DEMO-0004").ToList())
+            {
+                // 0 是早期种子写入的脏值而非合法外键，与 NULL 一并视为未挂接
+                if (asn.HeadwayShipmentId is null or 0) asn.HeadwayShipmentId = demoHeadway.ShipmentId;
+            }
+        }
     }
 
     /// <summary>
@@ -850,6 +884,52 @@ public static class WmsDbSeeder
                 BatteryFlag = false, HazardousFlag = false,
                 CertificationJson = dress.CertificationJson, UpdatedAt = now,
             });
+
+        // 存量库升级：库存里已存在但从未建档的 PLM 商品补跨境档案（iPhone/小米/麻辣条/柠檬酸）。
+        // 之前这些 SKU 在库存与单据里可见、点进商品跨境档案却查不到，属于典型孤立数据。
+        // 按 PlmProductId 幂等；只补档案不动库存，避免破坏库存汇总精确断言（MovementAndCrossSystemTests 700/600）。
+        // PLM 3 刻意不建档（跨境申报拦截样例，见 CrossBorderOutboundTests）。
+        // 注意：上面 T 恤/连衣裙的 Add 尚未 SaveChanges，PlmProductId 有唯一索引，
+        // 故此处必须连同 EF 已跟踪的未保存实体一起判断，否则会重复插入撞 UNIQUE。
+        var pendingPlmIds = db.ChangeTracker.Entries<WmsCustomsProduct>()
+            .Where(x => x.State == EntityState.Added)
+            .Select(x => x.Entity.PlmProductId)
+            .ToHashSet();
+        foreach (var plm in DemoPlmCatalog.All)
+        {
+            if (pendingPlmIds.Contains(plm.ProductId)) continue;
+            if (db.CustomsProducts.Any(x => x.PlmProductId == plm.ProductId)) continue;
+            db.CustomsProducts.Add(new WmsCustomsProduct
+            {
+                PlmProductId = plm.ProductId, ProductName = plm.ProductName, HsCode = plm.HsCode,
+                DeclareNameZh = plm.DeclareNameZh, DeclareNameEn = plm.DeclareNameEn, Material = plm.Material,
+                Usage = plm.Usage, OriginCountry = "CN", DeclareValue = plm.DeclareValue,
+                GrossWeight = plm.GrossWeight, NetWeight = plm.NetWeight, Length = plm.Length,
+                Width = plm.Width, Height = plm.Height,
+                // 含锂电池的机型必须打电池标识，禁限运规则与清关申报都依赖它
+                BatteryFlag = plm.CertificationJson.Contains("UN38.3"),
+                HazardousFlag = false,
+                CertificationJson = plm.CertificationJson, UpdatedAt = now,
+            });
+        }
+
+        // 存量库升级：麻辣条 / 柠檬酸在 PLM 真实存在但 WMS 从无库存行，
+        // 补演示库存让「商品 → 跨境档案 → 库存」三点可互查（此前只有档案没有货）。
+        // 放 bondedWarehouse 且用 duty_paid 之外的状态，避免干扰仓 4 的 800 在途断言
+        // 与 PLM 1/2 的 700/600 汇总断言（这两个商品无任何精确断言）。
+        foreach (var plm in new[] { DemoPlmCatalog.Snack, DemoPlmCatalog.CitricAcid })
+        {
+            if (db.Inventories.Any(x => x.ProductCode == plm.SkuCode)) continue;
+            db.Inventories.Add(new WmsInventory
+            {
+                WarehouseId = bondedWarehouse.WarehouseId, PlmProductId = plm.ProductId,
+                ProductName = plm.ProductName, ProductCode = plm.SkuCode,
+                Spec = plm.ProductId == DemoPlmCatalog.Snack.ProductId ? "100g 袋装" : "25kg 桶装",
+                Unit = plm.ProductId == DemoPlmCatalog.Snack.ProductId ? "袋" : "桶",
+                StockType = "inspect", Quantity = 120, LockedQuantity = 0, SafetyStock = 20,
+                UpdatedAt = now,
+            });
+        }
 
         // 栏目：平台 SKU 映射 —— 平台 SKU 锚定 PLM SkuCode（跨系统引用按业务键，不自造编码）
         if (!db.SkuMappings.Any(x => x.PlatformSku == $"ASIN-{tshirt.SkuCode}"))
@@ -1426,6 +1506,106 @@ public static class WmsDbSeeder
                 Remark = $"E2E 头程 {chain.ChainKey}", CreatedAt = now.AddDays(-5),
             });
             db.SaveChanges();
+        }
+
+        // ── 头程单据链：货品明细 / 装箱单 / 提单 / ASN 全部挂到该头程单 ──
+        // 之前只建了头程主单，点进去看不到装了什么、也没有对应装箱单与提单，属于典型孤立数据。
+        // 全部按链路派生单号幂等，存量库重启也能补齐；数量取契约 Lines，与出库/订单明细同源。
+        var headway = db.HeadwayShipments.FirstOrDefault(x => x.ShipmentNo == headwayNo);
+        if (headway is not null)
+        {
+            var lines = DemoScenarioCatalog.Lines(chain);
+            var packingListNo = $"PL-{chain.ChainKey}";
+            var blNo = $"BL-{chain.ChainKey}";
+
+            // 头程货品明细：每个 SKU 一行，箱数按数量折算
+            if (!db.HeadwayItems.Any(x => x.ShipmentId == headway.ShipmentId))
+            {
+                foreach (var line in lines)
+                {
+                    var plm = DemoPlmCatalog.RequireSku(line.SkuCode);
+                    db.HeadwayItems.Add(new WmsHeadwayItem
+                    {
+                        ShipmentId = headway.ShipmentId, PlmProductId = plm.ProductId,
+                        ProductName = plm.ProductName, Quantity = line.Qty, PackageCount = 1,
+                    });
+                }
+                db.SaveChanges();
+            }
+
+            // 装箱单 + 箱明细：每个 SKU 一箱，重量按商品档案毛/净重 × 数量自洽
+            if (!db.PackingLists.Any(x => x.PackingListNo == packingListNo))
+            {
+                var packing = new WmsPackingList
+                {
+                    PackingListNo = packingListNo, HeadwayShipmentId = headway.ShipmentId,
+                    WarehouseId = headway.OriginWarehouseId,
+                    ContainerNo = $"CNTR-{chain.ChainKey}", PackageCount = lines.Count,
+                    GrossWeight = 0m, Volume = 0m, Remark = $"E2E 装箱 {chain.ChainKey}",
+                    CreatedAt = now.AddDays(-5),
+                };
+                var boxIndex = 1;
+                foreach (var line in lines)
+                {
+                    var plm = DemoPlmCatalog.RequireSku(line.SkuCode);
+                    var gross = Math.Round(plm.GrossWeight * line.Qty, 3);
+                    var net = Math.Round(plm.NetWeight * line.Qty, 3);
+                    packing.Items.Add(new WmsPackingItem
+                    {
+                        BoxNo = $"BOX-{chain.ChainKey}-{boxIndex:D2}", PlmProductId = plm.ProductId,
+                        ProductName = plm.ProductName, ProductCode = plm.SkuCode,
+                        Quantity = line.Qty, ReceivedQty = 0, GrossWeight = gross, NetWeight = net,
+                    });
+                    packing.GrossWeight += gross;
+                    // 体积按外箱长宽高估算（cm³ → m³），保留 3 位
+                    packing.Volume += Math.Round(plm.Length * plm.Width * plm.Height * line.Qty / 1_000_000m, 3);
+                    boxIndex++;
+                }
+                db.PackingLists.Add(packing);
+                db.SaveChanges();
+            }
+
+            // 提单：单号与头程单 BlNo 一致，空运链路用 AWB
+            if (!db.BillOfLadings.Any(x => x.BlNo == blNo))
+            {
+                var isAir = headway.TransportMode == "air";
+                db.BillOfLadings.Add(new WmsBillOfLading
+                {
+                    BlNo = blNo, BlType = isAir ? "AWB" : "MBL", HeadwayShipmentId = headway.ShipmentId,
+                    Carrier = headway.Carrier, Shipper = "Octopus 集货仓",
+                    Consignee = destWh.WarehouseName, IssueAt = now.AddDays(-5),
+                    Status = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? "surrendered" : "issued",
+                    Remark = $"E2E 提单 {chain.ChainKey}", CreatedAt = now.AddDays(-5),
+                });
+                db.SaveChanges();
+            }
+
+            // ASN：预约到货挂回该头程单，完结链路已完成收货、在途链路仍在预约
+            var asnNo = $"ASN-{chain.ChainKey}";
+            if (!db.Asns.Any(x => x.AsnNo == asnNo))
+            {
+                var asn = new WmsAsn
+                {
+                    AsnNo = asnNo, HeadwayShipmentId = headway.ShipmentId,
+                    WarehouseId = destWh.WarehouseId,
+                    StockType = chain.ChainKey == DemoScenarioCatalog.Detained.ChainKey ? "bonded" : "duty_paid",
+                    ExpectedArrivalAt = headway.Eta ?? now.AddDays(10),
+                    Status = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey ? "completed" : "scheduled",
+                    Remark = $"E2E 预约到货 {chain.ChainKey}", CreatedAt = now.AddDays(-5),
+                };
+                var received = chain.ChainKey == DemoScenarioCatalog.Completed.ChainKey;
+                foreach (var line in lines)
+                {
+                    var plm = DemoPlmCatalog.RequireSku(line.SkuCode);
+                    asn.Items.Add(new WmsAsnItem
+                    {
+                        PlmProductId = plm.ProductId, ProductName = plm.ProductName, ProductCode = plm.SkuCode,
+                        ExpectedQty = line.Qty, ReceivedQty = received ? line.Qty : 0m, DamageQty = 0m,
+                    });
+                }
+                db.Asns.Add(asn);
+                db.SaveChanges();
+            }
         }
 
         // ── 贴标作业单：完结链路正常贴标，扣关链路退货换标（relabel）──
