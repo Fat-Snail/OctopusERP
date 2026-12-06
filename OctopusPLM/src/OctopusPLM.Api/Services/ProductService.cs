@@ -34,7 +34,9 @@ public class ProductService
         if (categoryId.HasValue && categoryId > 0)
             query = query.Where(p => p.CategoryId == categoryId.Value);
         if (!string.IsNullOrEmpty(keyword))
-            query = query.Where(p => p.ProductName.Contains(keyword));
+            // SQLite 的 LIKE 对 ASCII 大小写不敏感；用 Contains 会被翻译成大小写敏感比较，
+            // 导致「iphone」搜不到「iPhone 15 Pro」。搜索场景用 Like 更符合预期。
+            query = query.Where(p => EF.Functions.Like(p.ProductName, $"%{keyword}%"));
         if (!string.IsNullOrEmpty(status))
             query = query.Where(p => p.Status == status);
         if (minPrice.HasValue)

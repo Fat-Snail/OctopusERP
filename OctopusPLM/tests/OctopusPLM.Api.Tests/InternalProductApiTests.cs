@@ -58,10 +58,11 @@ public class InternalProductApiTests(PlmTestFactory factory) : IClassFixture<Plm
     }
 
     [Fact]
-    public async Task Search_WithValidSignature_ReturnsProductRows()
+    public async Task Search_WithValidSignature_ReturnsProductRows_CaseInsensitive()
     {
         var client = factory.CreateClient();
-        var body = "{\"keyword\":\"\",\"page\":1,\"size\":10}";
+        // 小写 iphone 也应命中 "iPhone 15 Pro"（大小写不敏感）
+        var body = "{\"keyword\":\"iphone\",\"page\":1,\"size\":10}";
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/product/internal/search")
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
@@ -74,7 +75,8 @@ public class InternalProductApiTests(PlmTestFactory factory) : IClassFixture<Plm
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var json = await resp.Content.ReadFromJsonAsync<JsonDocument>();
         var data = json!.RootElement.GetProperty("data");
-        data.GetProperty("rows").ValueKind.Should().Be(JsonValueKind.Array);
-        data.GetProperty("total").GetInt32().Should().BeGreaterThan(0);
+        var rows = data.GetProperty("rows");
+        rows.ValueKind.Should().Be(JsonValueKind.Array);
+        rows.EnumerateArray().Should().Contain(x => x.GetProperty("productId").GetInt64() == 1);
     }
 }
