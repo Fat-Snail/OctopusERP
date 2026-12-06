@@ -17,6 +17,7 @@ const roles = ref<RoleResponse[]>([])
 const posts = ref<PostResponse[]>([])
 const dialogOpen = ref(false)
 const resetPwdOpen = ref(false)
+const pwdError = ref('')
 const isEdit = ref(false)
 const submitError = ref('')
 
@@ -182,13 +183,20 @@ function openResetPwd(row: UserResponse) {
   pwdForm.userId = row.userId
   pwdForm.userName = row.userName
   pwdForm.password = ''
+  pwdError.value = ''
   resetPwdOpen.value = true
 }
 
 async function handleResetPwd() {
-  if (!pwdForm.password) return
-  await put('/system/user/resetPwd', { userId: pwdForm.userId, password: pwdForm.password })
-  resetPwdOpen.value = false
+  pwdError.value = ''
+  if (!pwdForm.password) { pwdError.value = '请输入新密码'; return }
+  if (pwdForm.password.length < 8) { pwdError.value = '密码至少 8 位'; return }
+  try {
+    await put('/system/user/resetPwd', { userId: pwdForm.userId, newPassword: pwdForm.password })
+    resetPwdOpen.value = false
+  } catch (e) {
+    pwdError.value = (e as Error).message || '重置密码失败'
+  }
 }
 
 function handleExport() {
@@ -568,8 +576,9 @@ onMounted(() => {
         </div>
         <div>
           <label class="block text-[12px] font-medium text-foreground mb-1">新密码</label>
-          <input v-model="pwdForm.password" type="password" placeholder="请输入新密码" class="w-full h-8 px-2.5 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring" />
+          <input v-model="pwdForm.password" type="password" placeholder="请输入新密码（至少8位）" class="w-full h-8 px-2.5 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring" />
         </div>
+        <p v-if="pwdError" class="text-[12px] text-danger">{{ pwdError }}</p>
       </div>
       <DialogFooter>
         <button class="h-8 px-4 bg-muted text-foreground text-[12px] rounded-[var(--radius)] hover:bg-muted/80 cursor-pointer border border-border" @click="resetPwdOpen = false">取消</button>

@@ -38,8 +38,8 @@ async function handleSaveBasic() {
       userStore.userInfo.avatar = basicForm.avatar || null
     }
     basicSuccess.value = '保存成功'
-  } catch {
-    basicError.value = '保存失败，请稍后重试'
+  } catch (e) {
+    basicError.value = (e as Error).message || '保存失败，请稍后重试'
   } finally {
     savingBasic.value = false
   }
@@ -59,8 +59,8 @@ async function handleSavePwd() {
     })
     pwdSuccess.value = '密码修改成功，请重新登录'
     resetPwdForm()
-  } catch {
-    pwdError.value = '密码修改失败'
+  } catch (e) {
+    pwdError.value = (e as Error).message || '密码修改失败'
   } finally {
     savingPwd.value = false
   }

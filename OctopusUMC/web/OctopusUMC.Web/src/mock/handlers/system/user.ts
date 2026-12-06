@@ -75,7 +75,7 @@ export const userHandlers = [
   }),
 
   http.put('/api/system/user/resetPwd', async ({ request }) => {
-    const body = await request.json() as { userId: number; password: string }
+    const body = await request.json() as { userId: number; newPassword: string }
     const user = users.find(u => u.userId === body.userId)
     if (!user) return HttpResponse.json({ code: 404, msg: '用户不存在', data: null })
     return HttpResponse.json({ code: 200, msg: '密码重置成功', data: null })

@@ -46,8 +46,8 @@ async function saveEdit() {
     }
     saveSuccess.value = '保存成功'
     editing.value = null
-  } catch {
-    saveError.value = '保存失败，请稍后重试'
+  } catch (e) {
+    saveError.value = (e as Error).message || '保存失败，请稍后重试'
   } finally {
     saving.value = false
   }
