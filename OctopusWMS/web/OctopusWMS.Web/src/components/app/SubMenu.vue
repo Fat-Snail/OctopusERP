@@ -38,26 +38,68 @@ const groups: NavGroup[] = [
     ],
   },
   {
-    group: '跨境',
+    group: '跨境主数据',
     items: [
       { label: '商品跨境档案', path: '/customs-products' },
       { label: '平台 SKU 映射', path: '/sku-mappings' },
+    ],
+  },
+  {
+    group: '头程与入库',
+    items: [
       { label: '头程运输单', path: '/headway' },
       { label: 'ASN 预约到货', path: '/asn' },
-      { label: '库存流水账', path: '/stock-ledger' },
+      { label: '装箱单', path: '/packing/lists' },
+      { label: '提单', path: '/packing/bills' },
+    ],
+  },
+  {
+    group: '库存与仓内',
+    items: [
       { label: '跨境库存总览', path: '/cross-border-stock' },
+      { label: '库存流水账', path: '/stock-ledger' },
+      { label: '序列号追溯', path: '/serials' },
+      { label: '贴标换标作业', path: '/serials/orders' },
+      { label: '补货建议', path: '/replenishment' },
+      { label: '多渠道库存共享', path: '/inventory-share' },
+    ],
+  },
+  {
+    group: '履约与出库',
+    items: [
       { label: '履约路由', path: '/fulfillment' },
       { label: '国际面单', path: '/shipping-labels' },
       { label: '物流轨迹', path: '/tracking' },
+      { label: '轨迹异常告警', path: '/tracking/alerts' },
+      { label: '出库拦截与合拆单', path: '/outbound-intercept' },
+    ],
+  },
+  {
+    group: '税费与合规',
+    items: [
+      { label: '报关报检单据', path: '/customs-documents' },
+      { label: '关税税率表', path: '/tax/rates' },
+      { label: '禁限运规则', path: '/compliance/rules' },
+      { label: '清关单', path: '/customs-clearance' },
+      { label: '清关异常单', path: '/customs-clearance/exceptions' },
+    ],
+  },
+  {
+    group: '逆向物流',
+    items: [
+      { label: '退货授权 RMA', path: '/rma' },
+      { label: '退货质检分级', path: '/qc' },
+    ],
+  },
+  {
+    group: '计费与系统',
+    items: [
+      { label: '仓储计费引擎', path: '/billing' },
+      { label: '多币种汇率', path: '/currency/rates' },
+      { label: '双金额台账', path: '/currency/amounts' },
       { label: '单据文档中心', path: '/documents' },
       { label: '审计与告警中心', path: '/audit' },
-      { label: '仓储计费引擎', path: '/billing' },
       { label: '数据权限范围', path: '/permissions' },
-      { label: '退货质检分级', path: '/qc' },
-      { label: '出库拦截与合拆单', path: '/outbound-intercept' },
-      { label: '补货建议', path: '/replenishment' },
-      { label: '多渠道库存共享', path: '/inventory-share' },
-      { label: '退货授权 RMA', path: '/rma' },
     ],
   },
 ]

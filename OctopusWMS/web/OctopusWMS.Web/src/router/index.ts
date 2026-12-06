@@ -170,6 +170,78 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/tracking/TrackingView.vue'),
         meta: { title: '物流轨迹' }
       },
+      {
+        path: 'tracking/alerts',
+        name: 'TrackingAlerts',
+        component: () => import('@/views/cross-border/TrackingAlertsView.vue'),
+        meta: { title: '轨迹异常告警' }
+      },
+      {
+        path: 'currency/rates',
+        name: 'ExchangeRates',
+        component: () => import('@/views/cross-border/ExchangeRatesView.vue'),
+        meta: { title: '多币种汇率' }
+      },
+      {
+        path: 'currency/amounts',
+        name: 'CurrencyAmounts',
+        component: () => import('@/views/cross-border/CurrencyAmountsView.vue'),
+        meta: { title: '双金额台账' }
+      },
+      {
+        path: 'packing/lists',
+        name: 'PackingLists',
+        component: () => import('@/views/cross-border/PackingListsView.vue'),
+        meta: { title: '装箱单' }
+      },
+      {
+        path: 'packing/bills',
+        name: 'BillsOfLading',
+        component: () => import('@/views/cross-border/BillsOfLadingView.vue'),
+        meta: { title: '提单' }
+      },
+      {
+        path: 'serials',
+        name: 'SerialNumbers',
+        component: () => import('@/views/cross-border/SerialNumbersView.vue'),
+        meta: { title: '序列号追溯' }
+      },
+      {
+        path: 'serials/orders',
+        name: 'LabelingOrders',
+        component: () => import('@/views/cross-border/LabelingOrdersView.vue'),
+        meta: { title: '贴标换标作业' }
+      },
+      {
+        path: 'customs-documents',
+        name: 'CustomsDocuments',
+        component: () => import('@/views/cross-border/CustomsDocumentsView.vue'),
+        meta: { title: '报关报检单据' }
+      },
+      {
+        path: 'tax/rates',
+        name: 'TaxRates',
+        component: () => import('@/views/cross-border/TaxRatesView.vue'),
+        meta: { title: '关税税率表' }
+      },
+      {
+        path: 'compliance/rules',
+        name: 'ComplianceRules',
+        component: () => import('@/views/cross-border/ComplianceRulesView.vue'),
+        meta: { title: '禁限运规则' }
+      },
+      {
+        path: 'customs-clearance',
+        name: 'CustomsClearance',
+        component: () => import('@/views/cross-border/CustomsClearanceView.vue'),
+        meta: { title: '清关单' }
+      },
+      {
+        path: 'customs-clearance/exceptions',
+        name: 'ClearanceExceptions',
+        component: () => import('@/views/cross-border/ClearanceExceptionsView.vue'),
+        meta: { title: '清关异常单' }
+      },
     ]
   },
   {
