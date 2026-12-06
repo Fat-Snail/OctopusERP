@@ -85,6 +85,7 @@ function isTenantIssue(msg: string): boolean {
 export const api = {
   get: <T>(url: string, params?: Record<string, unknown>) => call<T>({ method: 'GET', url, params }),
   post: <T>(url: string, data?: unknown) => call<T>({ method: 'POST', url, data }),
+  put: <T>(url: string, data?: unknown) => call<T>({ method: 'PUT', url, data }),
 }
 
 export default http

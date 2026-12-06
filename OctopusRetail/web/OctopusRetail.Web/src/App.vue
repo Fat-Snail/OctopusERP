@@ -44,6 +44,13 @@ async function onLogout() {
 
       <div class="flex items-center gap-3">
         <WorkspaceSwitcher v-if="workspace.hasWorkspaces" />
+        <router-link
+          v-if="workspace.hasWorkspaces"
+          to="/mall"
+          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+        >
+          商城
+        </router-link>
         <template v-if="workspace.canInvite">
           <router-link
             to="/members"
@@ -56,6 +63,12 @@ async function onLogout() {
             class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
           >
             邀请管理
+          </router-link>
+          <router-link
+            to="/mall/products"
+            class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+          >
+            商品管理
           </router-link>
         </template>
         <button

@@ -36,6 +36,18 @@ const router = createRouter({
       component: () => import('@/views/MembersView.vue'),
     },
     {
+      // To-C 商城：租户内已登录成员浏览在售商品
+      path: '/mall',
+      name: 'mall',
+      component: () => import('@/views/StorefrontView.vue'),
+    },
+    {
+      // 商品管理：仅 owner/manager 可见（后端也有角色校验）
+      path: '/mall/products',
+      name: 'mall-manage',
+      component: () => import('@/views/MallManageView.vue'),
+    },
+    {
       // 被邀请人的落地页（长 token 形式）：必须匿名可达
       path: '/invite/accept',
       name: 'invite-accept',
