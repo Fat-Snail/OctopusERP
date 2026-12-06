@@ -118,6 +118,22 @@ public static class RetailDbSeeder
                 DisplayName = "王五", Phone = "13800000005", CreatedAt = now,
             });
 
+        // 演示商场：一个自主添加的商品（本地库存，不依赖 WMS）
+        var mall = new RetailMallProduct
+        {
+            TenantId = "t_shanghai_001", SourceType = "self", Name = "自有品牌 T恤",
+            Description = "演示商品", Price = 99m, Status = "listed",
+            CreatedBy = "kc-zhangsan", CreatedAt = now, UpdatedAt = now,
+        };
+        db.MallProducts.Add(mall);
+        db.SaveChanges();   // 先持久化商品拿到自增 Id
+
+        db.MallStocks.Add(new RetailMallStock
+        {
+            TenantId = "t_shanghai_001", MallProductId = mall.Id,
+            AvailableQty = 50m, LockedQty = 50m, UpdatedAt = now,
+        });
+
         db.SaveChanges();
     }
 

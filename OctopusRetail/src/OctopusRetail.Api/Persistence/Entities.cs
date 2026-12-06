@@ -190,3 +190,57 @@ public class RetailInvite : ITenantScoped
     public string? AcceptedBySub { get; set; }
     public DateTime CreatedAt { get; set; }
 }
+
+/// <summary>
+/// 商场商品（To-C）。来源两种：self=店主自主添加（本地库存）；plm=从 PLM 选品并锁定 WMS 库存。
+/// 实现 ITenantScoped → 自动带 fail-closed 租户过滤器。库存事实在 WMS，本表只存商品信息。
+/// </summary>
+public class RetailMallProduct : ITenantScoped
+{
+    public long Id { get; set; }
+    public string TenantId { get; set; } = string.Empty;
+
+    /// <summary>self | plm</summary>
+    public string SourceType { get; set; } = "self";
+
+    /// <summary>plm 来源时的 PLM 商品 / SKU 引用（self 为空）</summary>
+    public long? PlmProductId { get; set; }
+    public long? PlmSkuId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string? MainImage { get; set; }
+    public decimal Price { get; set; }
+    public decimal? CostPrice { get; set; }
+    public string? Barcode { get; set; }
+
+    /// <summary>draft | listed | offline</summary>
+    public string Status { get; set; } = "draft";
+
+    public string CreatedBy { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public RetailMallStock? Stock { get; set; }
+}
+
+/// <summary>
+/// 商场可售库存快照。plm 商品：WmsInventoryId + LockedQty 指向被增量冻结的 WMS 库存；
+/// self 商品：WmsInventoryId 为空，AvailableQty 由店主直接填写。
+/// </summary>
+public class RetailMallStock : ITenantScoped
+{
+    public long Id { get; set; }
+    public string TenantId { get; set; } = string.Empty;
+    public long MallProductId { get; set; }
+
+    /// <summary>plm 商品指向被冻结的 WMS 库存行；self 为空</summary>
+    public long? WmsInventoryId { get; set; }
+    public string? ProductCode { get; set; }
+
+    public decimal AvailableQty { get; set; }
+    public decimal LockedQty { get; set; }
+
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public RetailMallProduct? Product { get; set; }
+}

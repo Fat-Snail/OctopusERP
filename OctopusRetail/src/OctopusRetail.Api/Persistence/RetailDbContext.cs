@@ -25,6 +25,8 @@ public class RetailDbContext(DbContextOptions<RetailDbContext> options, ITenantC
     public DbSet<RetailMembership> Memberships => Set<RetailMembership>();
     public DbSet<RetailMemberProfile> MemberProfiles => Set<RetailMemberProfile>();
     public DbSet<RetailInvite> Invites => Set<RetailInvite>();
+    public DbSet<RetailMallProduct> MallProducts => Set<RetailMallProduct>();
+    public DbSet<RetailMallStock> MallStocks => Set<RetailMallStock>();
 
     /// <summary>
     /// 全局过滤器读取的租户。未解析时为 null —— 过滤器因此匹配空集（fail-closed）。
@@ -101,6 +103,39 @@ public class RetailDbContext(DbContextOptions<RetailDbContext> options, ITenantC
 
             // ★ 邀请同样带租户隔离：A 店看不到 B 店的邀请。
             // 接受邀请的跨租户查找在 InviteService 中显式 IgnoreQueryFilters()。
+            e.HasQueryFilter(x => CurrentTenantId != null && x.TenantId == CurrentTenantId);
+        });
+
+        b.Entity<RetailMallProduct>(e =>
+        {
+            e.ToTable("retail_mall_product");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.Property(x => x.TenantId).IsRequired().HasMaxLength(64);
+            e.Property(x => x.SourceType).IsRequired().HasMaxLength(16);
+            e.Property(x => x.Name).IsRequired().HasMaxLength(256);
+            e.Property(x => x.MainImage).HasMaxLength(512);
+            e.Property(x => x.Price).HasColumnType("decimal(18,2)");
+            e.Property(x => x.CostPrice).HasColumnType("decimal(18,2)");
+            e.Property(x => x.Status).IsRequired().HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.HasIndex(x => new { x.TenantId, x.Status });
+            e.HasIndex(x => new { x.TenantId, x.PlmSkuId }).IsUnique();
+            e.HasQueryFilter(x => CurrentTenantId != null && x.TenantId == CurrentTenantId);
+        });
+
+        b.Entity<RetailMallStock>(e =>
+        {
+            e.ToTable("retail_mall_stock");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.Property(x => x.TenantId).IsRequired().HasMaxLength(64);
+            e.Property(x => x.ProductCode).HasMaxLength(128);
+            e.Property(x => x.AvailableQty).HasColumnType("decimal(18,4)");
+            e.Property(x => x.LockedQty).HasColumnType("decimal(18,4)");
+            e.HasOne(x => x.Product).WithOne(x => x.Stock)
+                .HasForeignKey<RetailMallStock>(x => x.MallProductId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.TenantId, x.MallProductId }).IsUnique();
             e.HasQueryFilter(x => CurrentTenantId != null && x.TenantId == CurrentTenantId);
         });
 
