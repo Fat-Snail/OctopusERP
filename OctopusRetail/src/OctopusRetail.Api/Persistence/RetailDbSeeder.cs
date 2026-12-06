@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace OctopusRetail.Api.Persistence;
@@ -187,10 +188,79 @@ public static class RetailDbSeeder
                     alter.ExecuteNonQuery();
                 }
             }
+
+            // 新增表：EnsureCreated 不会给已存在的库补表，这里幂等自愈（非破坏）
+            EnsureMallSchema(conn);
         }
         finally
         {
             if (opened) conn.Close();
         }
+    }
+
+    /// <summary>
+    /// 商城两张表的幂等自愈。列类型刻意与 EF 在 SQLite 下的实际 DDL 对齐
+    /// （decimal(18,2)/(18,4)、DateTime→TEXT），保证既有库升级后 EF 读写一致。
+    /// </summary>
+    private static void EnsureMallSchema(DbConnection conn)
+    {
+        if (!TableExists(conn, "retail_mall_product"))
+        {
+            Exec(conn, """
+                CREATE TABLE "retail_mall_product" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_retail_mall_product" PRIMARY KEY AUTOINCREMENT,
+                    "TenantId" TEXT NOT NULL,
+                    "SourceType" TEXT NOT NULL,
+                    "PlmProductId" INTEGER NULL,
+                    "PlmSkuId" INTEGER NULL,
+                    "Name" TEXT NOT NULL,
+                    "Description" TEXT NULL,
+                    "MainImage" TEXT NULL,
+                    "Price" decimal(18,2) NOT NULL,
+                    "CostPrice" decimal(18,2) NULL,
+                    "Barcode" TEXT NULL,
+                    "Status" TEXT NOT NULL,
+                    "CreatedBy" TEXT NOT NULL,
+                    "CreatedAt" TEXT NOT NULL,
+                    "UpdatedAt" TEXT NOT NULL
+                )
+                """);
+            Exec(conn, "CREATE UNIQUE INDEX \"IX_retail_mall_product_TenantId_PlmSkuId\" ON \"retail_mall_product\" (\"TenantId\", \"PlmSkuId\")");
+            Exec(conn, "CREATE INDEX \"IX_retail_mall_product_TenantId_Status\" ON \"retail_mall_product\" (\"TenantId\", \"Status\")");
+        }
+
+        if (!TableExists(conn, "retail_mall_stock"))
+        {
+            Exec(conn, """
+                CREATE TABLE "retail_mall_stock" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_retail_mall_stock" PRIMARY KEY AUTOINCREMENT,
+                    "TenantId" TEXT NOT NULL,
+                    "MallProductId" INTEGER NOT NULL,
+                    "WmsInventoryId" INTEGER NULL,
+                    "ProductCode" TEXT NULL,
+                    "AvailableQty" decimal(18,4) NOT NULL,
+                    "LockedQty" decimal(18,4) NOT NULL,
+                    "UpdatedAt" TEXT NOT NULL,
+                    CONSTRAINT "FK_retail_mall_stock_retail_mall_product_MallProductId"
+                        FOREIGN KEY ("MallProductId") REFERENCES "retail_mall_product" ("Id") ON DELETE CASCADE
+                )
+                """);
+            Exec(conn, "CREATE UNIQUE INDEX \"IX_retail_mall_stock_TenantId_MallProductId\" ON \"retail_mall_stock\" (\"TenantId\", \"MallProductId\")");
+        }
+    }
+
+    private static bool TableExists(DbConnection conn, string table)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info(\"{table}\")";
+        using var r = cmd.ExecuteReader();
+        return r.Read();
+    }
+
+    private static void Exec(DbConnection conn, string sql)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
     }
 }
