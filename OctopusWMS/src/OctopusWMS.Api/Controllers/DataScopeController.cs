@@ -15,6 +15,11 @@ public class DataScopeController(DataScopeService svc) : ControllerBase
     public async Task<IActionResult> List([FromQuery] long? userId)
         => Ok(new { code = 200, msg = "ok", data = await svc.GetScopesAsync(userId) });
 
+    /// <summary>V2 P3：当前用户实际生效范围（只读诊断，不改变查询行为）。</summary>
+    [HttpGet("effective")]
+    public async Task<IActionResult> Effective([FromQuery] long? userId)
+        => Ok(new { code = 200, msg = "ok", data = await svc.GetEffectiveScopeAsync(userId) });
+
     [HttpPost]
     public async Task<IActionResult> Upsert([FromBody] WmsUserScope req)
     {

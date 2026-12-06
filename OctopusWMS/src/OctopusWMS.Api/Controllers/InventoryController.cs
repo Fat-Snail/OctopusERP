@@ -13,6 +13,7 @@ namespace OctopusWMS.Api.Controllers;
 public class InventoryController(
     InventoryService svc,
     CrossBorderStockService crossBorderSvc,
+    DataScopeService dataScope,
     IConfiguration config,
     IHostEnvironment env) : ControllerBase
 {
@@ -23,28 +24,29 @@ public class InventoryController(
         [FromQuery] string? stockType, [FromQuery] string? keyword)
     {
         var data = await crossBorderSvc.GetViewAsync(countryCode, warehouseType, stockType, keyword);
-        return Ok(new { code = 200, msg = "ok", data });
+        // V2 P3：scope 仅诊断当前用户范围，不过滤数据
+        return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? keyword, [FromQuery] string? stockType, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
         var data = await svc.GetListAsync(warehouseId, keyword, pageNum, pageSize, stockType);
-        return Ok(new { code = 200, msg = "ok", data });
+        return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 
     [HttpGet("summary")]
     public async Task<IActionResult> Summary()
     {
         var data = await svc.GetSummaryAsync();
-        return Ok(new { code = 200, msg = "ok", data });
+        return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 
     [HttpGet("low-stock")]
     public async Task<IActionResult> LowStock()
     {
         var data = await svc.GetLowStockAsync();
-        return Ok(new { code = 200, msg = "ok", data });
+        return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 
     [HttpPut("{id}/adjust")]
@@ -70,7 +72,7 @@ public class InventoryController(
     public async Task<IActionResult> GetByProducts([FromBody] ByProductsRequest req)
     {
         var data = await svc.GetByProductsAsync(req.ProductIds ?? Array.Empty<long>());
-        return Ok(new { code = 200, msg = "ok", data });
+        return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 
     /// <summary>

@@ -2,10 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { Shield } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
-import { getScopes, upsertScope, deleteScope } from '@/api/permission'
-import type { UserScope } from '@/api/permission'
+import { getScopes, upsertScope, deleteScope, getEffectiveScope } from '@/api/permission'
+import type { EffectiveScope, UserScope } from '@/api/permission'
 
 const rows = ref<UserScope[]>([])
+const effective = ref<EffectiveScope | null>(null)
 const loading = ref(false)
 const errorMsg = ref('')
 const userId = ref<number | undefined>(undefined)
@@ -13,7 +14,10 @@ const form = ref({ umcUserId: 0, scopeType: 'allow', ownerId: undefined as numbe
 
 async function loadData() {
   loading.value = true; errorMsg.value = ''
-  try { rows.value = (await getScopes(userId.value)).rows }
+  try {
+    rows.value = (await getScopes(userId.value)).rows
+    effective.value = await getEffectiveScope(userId.value)
+  }
   catch (e) { errorMsg.value = e instanceof Error ? e.message : '加载失败'; rows.value = [] }
   finally { loading.value = false }
 }
@@ -42,6 +46,24 @@ async function doDelete(id: number) {
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
+
+      <div v-if="effective" class="rounded-[var(--radius-lg)] border border-border bg-card px-4 py-3 text-[12px]">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-medium text-foreground">当前生效范围</span>
+          <span
+            class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium"
+            :class="effective.restricted ? 'bg-primary-soft text-primary-soft-fg' : 'bg-muted text-muted-foreground'"
+          >{{ effective.restricted ? '已配置（仅诊断，不拦截）' : '未配置 = 全量可见' }}</span>
+          <span v-if="effective.userId" class="text-muted-foreground">用户 #{{ effective.userId }}</span>
+        </div>
+        <div v-if="effective.restricted" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+          <span>允许货主：{{ effective.allow.owners.length ? effective.allow.owners.join(', ') : '—' }}</span>
+          <span>允许国家：{{ effective.allow.countries.length ? effective.allow.countries.join(', ') : '—' }}</span>
+          <span>允许仓：{{ effective.allow.warehouses.length ? effective.allow.warehouses.join(', ') : '—' }}</span>
+          <span>拒绝货主：{{ effective.deny.owners.length ? effective.deny.owners.join(', ') : '—' }}</span>
+        </div>
+        <p class="mt-1 text-[11px] text-muted-foreground">{{ effective.note }}</p>
+      </div>
 
       <div class="bg-card border border-border rounded-[var(--radius-lg)] p-4 flex flex-wrap items-end gap-3">
         <div><div class="text-[11px] text-muted-foreground mb-1">用户 ID</div><input v-model.number="form.umcUserId" type="number" class="h-[var(--row-h)] w-24 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" /></div>

@@ -195,11 +195,13 @@ var wmsLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("
 OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, wmsLogger, "WMS", "PLM", "Webhooks:PlmBaseUrl");
 OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, wmsLogger, "WMS", "OMS", "Webhooks:OmsBaseUrl");
 OctopusCommon.Security.CrossSystemStatus.Register(builder.Configuration, wmsLogger, "WMS", "FIN", "Webhooks:FinBaseUrl");
-app.MapGet("/health/cross-system", () => Results.Ok(new
+app.MapGet("/health/cross-system", async (OctopusWMS.Api.Services.DataScopeService dataScope) => Results.Ok(new
 {
     code = 200,
     msg = "ok",
     data = OctopusCommon.Security.CrossSystemStatus.Snapshot("WMS"),
+    // V2 P3：范围只读诊断，不参与健康判定
+    scope = await dataScope.GetEffectiveScopeAsync(),
 })).AllowAnonymous();
 app.Use(async (ctx, next) => { ctx.Request.EnableBuffering(); await next(); });
 app.UseSwagger();

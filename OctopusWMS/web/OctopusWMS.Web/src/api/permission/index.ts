@@ -29,3 +29,25 @@ export async function upsertScope(req: Partial<UserScope>): Promise<UserScope> {
 export async function deleteScope(id: number): Promise<unknown> {
   return unwrap(await http.delete<ApiResponse<unknown>>(`/${id}`))
 }
+
+/** V2 P3：只读诊断，不改变查询结果 */
+export interface ScopeDimension {
+  owners: number[]
+  countries: string[]
+  warehouses: number[]
+  shops: string[]
+}
+
+export interface EffectiveScope {
+  restricted: boolean
+  unrestricted: boolean
+  reason: string
+  userId?: number
+  allow: ScopeDimension
+  deny: ScopeDimension
+  note: string
+}
+
+export async function getEffectiveScope(userId?: number): Promise<EffectiveScope> {
+  return unwrap(await http.get<ApiResponse<EffectiveScope>>('/effective', { params: userId ? { userId } : {} }))
+}
