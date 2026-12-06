@@ -97,6 +97,33 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
         return inv;
     }
 
+    /// <summary>
+    /// 按 PlmProductId 列出可被冻结的库存行（供零售商城按 PLM SKU 定位 InventoryId）。
+    /// </summary>
+    public async Task<List<WmsInventoryRow>> GetRowsByProductAsync(long plmProductId)
+        => await db.Inventories
+            .Where(x => x.PlmProductId == plmProductId)
+            .Select(x => new WmsInventoryRow(x.InventoryId, x.ProductCode,
+                x.Quantity, x.LockedQuantity, x.Quantity - x.LockedQuantity, x.WarehouseId))
+            .ToListAsync();
+
+    /// <summary>
+    /// 增量冻结：在现有 LockedQuantity 上叠加 delta（可负=释放），不覆写他人锁。
+    /// 与 <see cref="FreezeAsync"/>（绝对值语义）区分，供跨系统按增量占用库存。
+    /// </summary>
+    public async Task<WmsInventoryRow?> FreezeDeltaAsync(long inventoryId, decimal delta)
+    {
+        var inv = await db.Inventories.FindAsync(inventoryId);
+        if (inv is null) return null;
+        var target = inv.LockedQuantity + delta;
+        if (target < 0 || target > inv.Quantity) return null;   // 超界
+        inv.LockedQuantity = target;
+        inv.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return new WmsInventoryRow(inv.InventoryId, inv.ProductCode,
+            inv.Quantity, inv.LockedQuantity, inv.Quantity - inv.LockedQuantity, inv.WarehouseId);
+    }
+
     /// <summary>批量按 PlmProductId 汇总库存（跨仓相加；返回 totalQty / availableQty / lockedQty / warehouseCount）</summary>
     public async Task<List<ProductStockSummary>> GetByProductsAsync(IEnumerable<long> productIds)
     {
@@ -255,3 +282,12 @@ public record ProductStockDetail(
     decimal InTransitQty,
     decimal SafetyStock,
     string AgeBucket);
+
+/// <summary>内部接口：单条库存行快照（供零售商城定位与增量冻结）。</summary>
+public record WmsInventoryRow(
+    long InventoryId,
+    string? ProductCode,
+    decimal Quantity,
+    decimal LockedQuantity,
+    decimal AvailableQuantity,
+    long WarehouseId);

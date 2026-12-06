@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -98,8 +99,37 @@ public class InventoryController(
         var data = await svc.GetDetailsByProductAsync(plmProductId);
         return Ok(new { code = 200, msg = "ok", data });
     }
+
+    // ─── 内部接口（供零售商城等子系统调用；X-Internal-Secret 鉴权，非浏览器） ───
+    private string? SharedSecret => InternalApiSecret.Resolve(config, env);
+    private bool InternalAuthorized() =>
+        InternalApiSecret.Matches(Request.Headers["X-Internal-Secret"].FirstOrDefault(), SharedSecret);
+
+    /// <summary>内部：按 PlmProductId 列库存行（供零售商城定位 InventoryId）。</summary>
+    [HttpGet("internal/by-product/{plmProductId:long}")]
+    [AllowAnonymous]
+    public async Task<IActionResult> InternalByProduct(long plmProductId)
+    {
+        if (SharedSecret is null) return StatusCode(403, new { code = 403, msg = "内部接口未配置" });
+        if (!InternalAuthorized()) return Unauthorized(new { code = 401, msg = "无权访问" });
+        var data = await svc.GetRowsByProductAsync(plmProductId);
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>内部：增量冻结/释放库存（delta 可负）。</summary>
+    [HttpPost("internal/{id:long}/freeze-delta")]
+    [AllowAnonymous]
+    public async Task<IActionResult> InternalFreezeDelta(long id, [FromBody] FreezeDeltaRequest req)
+    {
+        if (SharedSecret is null) return StatusCode(403, new { code = 403, msg = "内部接口未配置" });
+        if (!InternalAuthorized()) return Unauthorized(new { code = 401, msg = "无权访问" });
+        var data = await svc.FreezeDeltaAsync(id, req.Delta);
+        if (data is null) return Ok(new { code = 400, msg = "冻结量超界", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data });
+    }
 }
 
 public record AdjustRequest(decimal Delta, string? Reason);
 public record FreezeRequest(decimal LockedQty);
 public record ByProductsRequest(long[] ProductIds);
+public record FreezeDeltaRequest(decimal Delta);
