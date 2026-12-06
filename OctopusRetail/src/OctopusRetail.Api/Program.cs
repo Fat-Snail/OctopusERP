@@ -53,6 +53,9 @@ builder.Services.AddScoped<TenantService>();
 builder.Services.AddScoped<MemberService>();
 // ADR-010：零售建号改为调用 UMC 内部接口，UMC 是唯一用户主数据源
 builder.Services.AddScoped<UmcUserClient>();
+// To-C 商场：跨系统客户端（PLM 商品主数据 HMAC / WMS 库存增量冻结）
+builder.Services.AddScoped<OctopusRetail.Api.Services.PlmClient>();
+builder.Services.AddScoped<OctopusRetail.Api.Services.WmsClient>();
 // M3：Keycloak 受控建号 + group 双写对账
 builder.Services.AddScoped<KeycloakAdminClient>();
 builder.Services.AddScoped<GroupSyncReconciler>();
