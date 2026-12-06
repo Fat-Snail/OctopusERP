@@ -7,6 +7,12 @@ export interface OutboundItemRow {
   sku: string | null
   quantity: number
   unit: string | null
+  /** 后端实体字段（列表/详情实际返回），保留旧字段兼容历史调用 */
+  requestedQty?: number
+  shippedQty?: number
+  spec?: string | null
+  skuCode?: string | null
+  locationId?: number | null
 }
 
 export interface OutboundListRow {
@@ -19,6 +25,10 @@ export interface OutboundListRow {
   shippedAt: string | null
   remark: string | null
   createdAt: string
+  /** V2 P1：由 WMS 后端聚合 UMC 用户主数据，UMC 不可达时为 null */
+  createdByName?: string | null
+  createdByDept?: string | null
+  createdByDisplay?: string | null
 }
 
 export interface OutboundDetail extends OutboundListRow {

@@ -11,9 +11,37 @@ import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus, X, Settings2 } from '@lucide/vue'
-import { getOutboundList } from '@/api/outbound'
-import type { OutboundListRow, OutboundStatus } from '@/api/outbound/types'
+import { getOutboundList, getOutboundById } from '@/api/outbound'
+import type { OutboundDetail, OutboundListRow, OutboundStatus } from '@/api/outbound/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import UserBadge from '@/components/app/UserBadge.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
+
+// V2 P2：出库单明细 → PLM 商品详情
+const detailOpen = ref(false)
+const detailLoading = ref(false)
+const detail = ref<OutboundDetail | null>(null)
+const drawerOpen = ref(false)
+const drawerProductId = ref<number | null>(null)
+
+async function openDetail(id: number) {
+  detailOpen.value = true
+  detailLoading.value = true
+  detail.value = null
+  try {
+    detail.value = await getOutboundById(id)
+  } catch {
+    detail.value = null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+function openProduct(id: number | null | undefined) {
+  if (!id) return
+  drawerProductId.value = id
+  drawerOpen.value = true
+}
 
 const rows = ref<OutboundListRow[]>([])
 const total = ref(0)
@@ -122,10 +150,28 @@ const columns = columnHelper.columns([
     header: '出库时间',
     cell: info => h('span', { class: 'text-muted-foreground' }, info.getValue() ? info.getValue()!.slice(0, 10) : '—'),
   }),
+  columnHelper.accessor('createdByDisplay', {
+    id: 'createdByDisplay',
+    header: '创建人',
+    cell: info => h(UserBadge, {
+      display: info.getValue(),
+      name: info.row.original.createdByName,
+      dept: info.row.original.createdByDept,
+    }),
+  }),
   columnHelper.accessor('createdAt', {
     id: 'createdAt',
     header: '创建时间',
     cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, info.getValue().slice(0, 10)),
+  }),
+  columnHelper.accessor('outboundId', {
+    id: 'detail',
+    header: '明细',
+    cell: info => h('button', {
+      class: 'border-0 bg-transparent p-0 cursor-pointer text-[11px] text-primary hover:underline',
+      onClick: () => openDetail(info.getValue()),
+    }, '查看商品'),
+    enableHiding: false,
   }),
 ])
 
@@ -254,5 +300,49 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
         >下一页</button>
       </div>
     </div>
+
+    <div v-if="detailOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="detailOpen = false">
+      <div class="w-full max-w-2xl bg-card border border-border rounded-[var(--radius-lg)] shadow-xl">
+        <div class="flex items-center justify-between px-5 py-3.5 border-b border-border">
+          <h2 class="text-[15px] font-semibold text-foreground">出库明细 · {{ detail?.outboundCode || '加载中…' }}</h2>
+          <button class="border-0 bg-transparent cursor-pointer text-muted-foreground" @click="detailOpen = false"><X :size="16" /></button>
+        </div>
+        <div class="p-5">
+          <div v-if="detailLoading" class="py-6 text-center text-[12px] text-muted-foreground">加载中…</div>
+          <table v-else class="w-full border-collapse text-[12px]">
+            <thead>
+              <tr class="bg-[var(--subtle)] text-[11px] text-muted-foreground">
+                <th class="text-left px-3 py-2 font-medium border-b border-border">商品</th>
+                <th class="text-left px-3 py-2 font-medium border-b border-border">规格</th>
+                <th class="text-right px-3 py-2 font-medium border-b border-border">需求</th>
+                <th class="text-right px-3 py-2 font-medium border-b border-border">已发</th>
+                <th class="text-left px-3 py-2 font-medium border-b border-border">单位</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in detail?.items ?? []" :key="item.itemId" class="border-b border-border last:border-0">
+                <td class="px-3 py-2">
+                  <button
+                    class="border-0 bg-transparent p-0 cursor-pointer text-left text-foreground hover:text-primary hover:underline disabled:cursor-default disabled:hover:text-foreground disabled:hover:no-underline"
+                    :disabled="!item.plmProductId"
+                    :title="item.plmProductId ? '查看 PLM 商品详情' : '该明细未关联 PLM 商品'"
+                    @click="openProduct(item.plmProductId)"
+                  >{{ item.productName }}</button>
+                </td>
+                <td class="px-3 py-2 text-muted-foreground">{{ item.spec || '—' }}</td>
+                <td class="px-3 py-2 text-right font-mono-tnum">{{ item.requestedQty ?? item.quantity ?? '—' }}</td>
+                <td class="px-3 py-2 text-right font-mono-tnum">{{ item.shippedQty ?? '—' }}</td>
+                <td class="px-3 py-2 text-muted-foreground">{{ item.unit || '—' }}</td>
+              </tr>
+              <tr v-if="!detail?.items?.length">
+                <td colspan="5" class="px-3 py-8 text-center text-muted-foreground">暂无明细</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <ProductDetailDrawer :open="drawerOpen" :product-id="drawerProductId" @close="drawerOpen = false" />
   </div>
 </template>

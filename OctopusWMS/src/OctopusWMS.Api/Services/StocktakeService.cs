@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
-public class StocktakeService(WmsDbContext db, StockLedgerService ledger)
+public class StocktakeService(WmsDbContext db, StockLedgerService ledger, UmcUserService umc)
 {
     public async Task<object> GetListAsync(long? warehouseId, string? status, int pageNum, int pageSize, string? stockType = null)
     {
@@ -15,11 +16,16 @@ public class StocktakeService(WmsDbContext db, StockLedgerService ledger)
 
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        await umc.FillOperatorsAsync(list);
         return new { rows = list, total };
     }
 
-    public async Task<WmsStocktake?> GetByIdAsync(long id) =>
-        await db.Stocktakes.Include(x => x.Items).Include(x => x.Warehouse).FirstOrDefaultAsync(x => x.StocktakeId == id);
+    public async Task<WmsStocktake?> GetByIdAsync(long id)
+    {
+        var task = await db.Stocktakes.Include(x => x.Items).Include(x => x.Warehouse).FirstOrDefaultAsync(x => x.StocktakeId == id);
+        if (task is not null) await umc.FillOperatorsAsync([task]);
+        return task;
+    }
 
     public async Task<WmsStocktake> CreateAsync(long warehouseId, string? remark, long userId, string? stockType = null)
     {

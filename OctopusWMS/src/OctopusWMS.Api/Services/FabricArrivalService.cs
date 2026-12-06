@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
-public class FabricArrivalService(WmsDbContext db, WebhookSender webhook)
+public class FabricArrivalService(WmsDbContext db, WebhookSender webhook, UmcUserService umc)
 {
     public async Task<object> ListAsync(string? status, long? mesScheduleId, long? mesOrderId, int pageNum, int pageSize)
     {
@@ -16,11 +17,16 @@ public class FabricArrivalService(WmsDbContext db, WebhookSender webhook)
         var rows = await q.OrderByDescending(x => x.CreatedAt)
             .Skip((pageNum - 1) * pageSize).Take(pageSize)
             .ToListAsync();
+        await umc.FillOperatorsAsync(rows);
         return new { rows, total };
     }
 
-    public async Task<WmsFabricArrival?> GetByIdAsync(long id) =>
-        await db.FabricArrivals.FindAsync(id);
+    public async Task<WmsFabricArrival?> GetByIdAsync(long id)
+    {
+        var arrival = await db.FabricArrivals.FindAsync(id);
+        if (arrival is not null) await umc.FillOperatorsAsync([arrival]);
+        return arrival;
+    }
 
     public async Task<WmsFabricArrival> CreateAsync(WmsFabricArrival req, long createdBy)
     {

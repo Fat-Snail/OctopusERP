@@ -1,12 +1,14 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusOMS.Api.Persistence;
 
 namespace OctopusOMS.Api.Services;
 
 public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConfiguration config,
-    ILogger<OrderService> logger, OrderRuleService rules, InventoryRuleService inventory, RiskService risk)
+    ILogger<OrderService> logger, OrderRuleService rules, InventoryRuleService inventory, RiskService risk,
+    UmcUserService umc)
 {
     public async Task<(List<OmsOrder> rows, int total)> GetListAsync(long? shopId, string? status, int pageNum, int pageSize)
     {
@@ -15,11 +17,16 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         if (!string.IsNullOrEmpty(status)) q = q.Where(x => x.Status == status);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.OrderDate).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        await umc.FillOperatorsAsync(rows);
         return (rows, total);
     }
 
-    public async Task<OmsOrder?> GetByIdAsync(long id) =>
-        await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OrderId == id);
+    public async Task<OmsOrder?> GetByIdAsync(long id)
+    {
+        var order = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OrderId == id);
+        if (order is not null) await umc.FillOperatorsAsync([order]);
+        return order;
+    }
 
     /// <summary>从渠道平台拉单（或人工录入），并执行 FR-04 订单规则</summary>
     public async Task<(OmsOrder? order, string? error)> CreateAsync(CreateOrderInput input, long createdBy)

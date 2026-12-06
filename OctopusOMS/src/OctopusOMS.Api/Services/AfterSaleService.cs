@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusOMS.Api.Persistence;
 
 namespace OctopusOMS.Api.Services;
@@ -8,7 +9,7 @@ namespace OctopusOMS.Api.Services;
 /// FR-07 售后流程状态机：退款 / 退货 / 换货 / 补发四种类型的完整流转，
 /// 并与订单状态、库存账、财务凭证号联动。每次状态变更写 oms_after_sale_audit 追加审计。
 /// </summary>
-public class AfterSaleService(OmsDbContext db)
+public class AfterSaleService(OmsDbContext db, UmcUserService umc)
 {
     private static readonly string[] AllowedTypes = ["refund", "return", "exchange", "supplement"];
 
@@ -33,11 +34,17 @@ public class AfterSaleService(OmsDbContext db)
         var q = db.AfterSales.Include(x => x.Items).AsQueryable();
         if (!string.IsNullOrEmpty(status)) q = q.Where(x => x.Status == status);
         if (!string.IsNullOrEmpty(type)) q = q.Where(x => x.AfterSaleType == type);
-        return await q.OrderByDescending(x => x.CreatedAt).ToListAsync();
+        var rows = await q.OrderByDescending(x => x.CreatedAt).ToListAsync();
+        await umc.FillOperatorsAsync(rows);
+        return rows;
     }
 
-    public Task<OmsAfterSale?> GetAsync(long id) =>
-        db.AfterSales.Include(x => x.Items).FirstOrDefaultAsync(x => x.AfterSaleId == id);
+    public async Task<OmsAfterSale?> GetAsync(long id)
+    {
+        var row = await db.AfterSales.Include(x => x.Items).FirstOrDefaultAsync(x => x.AfterSaleId == id);
+        if (row is not null) await umc.FillOperatorsAsync([row]);
+        return row;
+    }
 
     public async Task<List<OmsAfterSaleAudit>> AuditAsync(long id) =>
         await db.AfterSaleAudits.Where(x => x.AfterSaleId == id)

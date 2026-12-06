@@ -9,10 +9,38 @@ import {
 } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
-import { Plus } from '@lucide/vue'
-import { getStocktakeList, createStocktake, applyStocktakeDiff } from '@/api/stocktake'
-import type { StocktakeListRow, StocktakeStatus } from '@/api/stocktake/types'
+import { Plus, X } from '@lucide/vue'
+import { getStocktakeList, getStocktakeById, createStocktake, applyStocktakeDiff } from '@/api/stocktake'
+import type { StocktakeDetail, StocktakeListRow, StocktakeStatus } from '@/api/stocktake/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import UserBadge from '@/components/app/UserBadge.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
+
+// V2 P2：盘点明细 → PLM 商品详情
+const detailOpen = ref(false)
+const detailLoading = ref(false)
+const detail = ref<StocktakeDetail | null>(null)
+const drawerOpen = ref(false)
+const drawerProductId = ref<number | null>(null)
+
+async function openDetail(id: number) {
+  detailOpen.value = true
+  detailLoading.value = true
+  detail.value = null
+  try {
+    detail.value = await getStocktakeById(id)
+  } catch {
+    detail.value = null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+function openProduct(id: number | null | undefined) {
+  if (!id) return
+  drawerProductId.value = id
+  drawerOpen.value = true
+}
 
 const rows = ref<StocktakeListRow[]>([])
 const total = ref(0)
@@ -98,9 +126,27 @@ const columns = columnHelper.columns([
     header: '备注',
     cell: info => h('span', { class: 'text-muted-foreground' }, info.getValue() ?? '—'),
   }),
+  columnHelper.accessor('createdByDisplay', {
+    id: 'createdByDisplay',
+    header: '创建人',
+    cell: info => h(UserBadge, {
+      display: info.getValue(),
+      name: info.row.original.createdByName,
+      dept: info.row.original.createdByDept,
+    }),
+  }),
   columnHelper.accessor('createdAt', {
     header: '创建时间',
     cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, info.getValue().slice(0, 10)),
+  }),
+  columnHelper.accessor('stocktakeId', {
+    id: 'detail',
+    header: '明细',
+    cell: info => h('button', {
+      class: 'border-0 bg-transparent p-0 cursor-pointer text-[11px] text-primary hover:underline',
+      onClick: () => openDetail(info.getValue()),
+    }, '查看商品'),
+    enableHiding: false,
   }),
 ])
 
@@ -187,5 +233,48 @@ const table = useTable({
         </div>
       </div>
     </div>
+    <div v-if="detailOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="detailOpen = false">
+      <div class="w-full max-w-2xl bg-card border border-border rounded-[var(--radius-lg)] shadow-xl">
+        <div class="flex items-center justify-between px-5 py-3.5 border-b border-border">
+          <h2 class="text-[15px] font-semibold text-foreground">盘点明细 · {{ detail?.stocktakeCode || '加载中…' }}</h2>
+          <button class="border-0 bg-transparent cursor-pointer text-muted-foreground" @click="detailOpen = false"><X :size="16" /></button>
+        </div>
+        <div class="p-5">
+          <div v-if="detailLoading" class="py-6 text-center text-[12px] text-muted-foreground">加载中…</div>
+          <table v-else class="w-full border-collapse text-[12px]">
+            <thead>
+              <tr class="bg-[var(--subtle)] text-[11px] text-muted-foreground">
+                <th class="text-left px-3 py-2 font-medium border-b border-border">商品</th>
+                <th class="text-left px-3 py-2 font-medium border-b border-border">规格</th>
+                <th class="text-right px-3 py-2 font-medium border-b border-border">账面</th>
+                <th class="text-right px-3 py-2 font-medium border-b border-border">实盘</th>
+                <th class="text-right px-3 py-2 font-medium border-b border-border">差异</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in detail?.items ?? []" :key="item.itemId" class="border-b border-border last:border-0">
+                <td class="px-3 py-2">
+                  <button
+                    class="border-0 bg-transparent p-0 cursor-pointer text-left text-foreground hover:text-primary hover:underline disabled:cursor-default disabled:hover:text-foreground disabled:hover:no-underline"
+                    :disabled="!item.plmProductId"
+                    :title="item.plmProductId ? '查看 PLM 商品详情' : '该明细未关联 PLM 商品'"
+                    @click="openProduct(item.plmProductId)"
+                  >{{ item.productName }}</button>
+                </td>
+                <td class="px-3 py-2 text-muted-foreground">{{ item.spec || '—' }}</td>
+                <td class="px-3 py-2 text-right font-mono-tnum">{{ item.bookQty ?? item.systemQuantity ?? '—' }}</td>
+                <td class="px-3 py-2 text-right font-mono-tnum">{{ item.actualQty ?? item.actualQuantity ?? '—' }}</td>
+                <td class="px-3 py-2 text-right font-mono-tnum">{{ item.diffQty ?? item.difference ?? '—' }}</td>
+              </tr>
+              <tr v-if="!detail?.items?.length">
+                <td colspan="5" class="px-3 py-8 text-center text-muted-foreground">暂无明细</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <ProductDetailDrawer :open="drawerOpen" :product-id="drawerProductId" @close="drawerOpen = false" />
   </div>
 </template>

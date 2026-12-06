@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using OctopusCommon.Services;
+
 namespace OctopusOMS.Api.Persistence;
 
 /// <summary>渠道：淘宝/天猫/京东/拼多多/抖音/Shopify/Amazon</summary>
@@ -29,7 +32,7 @@ public class OmsShop
 }
 
 /// <summary>外部订单（拉取自渠道平台或人工录入）</summary>
-public class OmsOrder
+public class OmsOrder : IOperatorStamped
 {
     public long OrderId { get; set; }
     public string OrderNo { get; set; } = string.Empty;
@@ -74,6 +77,9 @@ public class OmsOrder
     public string? TrackingStatus { get; set; }
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
@@ -114,7 +120,7 @@ public class OmsSkuMapping
 }
 
 /// <summary>售后单（退/换/补/退款）</summary>
-public class OmsAfterSale
+public class OmsAfterSale : IOperatorStamped
 {
     public long AfterSaleId { get; set; }
     public string AfterSaleNo { get; set; } = string.Empty;
@@ -137,6 +143,9 @@ public class OmsAfterSale
     /// <summary>CB-29 退货授权：关联 WMS RMA 单号（海外仓本地退货地址/预约/入库）</summary>
     public string? WmsRmaNo { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ApprovedAt { get; set; }
     public DateTime? CompletedAt { get; set; }

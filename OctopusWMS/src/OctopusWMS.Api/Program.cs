@@ -65,6 +65,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 builder.Services.AddHttpClient();
+// V2 P1：操作人展示统一从 UMC 读取（只读、3s 超时、失败降级为「未知用户」）
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcUserService>>(),
+    "WMS"));
 builder.Services.AddScoped<WebhookSender>();
 
 // 限流：固定窗口 100次/分钟/IP

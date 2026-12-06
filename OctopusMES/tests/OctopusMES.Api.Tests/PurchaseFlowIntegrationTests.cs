@@ -51,7 +51,8 @@ public class PurchaseFlowIntegrationTests : IClassFixture<MesTestFactory>
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MesDbContext>();
-        var svc = new PurchaseOrderService(db, new FakeOaFlowClient(999));
+        var umc = scope.ServiceProvider.GetRequiredService<OctopusCommon.Services.UmcUserService>();
+        var svc = new PurchaseOrderService(db, new FakeOaFlowClient(999), umc);
 
         var po = await svc.CreateAsync(new MesPurchaseOrder
         {
@@ -72,7 +73,8 @@ public class PurchaseFlowIntegrationTests : IClassFixture<MesTestFactory>
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MesDbContext>();
-        var svc = new PurchaseOrderService(db, new FakeOaFlowClient(null));
+        var umc = scope.ServiceProvider.GetRequiredService<OctopusCommon.Services.UmcUserService>();
+        var svc = new PurchaseOrderService(db, new FakeOaFlowClient(null), umc);
 
         var po = await svc.CreateAsync(new MesPurchaseOrder
         {

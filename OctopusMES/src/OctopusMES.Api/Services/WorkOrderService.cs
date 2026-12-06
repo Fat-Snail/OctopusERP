@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusMES.Api.Persistence;
 
 namespace OctopusMES.Api.Services;
 
-public class WorkOrderService(MesDbContext db, WebhookSender webhook)
+public class WorkOrderService(MesDbContext db, WebhookSender webhook, UmcUserService umc)
 {
     public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
     {
@@ -12,11 +13,16 @@ public class WorkOrderService(MesDbContext db, WebhookSender webhook)
 
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        await umc.FillOperatorsAsync(list);
         return new { rows = list, total };
     }
 
-    public async Task<MesWorkOrder?> GetByIdAsync(long id) =>
-        await db.WorkOrders.Include(x => x.Processes).FirstOrDefaultAsync(x => x.WorkOrderId == id);
+    public async Task<MesWorkOrder?> GetByIdAsync(long id)
+    {
+        var order = await db.WorkOrders.Include(x => x.Processes).FirstOrDefaultAsync(x => x.WorkOrderId == id);
+        if (order is not null) await umc.FillOperatorsAsync([order]);
+        return order;
+    }
 
     public async Task<MesWorkOrder> CreateAsync(MesWorkOrder req, long userId)
     {

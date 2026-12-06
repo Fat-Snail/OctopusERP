@@ -14,6 +14,7 @@ import { Plus, X, Settings2 } from '@lucide/vue'
 import { getPurchaseList } from '@/api/purchase'
 import type { PurchaseListRow, PurchaseStatus } from '@/api/purchase/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import UserBadge from '@/components/app/UserBadge.vue'
 
 const rows = ref<PurchaseListRow[]>([])
 const total = ref(0)
@@ -132,6 +133,15 @@ const columns = columnHelper.columns([
     id: 'expectedDate',
     header: '预计到货',
     cell: info => h('span', { class: 'text-muted-foreground' }, info.getValue() ? info.getValue()!.slice(0, 10) : '—'),
+  }),
+  columnHelper.accessor('createdByDisplay', {
+    id: 'createdByDisplay',
+    header: '创建人',
+    cell: info => h(UserBadge, {
+      display: info.getValue(),
+      name: info.row.original.createdByName,
+      dept: info.row.original.createdByDept,
+    }),
   }),
   columnHelper.accessor('createdAt', {
     id: 'createdAt',

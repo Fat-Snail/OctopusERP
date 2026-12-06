@@ -14,6 +14,7 @@ import { Plus, X, Settings2 } from '@lucide/vue'
 import { getWorkOrderList } from '@/api/workorder'
 import type { WorkOrderListRow, WorkOrderStatus } from '@/api/workorder/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 
 const rows = ref<WorkOrderListRow[]>([])
@@ -146,6 +147,15 @@ const columns = columnHelper.columns([
     id: 'plannedEndDate',
     header: '计划完成',
     cell: info => h('span', { class: 'text-muted-foreground' }, info.getValue() ? info.getValue()!.slice(0, 10) : '—'),
+  }),
+  columnHelper.accessor('createdByDisplay', {
+    id: 'createdByDisplay',
+    header: '创建人',
+    cell: info => h(UserBadge, {
+      display: info.getValue(),
+      name: info.row.original.createdByName,
+      dept: info.row.original.createdByDept,
+    }),
   }),
 ])
 

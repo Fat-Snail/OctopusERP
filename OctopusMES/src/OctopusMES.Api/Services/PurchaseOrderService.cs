@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusMES.Api.Persistence;
 
 namespace OctopusMES.Api.Services;
 
-public class PurchaseOrderService(MesDbContext db, IOaFlowClient oaFlow)
+public class PurchaseOrderService(MesDbContext db, IOaFlowClient oaFlow, UmcUserService umc)
 {
     public async Task<object> GetListAsync(string? status, long? supplierId, int pageNum, int pageSize)
     {
@@ -13,11 +14,16 @@ public class PurchaseOrderService(MesDbContext db, IOaFlowClient oaFlow)
 
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        await umc.FillOperatorsAsync(list);
         return new { rows = list, total };
     }
 
-    public async Task<MesPurchaseOrder?> GetByIdAsync(long id) =>
-        await db.PurchaseOrders.Include(x => x.Items).Include(x => x.Supplier).FirstOrDefaultAsync(x => x.PurchaseId == id);
+    public async Task<MesPurchaseOrder?> GetByIdAsync(long id)
+    {
+        var order = await db.PurchaseOrders.Include(x => x.Items).Include(x => x.Supplier).FirstOrDefaultAsync(x => x.PurchaseId == id);
+        if (order is not null) await umc.FillOperatorsAsync([order]);
+        return order;
+    }
 
     public async Task<MesPurchaseOrder> CreateAsync(MesPurchaseOrder req, long userId)
     {

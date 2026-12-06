@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
-public class InboundService(WmsDbContext db, StockLedgerService ledger)
+public class InboundService(WmsDbContext db, StockLedgerService ledger, UmcUserService umc)
 {
     public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
     {
@@ -13,11 +14,16 @@ public class InboundService(WmsDbContext db, StockLedgerService ledger)
 
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        await umc.FillOperatorsAsync(list);
         return new { rows = list, total };
     }
 
-    public async Task<WmsInboundOrder?> GetByIdAsync(long id) =>
-        await db.InboundOrders.Include(x => x.Items).Include(x => x.Warehouse).FirstOrDefaultAsync(x => x.InboundId == id);
+    public async Task<WmsInboundOrder?> GetByIdAsync(long id)
+    {
+        var order = await db.InboundOrders.Include(x => x.Items).Include(x => x.Warehouse).FirstOrDefaultAsync(x => x.InboundId == id);
+        if (order is not null) await umc.FillOperatorsAsync([order]);
+        return order;
+    }
 
     public async Task<WmsInboundOrder> CreateAsync(WmsInboundOrder req, long userId)
     {

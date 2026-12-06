@@ -22,6 +22,10 @@ export interface PurchaseListRow {
   wmsInboundOrderId: number | null
   expectedDate: string | null
   createdAt: string
+  /** V2 P1：由 MES 后端聚合 UMC 用户主数据，UMC 不可达时为 null */
+  createdByName?: string | null
+  createdByDept?: string | null
+  createdByDisplay?: string | null
 }
 
 export interface PurchaseDetail extends PurchaseListRow {

@@ -8,6 +8,12 @@ export interface StocktakeItemRow {
   systemQuantity: number
   actualQuantity: number | null
   difference: number | null
+  /** 后端实体字段（列表/详情实际返回），保留旧字段兼容历史调用 */
+  bookQty?: number
+  actualQty?: number
+  diffQty?: number
+  spec?: string | null
+  unit?: string | null
 }
 
 export interface StocktakeListRow {
@@ -20,6 +26,10 @@ export interface StocktakeListRow {
   completedAt: string | null
   remark: string | null
   createdAt: string
+  /** V2 P1：由 WMS 后端聚合 UMC 用户主数据，UMC 不可达时为 null */
+  createdByName?: string | null
+  createdByDept?: string | null
+  createdByDisplay?: string | null
 }
 
 export interface StocktakeDetail extends StocktakeListRow {

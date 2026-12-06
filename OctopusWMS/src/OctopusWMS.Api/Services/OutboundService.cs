@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusWMS.Api.Persistence;
 using System.Text.Json;
 
 namespace OctopusWMS.Api.Services;
 
-public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedgerService ledger)
+public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedgerService ledger, UmcUserService umc)
 {
     /// <summary>CB-20 申报快照：每个明细对应的 HS Code / 中英文申报名 / 申报价值。</summary>
     public record DeclareLine(long? PlmProductId, string ProductName, decimal Qty, string? HsCode, string? DeclareNameEn, decimal DeclareValue);
@@ -83,11 +84,16 @@ public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedger
 
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        await umc.FillOperatorsAsync(list);
         return new { rows = list, total };
     }
 
-    public async Task<WmsOutboundOrder?> GetByIdAsync(long id) =>
-        await db.OutboundOrders.Include(x => x.Items).Include(x => x.Warehouse).FirstOrDefaultAsync(x => x.OutboundId == id);
+    public async Task<WmsOutboundOrder?> GetByIdAsync(long id)
+    {
+        var order = await db.OutboundOrders.Include(x => x.Items).Include(x => x.Warehouse).FirstOrDefaultAsync(x => x.OutboundId == id);
+        if (order is not null) await umc.FillOperatorsAsync([order]);
+        return order;
+    }
 
     public async Task<WmsOutboundOrder> CreateAsync(WmsOutboundOrder req, long userId)
     {

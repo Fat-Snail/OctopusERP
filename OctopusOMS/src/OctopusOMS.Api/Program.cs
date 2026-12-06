@@ -58,6 +58,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 builder.Services.AddHttpClient();
+// V2 P1：操作人展示统一从 UMC 读取（只读、3s 超时、失败降级为「未知用户」）
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcUserService>>(),
+    "OMS"));
 // 淘宝开放平台（TOP）：凭证缺失时自动仿真；填入 AppKey/AppSecret/Session 即切换真实 API
 builder.Services.AddHttpClient(nameof(TaobaoAdapter), c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.Configure<TaobaoOptions>(builder.Configuration.GetSection("Taobao"));

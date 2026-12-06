@@ -69,6 +69,12 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddHttpClient();
+// V2 P1：操作人展示统一从 UMC 读取（只读、3s 超时、失败降级为「未知用户」）
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcUserService>>(),
+    "MES"));
 builder.Services.AddScoped<WebhookSender>();
 builder.Services.AddScoped<PlmProductService>();
 builder.Services.AddScoped<IOaFlowClient, HttpOaFlowClient>();

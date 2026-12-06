@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
 /// <summary>P11：库内移库 + 跨仓调拨</summary>
-public class MovementService(WmsDbContext db, StockLedgerService ledger)
+public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUserService umc)
 {
     /// <summary>库内移库（同仓库不同库位）</summary>
     public async Task<(WmsInventory? toInventory, string? error)> MoveAsync(long inventoryId, long toLocationId, decimal quantity)
@@ -155,6 +156,8 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger)
     {
         var q = db.Transfers.AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
-        return await q.OrderByDescending(x => x.CreatedAt).ToListAsync();
+        var rows = await q.OrderByDescending(x => x.CreatedAt).ToListAsync();
+        await umc.FillOperatorsAsync(rows);
+        return rows;
     }
 }

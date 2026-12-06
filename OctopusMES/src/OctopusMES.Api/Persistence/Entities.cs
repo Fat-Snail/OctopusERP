@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using OctopusCommon.Services;
+
 namespace OctopusMES.Api.Persistence;
 
 public class MesSyncUser
@@ -34,7 +37,7 @@ public class MesSupplier
     public List<MesPurchaseOrder> PurchaseOrders { get; set; } = new();
 }
 
-public class MesPurchaseOrder
+public class MesPurchaseOrder : IOperatorStamped
 {
     public long PurchaseId { get; set; }
     public string PurchaseCode { get; set; } = string.Empty;
@@ -47,6 +50,9 @@ public class MesPurchaseOrder
     public long? WmsInboundOrderId { get; set; }
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
@@ -70,7 +76,7 @@ public class MesPurchaseItem
     public MesPurchaseOrder? PurchaseOrder { get; set; }
 }
 
-public class MesWorkOrder
+public class MesWorkOrder : IOperatorStamped
 {
     public long WorkOrderId { get; set; }
     public string WorkOrderCode { get; set; } = string.Empty;
@@ -88,6 +94,9 @@ public class MesWorkOrder
     public string? WorkshopName { get; set; }
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

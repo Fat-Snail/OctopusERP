@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using OctopusCommon.Services;
+
 namespace OctopusWMS.Api.Persistence;
 
 public class WmsSyncUser
@@ -271,7 +274,7 @@ public class WmsInventory
 }
 
 // P11：跨仓调拨单（三段式：出库 → 在途 → 入库）
-public class WmsTransfer
+public class WmsTransfer : IOperatorStamped
 {
     public long TransferId { get; set; }
     public string TransferCode { get; set; } = string.Empty;
@@ -285,12 +288,15 @@ public class WmsTransfer
     public string Status { get; set; } = "pending";
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ShippedAt { get; set; }
     public DateTime? ReceivedAt { get; set; }
 }
 
-public class WmsInboundOrder
+public class WmsInboundOrder : IOperatorStamped
 {
     public long InboundId { get; set; }
     public string InboundCode { get; set; } = string.Empty;
@@ -304,6 +310,9 @@ public class WmsInboundOrder
     public string? Supplier { get; set; }
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ReceivedAt { get; set; }
 
@@ -326,7 +335,7 @@ public class WmsInboundItem
     public WmsInboundOrder? Inbound { get; set; }
 }
 
-public class WmsOutboundOrder
+public class WmsOutboundOrder : IOperatorStamped
 {
     public long OutboundId { get; set; }
     public string OutboundCode { get; set; } = string.Empty;
@@ -356,6 +365,9 @@ public class WmsOutboundOrder
     public decimal EstimatedTaxAmount { get; set; }
     public string? TaxQuoteJson { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ShippedAt { get; set; }
     // CB-36 履约时效：承诺天数 + 妥投时间（由面单回写），用于看板时效对比
@@ -394,7 +406,7 @@ public class WmsOutboundItem
     public WmsOutboundOrder? Outbound { get; set; }
 }
 
-public class WmsStocktake
+public class WmsStocktake : IOperatorStamped
 {
     public long StocktakeId { get; set; }
     public string StocktakeCode { get; set; } = string.Empty;
@@ -403,6 +415,9 @@ public class WmsStocktake
     public string Status { get; set; } = "draft";
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
 
@@ -446,7 +461,7 @@ public class WmsFabricInventory
 }
 
 // 服装行业：回布登记（关联 MES 排程）
-public class WmsFabricArrival
+public class WmsFabricArrival : IOperatorStamped
 {
     public long ArrivalId { get; set; }
     public string ArrivalCode { get; set; } = string.Empty;
@@ -465,6 +480,9 @@ public class WmsFabricArrival
     public string Status { get; set; } = "pending";
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
+    [NotMapped] public string? CreatedByName { get; set; }
+    [NotMapped] public string? CreatedByDept { get; set; }
+    [NotMapped] public string? CreatedByDisplay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

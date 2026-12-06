@@ -88,6 +88,7 @@ export async function pushStock(shopId: number, items: { channelSkuCode: string;
 export interface OrderItem {
   itemId: number
   channelSkuCode: string
+  plmProductId: number | null
   productName: string
   spec: string | null
   quantity: number
@@ -116,6 +117,10 @@ export interface Order {
   remark: string | null
   shop?: Shop | null
   items?: OrderItem[]
+  /** V2 P1：由 OMS 后端聚合 UMC 用户主数据，UMC 不可达时为 null */
+  createdByName?: string | null
+  createdByDept?: string | null
+  createdByDisplay?: string | null
 }
 
 export async function getOrders(params: { shopId?: number; status?: string; pageNum: number; pageSize: number }): Promise<PagedResult<Order>> {
@@ -410,6 +415,10 @@ export interface AfterSale {
   completedAt: string | null
   items?: AfterSaleItem[]
   createdAt: string
+  /** V2 P1：由 OMS 后端聚合 UMC 用户主数据，UMC 不可达时为 null */
+  createdByName?: string | null
+  createdByDept?: string | null
+  createdByDisplay?: string | null
 }
 
 export interface AfterSaleAudit {
