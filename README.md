@@ -8,7 +8,7 @@
 [![.NET](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com)
 [![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs)](https://vuejs.org)
 [![OpenIddict](https://img.shields.io/badge/OpenIddict-7.x-blue)](https://github.com/openiddict/openiddict-core)
-[![Aspire](https://img.shields.io/badge/Aspire-13.6.1-512BD4?logo=dotnet)](https://learn.microsoft.com/aspire)
+[![Aspire](https://img.shields.io/badge/Aspire-17.0.1-512BD4?logo=dotnet)](https://learn.microsoft.com/aspire)
 [![Tests](https://img.shields.io/badge/Tests-688%20passing-brightgreen)](#测试覆盖)
 [![CI](https://img.shields.io/badge/CI-10%20services%20%C3%97%207%20frontends-blue)](#持续集成)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
@@ -142,7 +142,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 | Microsoft.*（ASP.NET Core / EF Core 等） | 11.0.0 | 与 `net11.0` 对齐；EF Core 11 **仅**提供 `net11.0` 目标 |
 | Swashbuckle.AspNetCore | 11.0.1 | — |
 | OpenIddict | 7.8.0 | 目标框架最高 `net10.0`，在 net11 下以兼容模式引用 |
-| Aspire.Hosting.* | 13.6.1 | ⚠️ Aspire 13.6.x 官方只到 `net10.0`；AppHost 虽已在 net11 编译通过，运行时编排建议单独回归 |
+| Aspire.Hosting.* | 17.0.1 | 最低要求 `net10.0`，本项目 `net11.0` 满足；AppHost 本机与 Linux 容器均编译通过 |
 | TypeScript（前端） | 5.9.3 | ⏸ 受 `vue-tsc` 阻塞，见下 |
 
 **上游阻塞项**（本轮实测确认，未强行绕过）：
@@ -150,8 +150,8 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 | 项 | 状态 | 证据 / 原因 |
 |---|---|---|
 | `MySql.EntityFrameworkCore` 无稳定 11.x | ⏸ 保持 10.0.12 | 上游最新稳定版仅到 `10.0.12`（配 EF Core 10）；11.x 只有 `11.0.0-preview`，按"零预发布"策略保留稳定版，编译可通过、运行时待验证 |
-| `Aspire.Hosting.Keycloak` 只有 preview | ⏸ 保持 `13.6.1-preview` | 该包从未发布稳定版；且 Aspire 全家族要求同版本，故本轮 Aspire 家族整体不升 |
-| Aspire 13.6.1 安全公告 | ⚠️ 已知 | `Aspire.Dashboard.Sdk`（严重）/`Aspire.Hosting`（高）存在 NU1903/NU1904 公告。它们是**本地编排工具**、非部署产物；根治需升到 13.6.5，会连带 Keycloak 包到 preview，待策略确认 |
+| `Aspire.Hosting.Keycloak` 只有 preview | ⏸ 保持 `17.0.1-preview.1.26602.2` | 该包从未发布稳定版；preview 版本须与 Aspire 家族主版本一致（由 AppHost csproj 的 `AspireKeycloakVersion` 统一管理） |
+| Aspire 13.6.1 安全公告（NU1903/NU1904） | ✅ 已解决 | 13.6.1 时代的 `Aspire.Dashboard.Sdk`（严重）/`Aspire.Hosting`（高）公告已在 17.0.0 升级时消除，17.0.1 延续 |
 | TypeScript 7 | ⏸ 保持 5.9.3 | `latest` 已是 7.0.2，但 `vue-tsc` 3.3.x 通过 `typescript/lib/tsc` 子路径加载编译器，TS 7 已移除该导出 → `vue-tsc` 直接崩溃（`ERR_PACKAGE_PATH_NOT_EXPORTED`）。待 `vue-tsc` 兼容 TS 7 后再升；TS 6.0.3 可运行但需迁移 `baseUrl` |
 | SixLabors.ImageSharp 商业授权 | ⚠️ 待处理 | 4.x 构建提示 `Release builds require a valid license`。**Debug 可继续，Release 生产构建需要商业授权**（既有问题） |
 
@@ -161,7 +161,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 
 | 技术 | 用途 |
 |------|------|
-| .NET Aspire 13.x | 一键启动编排 + 可观测性 Dashboard（:15256） |
+| .NET Aspire 17.0.1 | 一键启动编排 + 可观测性 Dashboard（:15256） |
 | Docker Compose | 容器化部署（Keycloak + PostgreSQL） |
 | Qdrant | 向量数据库（PLM 以图搜商品，gRPC :6334） |
 | PostgreSQL 17 | Keycloak 的持久化存储（容器内） |
