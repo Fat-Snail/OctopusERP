@@ -74,9 +74,23 @@ public class MallService(
     {
         if (req.LockQty <= 0) throw new MallException("锁定库存必须大于 0");
 
-        // 幂等：同租户同 PlmSkuId 已上架则直接返回
+        // 幂等：同租户同 PlmSkuId 已上架则直接返回；若历史数据缺主图（早期版本没存），顺手补上
         var existing = await db.MallProducts.FirstOrDefaultAsync(x => x.PlmSkuId == req.PlmSkuId, ct);
-        if (existing != null) return existing;
+        if (existing != null)
+        {
+            if (string.IsNullOrEmpty(existing.MainImage))
+            {
+                var plm0 = await plm.GetProductAsync(req.PlmProductId, ct);
+                if (plm0 != null)
+                {
+                    if (!string.IsNullOrEmpty(plm0.MainImage)) existing.MainImage = plm0.MainImage;
+                    if (string.IsNullOrEmpty(existing.Description)) existing.Description = plm0.Description;
+                    existing.UpdatedAt = Now;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
+            return existing;
+        }
 
         var product = await plm.GetProductAsync(req.PlmProductId, ct)
             ?? throw new MallException("PLM 商品不存在或不可达");
@@ -97,6 +111,7 @@ public class MallService(
             TenantId = Tenant, SourceType = "plm",
             PlmProductId = req.PlmProductId, PlmSkuId = req.PlmSkuId,
             Name = string.IsNullOrWhiteSpace(req.Name) ? sku.SkuCode : req.Name!.Trim(),
+            MainImage = product.MainImage, Description = product.Description,
             Price = req.Price, Barcode = sku.Barcode, CostPrice = sku.CostPrice,
             Status = "listed", CreatedBy = Sub, CreatedAt = Now, UpdatedAt = Now,
         };

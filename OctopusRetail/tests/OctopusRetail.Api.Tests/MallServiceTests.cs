@@ -39,7 +39,7 @@ public class MallServiceTests
         new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
     private static HttpResponseMessage PlmOk() => Json(
-        """{"code":200,"msg":"ok","data":[{"productId":5,"productName":"测试品","skus":[{"skuId":7,"skuCode":"S7","price":10,"costPrice":6}]}]}""");
+        """{"code":200,"msg":"ok","data":[{"productId":5,"productName":"测试品","mainImage":"http://img/x.png","description":"演示描述","skus":[{"skuId":7,"skuCode":"S7","price":10,"costPrice":6}]}]}""");
 
     private static HttpResponseMessage WmsRows() => Json(
         """{"code":200,"msg":"ok","data":[{"inventoryId":11,"productCode":"S7","quantity":100,"lockedQuantity":0,"availableQuantity":100,"warehouseId":1}]}""");
@@ -151,6 +151,7 @@ public class MallServiceTests
 
         p.SourceType.Should().Be("plm");
         p.Status.Should().Be("listed");
+        p.MainImage.Should().Be("http://img/x.png");   // 主图随 PLM 上架一起存下
         var stock = db.MallStocks.First(s => s.MallProductId == p.Id);
         stock.WmsInventoryId.Should().Be(11);
         stock.LockedQty.Should().Be(30m);
@@ -230,5 +231,28 @@ public class MallServiceTests
         sel!.Skus.Should().ContainSingle();
         sel.Skus[0].SkuCode.Should().Be("S7");
         sel.Skus[0].Available.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task ListFromPlm_PatchesMissingImage_OnRelist()
+    {
+        var (svc, db, conn, _) = Build("t_shanghai_001", DefaultResponder);
+        using var __ = conn;
+
+        // 模拟历史数据：已有同 PlmSkuId 的商品，但当时没存主图
+        db.MallProducts.Add(new RetailMallProduct
+        {
+            TenantId = "t_shanghai_001", SourceType = "plm", PlmProductId = 5, PlmSkuId = 7,
+            Name = "旧商品", Price = 20m, MainImage = null, Status = "listed", CreatedBy = "x",
+            CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var p = await svc.ListFromPlmAsync(new ListFromPlmRequest
+        { PlmProductId = 5, PlmSkuId = 7, Price = 20m, LockQty = 30m });
+
+        // 幂等命中已有行，但顺手补上了 PLM 主图，且没有重复建商品
+        p.MainImage.Should().Be("http://img/x.png");
+        db.MallProducts.Count().Should().Be(1);
     }
 }
