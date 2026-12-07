@@ -19,19 +19,22 @@ public class UserController : ControllerBase
     private readonly KeycloakUserSyncDispatcher _keycloakSync;
     private readonly RetailProfileSyncService _retailProfile;
     private readonly IDistributedCache _cache;
+    private readonly MenuCacheInvalidator _menuCache;
 
     public UserController(
         ApplicationDbContext context,
         UserSyncService syncService,
         KeycloakUserSyncDispatcher keycloakSync,
         RetailProfileSyncService retailProfile,
-        IDistributedCache cache)
+        IDistributedCache cache,
+        MenuCacheInvalidator menuCache)
     {
         _context = context;
         _syncService = syncService;
         _keycloakSync = keycloakSync;
         _retailProfile = retailProfile;
         _cache = cache;
+        _menuCache = menuCache;
     }
 
     private async Task SyncUserToOAAsync(User user)
@@ -100,6 +103,7 @@ public class UserController : ControllerBase
 
     /// <summary>分页查询用户列表</summary>
     [HttpGet("list")]
+    [HasPermission("system:user:list")]
     public ApiResponse<PagedResult<UserResponse>> GetList(
         [FromQuery] string? userName,
         [FromQuery] string? phoneNumber,
@@ -139,6 +143,7 @@ public class UserController : ControllerBase
 
     /// <summary>根据用户ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("system:user:list")]
     public ApiResponse<UserResponse> GetById(long id)
     {
         var u = _context.Users.FirstOrDefault(u => u.UserId == id);
@@ -301,6 +306,7 @@ public class UserController : ControllerBase
 
     /// <summary>查询用户已绑定角色</summary>
     [HttpGet("authRole/{userId:long}")]
+    [HasPermission("system:user:list")]
     public ApiResponse<object> GetAuthRole(long userId)
     {
         var u = _context.Users.FirstOrDefault(u => u.UserId == userId);
@@ -343,6 +349,8 @@ public class UserController : ControllerBase
         foreach (var rid in roleIds.Split(',').Select(long.Parse))
             _context.UserRoles.Add(new UserRole { UserId = userId, RoleId = rid });
         _context.SaveChanges();
+        AccountController.InvalidateUserPermsCache(_cache, userId);
+        _menuCache.Invalidate();
         return ApiResponse<object?>.Success(null, "授权成功");
     }
 
@@ -399,6 +407,7 @@ public class UserController : ControllerBase
 
     /// <summary>下载用户导入模板</summary>
     [HttpGet("importTemplate")]
+    [HasPermission("system:user:import")]
     public IActionResult ImportTemplate()
     {
         using var wb = new XLWorkbook();
@@ -501,6 +510,7 @@ public class UserController : ControllerBase
     /// 一个用户可能同时出现在多家公司的不同部门中。
     /// </remarks>
     [HttpGet("{userId:long}/depts")]
+    [HasPermission("system:user:list")]
     public ApiResponse<object> GetUserDepts(long userId)
     {
         var u = _context.Users.FirstOrDefault(u => u.UserId == userId);

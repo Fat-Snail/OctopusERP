@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusUMC.Api.Attributes;
 using OctopusUMC.Api.DTOs;
 using OctopusUMC.Core.Domain.Entities;
 using OctopusUMC.Infrastructure.Persistence;
@@ -7,6 +9,7 @@ namespace OctopusUMC.Api.Controllers;
 
 /// <summary>OIDC 接入应用管理接口</summary>
 [ApiController]
+[Authorize]
 [Route("api/tool/client")]
 public class OidcClientController : ControllerBase
 {
@@ -27,6 +30,7 @@ public class OidcClientController : ControllerBase
 
     /// <summary>分页查询接入应用列表</summary>
     [HttpGet("list")]
+    [HasPermission("tool:client:list")]
     public ApiResponse<PagedResult<OidcClientResponse>> GetList(
         [FromQuery] string? clientName,
         [FromQuery] int? status,
@@ -46,6 +50,7 @@ public class OidcClientController : ControllerBase
 
     /// <summary>根据应用ID获取详情</summary>
     [HttpGet("{id}")]
+    [HasPermission("tool:client:list")]
     public ApiResponse<OidcClientResponse> GetById(string id)
     {
         var c = _context.OidcClients.FirstOrDefault(c => c.Id == id);
@@ -55,6 +60,7 @@ public class OidcClientController : ControllerBase
 
     /// <summary>新增接入应用</summary>
     [HttpPost]
+    [HasPermission("tool:client:add")]
     public ApiResponse<OidcClientResponse> Create([FromBody] CreateOidcClientRequest req)
     {
         if (_context.OidcClients.Any(c => c.ClientId == req.ClientId))
@@ -78,6 +84,7 @@ public class OidcClientController : ControllerBase
 
     /// <summary>修改接入应用</summary>
     [HttpPut]
+    [HasPermission("tool:client:edit")]
     public ApiResponse<OidcClientResponse> Update([FromBody] UpdateOidcClientRequest req)
     {
         var c = _context.OidcClients.FirstOrDefault(c => c.Id == req.Id);
@@ -94,6 +101,7 @@ public class OidcClientController : ControllerBase
 
     /// <summary>删除接入应用</summary>
     [HttpDelete("{id}")]
+    [HasPermission("tool:client:delete")]
     public ApiResponse<object?> Delete(string id)
     {
         var client = _context.OidcClients.FirstOrDefault(c => c.Id == id);

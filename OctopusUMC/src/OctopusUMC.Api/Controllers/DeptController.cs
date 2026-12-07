@@ -51,6 +51,7 @@ public class DeptController : ControllerBase
 
     /// <summary>获取部门树形结构</summary>
     [HttpGet("tree")]
+    [HasPermission("system:dept:list")]
     public ApiResponse<List<DeptResponse>> GetTree()
     {
         var all = _context.Depts.ToList().Select(MapDept).ToList();
@@ -59,6 +60,7 @@ public class DeptController : ControllerBase
 
     /// <summary>获取部门平铺列表（支持条件筛选）</summary>
     [HttpGet("list")]
+    [HasPermission("system:dept:list")]
     public ApiResponse<List<DeptResponse>> GetList(
         [FromQuery] string? deptName,
         [FromQuery] int? status)
@@ -73,6 +75,7 @@ public class DeptController : ControllerBase
 
     /// <summary>根据ID获取部门详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("system:dept:list")]
     public ApiResponse<DeptResponse> GetById(long id)
     {
         var d = _context.Depts.FirstOrDefault(d => d.DeptId == id);
@@ -82,6 +85,7 @@ public class DeptController : ControllerBase
 
     /// <summary>获取排除指定节点的部门树（编辑时防止自循环）</summary>
     [HttpGet("exclude/{id:long}")]
+    [HasPermission("system:dept:list")]
     public ApiResponse<List<DeptResponse>> GetExclude(long id)
     {
         var all = _context.Depts

@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
+using OctopusUMC.Api.Attributes;
 using OctopusUMC.Api.DTOs;
 using OctopusUMC.Core.Domain.Entities;
 using OctopusUMC.Infrastructure.Persistence;
@@ -33,6 +35,7 @@ public class ConfigController : ControllerBase
 
     /// <summary>分页查询配置列表</summary>
     [HttpGet("list")]
+    [HasPermission("system:config:list")]
     public ApiResponse<PagedResult<ConfigResponse>> GetList(
         [FromQuery] string? configName,
         [FromQuery] string? configKey,
@@ -52,6 +55,7 @@ public class ConfigController : ControllerBase
 
     /// <summary>根据配置ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("system:config:list")]
     public ApiResponse<ConfigResponse> GetById(long id)
     {
         var c = _context.Configs.FirstOrDefault(c => c.ConfigId == id);
@@ -61,6 +65,7 @@ public class ConfigController : ControllerBase
 
     /// <summary>根据配置Key获取配置值（结果缓存10分钟）</summary>
     [HttpGet("key/{configKey}")]
+    [HasPermission("system:config:list")]
     public ApiResponse<string> GetByKey(string configKey)
     {
         if (_cache.TryGetValue(CacheKeyPrefix + configKey, out string? cached))
@@ -75,6 +80,7 @@ public class ConfigController : ControllerBase
 
     /// <summary>刷新配置缓存</summary>
     [HttpPut("refreshCache")]
+    [HasPermission("system:config:edit")]
     public ApiResponse<object?> RefreshCache()
     {
         var allKeys = _context.Configs.Select(c => c.ConfigKey).ToList();
@@ -85,6 +91,7 @@ public class ConfigController : ControllerBase
 
     /// <summary>新增系统配置</summary>
     [HttpPost]
+    [HasPermission("system:config:add")]
     public ApiResponse<ConfigResponse> Create([FromBody] CreateConfigRequest req)
     {
         if (_context.Configs.Any(c => c.ConfigKey == req.ConfigKey))
@@ -106,6 +113,7 @@ public class ConfigController : ControllerBase
 
     /// <summary>修改系统配置</summary>
     [HttpPut]
+    [HasPermission("system:config:edit")]
     public ApiResponse<ConfigResponse> Update([FromBody] UpdateConfigRequest req)
     {
         var c = _context.Configs.FirstOrDefault(c => c.ConfigId == req.ConfigId);
@@ -122,6 +130,7 @@ public class ConfigController : ControllerBase
 
     /// <summary>批量删除配置（逗号分隔ID）</summary>
     [HttpDelete("{ids}")]
+    [HasPermission("system:config:delete")]
     public ApiResponse<object?> Delete(string ids)
     {
         var idList = ids.Split(',').Select(long.Parse).ToList();

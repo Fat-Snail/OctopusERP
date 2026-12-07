@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Distributed;
 using OctopusUMC.Api.Attributes;
 using OctopusUMC.Api.DTOs;
+using OctopusUMC.Api.Services;
 using OctopusUMC.Core.Domain.Entities;
 using OctopusUMC.Infrastructure.Persistence;
 
@@ -14,10 +15,12 @@ public class RoleController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
     private readonly IDistributedCache _cache;
-    public RoleController(ApplicationDbContext context, IDistributedCache cache)
+    private readonly MenuCacheInvalidator _menuCache;
+    public RoleController(ApplicationDbContext context, IDistributedCache cache, MenuCacheInvalidator menuCache)
     {
         _context = context;
         _cache = cache;
+        _menuCache = menuCache;
     }
 
     private RoleResponse MapRole(Role r) => new()
@@ -36,6 +39,7 @@ public class RoleController : ControllerBase
 
     /// <summary>分页查询角色列表</summary>
     [HttpGet("list")]
+    [HasPermission("system:role:list")]
     public ApiResponse<PagedResult<RoleResponse>> GetList(
         [FromQuery] string? roleName,
         [FromQuery] string? roleKey,
@@ -61,6 +65,7 @@ public class RoleController : ControllerBase
 
     /// <summary>根据角色ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("system:role:list")]
     public ApiResponse<RoleResponse> GetById(long id)
     {
         var r = _context.Roles.FirstOrDefault(r => r.RoleId == id);
@@ -94,6 +99,7 @@ public class RoleController : ControllerBase
         foreach (var menuId in req.MenuIds)
             _context.RoleMenus.Add(new RoleMenu { RoleId = role.RoleId, MenuId = menuId });
         _context.SaveChanges();
+        _menuCache.Invalidate();
 
         return ApiResponse<RoleResponse>.Success(MapRole(role), "新增成功");
     }
@@ -125,6 +131,7 @@ public class RoleController : ControllerBase
         var userIds = _context.UserRoles.Where(ur => ur.RoleId == req.RoleId).Select(ur => ur.UserId).ToList();
         foreach (var uid in userIds)
             AccountController.InvalidateUserPermsCache(_cache, uid);
+        _menuCache.Invalidate();
 
         return ApiResponse<RoleResponse>.Success(MapRole(r), "修改成功");
     }
@@ -152,6 +159,7 @@ public class RoleController : ControllerBase
         _context.SaveChanges();
         foreach (var uid in affectedUserIds)
             AccountController.InvalidateUserPermsCache(_cache, uid);
+        _menuCache.Invalidate();
         return ApiResponse<object?>.Success(null, "删除成功");
     }
 
@@ -178,6 +186,7 @@ public class RoleController : ControllerBase
         foreach (var menuId in req.MenuIds)
             _context.RoleMenus.Add(new RoleMenu { RoleId = req.RoleId, MenuId = menuId });
         _context.SaveChanges();
+        _menuCache.Invalidate();
         return ApiResponse<object?>.Success(null, "菜单权限设置成功");
     }
 

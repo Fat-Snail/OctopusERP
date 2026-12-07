@@ -53,7 +53,7 @@ public class TestAuthHandler(
                 .Distinct()
                 .ToList();
             permissions = db.Menus
-                .Where(m => menuIds.Contains(m.MenuId) && m.MenuType == "F"
+                .Where(m => menuIds.Contains(m.MenuId) && m.MenuType != "M"
                          && m.Permission != null && m.Permission != "")
                 .Select(m => m.Permission!)
                 .Distinct()

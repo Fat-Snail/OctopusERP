@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using OctopusUMC.Api.Attributes;
 using OctopusUMC.Api.DTOs;
 using OctopusUMC.Api.Hubs;
 using OctopusUMC.Api.Services;
@@ -25,6 +27,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>在线用户列表（SignalR Hub 实时数据）</summary>
     [HttpGet("online/list")]
+    [HasPermission("monitor:online:list")]
     public ApiResponse<PagedResult<OnlineUserResponse>> GetOnlineUsers(
         [FromQuery] string? userName,
         [FromQuery] string? ipaddr,
@@ -59,6 +62,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>强制下线（SignalR 通知客户端断开连接）</summary>
     [HttpDelete("online/{connectionId}")]
+    [HasPermission("monitor:online:forceLogout")]
     public async Task<ApiResponse<object?>> ForceLogout(string connectionId)
     {
         if (!_onlineUserService.TryRemove(connectionId))
@@ -69,6 +73,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>工作台概览数据</summary>
     [HttpGet("dashboard")]
+    [Authorize]
     public ApiResponse<DashboardSummaryResponse> GetDashboard()
     {
         var today = DateTime.UtcNow.Date;
@@ -83,6 +88,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>服务器信息（读取真实运行时数据）</summary>
     [HttpGet("server")]
+    [HasPermission("monitor:server:list")]
     public ApiResponse<ServerInfoResponse> GetServerInfo()
     {
         var process = System.Diagnostics.Process.GetCurrentProcess();
@@ -109,6 +115,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>操作日志列表</summary>
     [HttpGet("operlog/list")]
+    [HasPermission("monitor:operlog:list")]
     public ApiResponse<PagedResult<OperLogResponse>> GetOperLogs(
         [FromQuery] string? title,
         [FromQuery] string? operName,
@@ -142,6 +149,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>批量删除操作日志</summary>
     [HttpDelete("operlog/{ids}")]
+    [HasPermission("monitor:operlog:delete")]
     public ApiResponse<object?> DeleteOperLogs(string ids)
     {
         var idList = ids.Split(',').Select(long.Parse).ToList();
@@ -153,6 +161,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>清空操作日志</summary>
     [HttpDelete("operlog/clean")]
+    [HasPermission("monitor:operlog:delete")]
     public ApiResponse<object?> CleanOperLogs()
     {
         var all = _context.OperLogs.ToList();
@@ -163,6 +172,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>访问日志列表</summary>
     [HttpGet("logininfor/list")]
+    [HasPermission("monitor:logininfor:list")]
     public ApiResponse<PagedResult<LoginfoResponse>> GetLoginInfos(
         [FromQuery] string? userName,
         [FromQuery] int? status,
@@ -191,6 +201,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>批量删除访问日志</summary>
     [HttpDelete("logininfor/{ids}")]
+    [HasPermission("monitor:logininfor:delete")]
     public ApiResponse<object?> DeleteLoginInfos(string ids)
     {
         var idList = ids.Split(',').Select(long.Parse).ToList();
@@ -202,6 +213,7 @@ public class MonitorController : ControllerBase
 
     /// <summary>清空访问日志</summary>
     [HttpDelete("logininfor/clean")]
+    [HasPermission("monitor:logininfor:delete")]
     public ApiResponse<object?> CleanLoginInfos()
     {
         var all = _context.LoginInfos.ToList();

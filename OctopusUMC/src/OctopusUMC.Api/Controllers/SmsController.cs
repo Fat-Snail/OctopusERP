@@ -47,6 +47,8 @@ public class SmsController(SmsService sms, IOptions<SmsSettings> options) : Cont
 
     /// <summary>查询发送记录（需认证，手机号已脱敏存储）</summary>
     [HttpGet("records")]
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [OctopusUMC.Api.Attributes.HasPermission("monitor:sms:list")]
     public async Task<ApiResponse<object?>> Records([FromQuery] string? phone, [FromQuery] string? bizType, [FromQuery] int take = 200)
     {
         var rows = await sms.GetRecordsAsync(phone, bizType, take);

@@ -78,8 +78,12 @@ public class AccountController : ControllerBase
                 .Select(rm => rm.MenuId)
                 .Distinct()
                 .ToList();
+            // C（菜单/页面）与 F（按钮）都可能携带权限串，例如页面的 system:user:list
+            // 与按钮的 system:user:add。两类都要收集，否则「能进页面但列表 403」。
             permissions = _context.Menus
-                .Where(m => menuIds.Contains(m.MenuId) && m.MenuType == "F" && m.Permission != null && m.Permission != "")
+                .Where(m => menuIds.Contains(m.MenuId)
+                            && m.MenuType != "M"
+                            && m.Permission != null && m.Permission != "")
                 .Select(m => m.Permission!)
                 .Distinct()
                 .ToList();

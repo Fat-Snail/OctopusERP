@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusUMC.Api.Attributes;
 using OctopusUMC.Api.DTOs;
 using OctopusUMC.Core.Domain.Entities;
 using OctopusUMC.Infrastructure.Persistence;
@@ -36,6 +38,7 @@ public class FileController : ControllerBase
 
     /// <summary>分页查询文件列表</summary>
     [HttpGet("list")]
+    [HasPermission("system:file:list")]
     public ApiResponse<PagedResult<OssFileResponse>> GetList(
         [FromQuery] string? fileName,
         [FromQuery] string? fileSuffix,
@@ -58,6 +61,7 @@ public class FileController : ControllerBase
 
     /// <summary>根据文件ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("system:file:list")]
     public ApiResponse<OssFileResponse> GetById(long id)
     {
         var f = _context.OssFiles.FirstOrDefault(f => f.OssId == id);
@@ -67,6 +71,7 @@ public class FileController : ControllerBase
 
     /// <summary>上传文件（multipart/form-data）</summary>
     [HttpPost("upload")]
+    [Authorize]
     [RequestSizeLimit(50 * 1024 * 1024)] // 50 MB
     public async Task<ApiResponse<OssFileResponse>> Upload(IFormFile file)
     {
@@ -101,11 +106,13 @@ public class FileController : ControllerBase
 
     /// <summary>通用上传入口（同 /upload，兼容前端 /common/upload 路径）</summary>
     [HttpPost("/api/common/upload")]
+    [Authorize]
     [RequestSizeLimit(50 * 1024 * 1024)]
     public Task<ApiResponse<OssFileResponse>> CommonUpload(IFormFile file) => Upload(file);
 
     /// <summary>下载文件（通过存储文件名）</summary>
     [HttpGet("download/{storedName}")]
+    [Authorize]
     public IActionResult Download(string storedName)
     {
         // 阻止路径穿越
@@ -121,6 +128,7 @@ public class FileController : ControllerBase
 
     /// <summary>批量删除文件记录（逗号分隔ID，同时删除磁盘文件）</summary>
     [HttpDelete("{ids}")]
+    [HasPermission("system:file:delete")]
     public ApiResponse<object?> Delete(string ids)
     {
         var idList = ids.Split(',').Select(long.Parse).ToList();

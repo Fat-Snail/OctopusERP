@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusUMC.Api.Attributes;
 using OctopusUMC.Api.DTOs;
 using OctopusUMC.Api.Services;
 using OctopusUMC.Core.Domain.Entities;
@@ -33,6 +35,7 @@ public class JobController : ControllerBase
 
     /// <summary>分页查询任务列表</summary>
     [HttpGet("list")]
+    [HasPermission("monitor:job:list")]
     public ApiResponse<PagedResult<JobResponse>> GetList(
         [FromQuery] string? jobName,
         [FromQuery] string? jobGroup,
@@ -55,6 +58,7 @@ public class JobController : ControllerBase
 
     /// <summary>根据任务ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("monitor:job:list")]
     public ApiResponse<JobResponse> GetById(long id)
     {
         var j = _context.Jobs.FirstOrDefault(j => j.JobId == id);
@@ -64,6 +68,7 @@ public class JobController : ControllerBase
 
     /// <summary>新增任务</summary>
     [HttpPost]
+    [HasPermission("monitor:job:add")]
     public ApiResponse<JobResponse> Create([FromBody] CreateJobRequest req)
     {
         var job = new Job
@@ -83,6 +88,7 @@ public class JobController : ControllerBase
 
     /// <summary>修改任务</summary>
     [HttpPut]
+    [HasPermission("monitor:job:edit")]
     public ApiResponse<JobResponse> Update([FromBody] UpdateJobRequest req)
     {
         var j = _context.Jobs.FirstOrDefault(j => j.JobId == req.JobId);
@@ -99,6 +105,7 @@ public class JobController : ControllerBase
 
     /// <summary>批量删除任务（逗号分隔ID）</summary>
     [HttpDelete("{ids}")]
+    [HasPermission("monitor:job:delete")]
     public ApiResponse<object?> Delete(string ids)
     {
         var idList = ids.Split(',').Select(long.Parse).ToList();
@@ -112,6 +119,7 @@ public class JobController : ControllerBase
 
     /// <summary>修改任务状态（启用/停用）</summary>
     [HttpPut("status")]
+    [HasPermission("monitor:job:edit")]
     public ApiResponse<object?> UpdateStatus([FromBody] UpdateStatusRequest req)
     {
         var j = _context.Jobs.FirstOrDefault(j => j.JobId == req.UserId);
@@ -123,6 +131,7 @@ public class JobController : ControllerBase
 
     /// <summary>立即触发一次任务</summary>
     [HttpPut("run/{id:long}")]
+    [HasPermission("monitor:job:edit")]
     public async Task<ApiResponse<object?>> Run(long id)
     {
         var j = _context.Jobs.FirstOrDefault(j => j.JobId == id);
@@ -133,6 +142,7 @@ public class JobController : ControllerBase
 
     /// <summary>暂停任务</summary>
     [HttpPut("pause/{id:long}")]
+    [HasPermission("monitor:job:edit")]
     public ApiResponse<object?> Pause(long id)
     {
         var j = _context.Jobs.FirstOrDefault(j => j.JobId == id);
@@ -144,6 +154,7 @@ public class JobController : ControllerBase
 
     /// <summary>恢复任务</summary>
     [HttpPut("resume/{id:long}")]
+    [HasPermission("monitor:job:edit")]
     public ApiResponse<object?> Resume(long id)
     {
         var j = _context.Jobs.FirstOrDefault(j => j.JobId == id);
@@ -155,6 +166,7 @@ public class JobController : ControllerBase
 
     /// <summary>查询任务执行日志</summary>
     [HttpGet("log/list")]
+    [HasPermission("monitor:job:list")]
     public ApiResponse<PagedResult<JobLogResponse>> GetLogs(
         [FromQuery] long? jobId,
         [FromQuery] int? status,
@@ -186,6 +198,7 @@ public class JobController : ControllerBase
 
     /// <summary>清空任务日志</summary>
     [HttpDelete("log/clean")]
+    [HasPermission("monitor:job:delete")]
     public ApiResponse<object?> CleanLogs()
     {
         _context.JobLogs.RemoveRange(_context.JobLogs.ToList());

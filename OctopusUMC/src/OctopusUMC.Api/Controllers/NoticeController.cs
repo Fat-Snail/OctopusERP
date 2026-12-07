@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using OctopusUMC.Api.Attributes;
@@ -55,6 +56,7 @@ public class NoticeController : ControllerBase
 
     /// <summary>分页查询公告列表</summary>
     [HttpGet("list")]
+    [Authorize]
     public ApiResponse<PagedResult<NoticeResponse>> GetList(
         [FromQuery] string? noticeTitle,
         [FromQuery] string? noticeType,
@@ -77,6 +79,7 @@ public class NoticeController : ControllerBase
 
     /// <summary>根据公告ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [Authorize]
     public ApiResponse<NoticeResponse> GetById(long id)
     {
         var n = _context.Notices.FirstOrDefault(n => n.NoticeId == id);
@@ -87,6 +90,7 @@ public class NoticeController : ControllerBase
     /// <summary>新增公告</summary>
     [Log("公告管理-新增")]
     [HttpPost]
+    [HasPermission("system:notice:add")]
     public ApiResponse<NoticeResponse> Create([FromBody] CreateNoticeRequest req)
     {
         var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? "admin";
@@ -111,6 +115,7 @@ public class NoticeController : ControllerBase
     /// <summary>修改公告</summary>
     [Log("公告管理-修改")]
     [HttpPut]
+    [HasPermission("system:notice:edit")]
     public ApiResponse<NoticeResponse> Update([FromBody] UpdateNoticeRequest req)
     {
         var n = _context.Notices.FirstOrDefault(n => n.NoticeId == req.NoticeId);
@@ -130,6 +135,7 @@ public class NoticeController : ControllerBase
     /// <summary>批量删除公告（逗号分隔ID）</summary>
     [Log("公告管理-删除")]
     [HttpDelete("{ids}")]
+    [HasPermission("system:notice:delete")]
     public ApiResponse<object?> Delete(string ids)
     {
         var idList = ids.Split(',').Select(long.Parse).ToList();

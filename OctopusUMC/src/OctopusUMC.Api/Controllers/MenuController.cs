@@ -1,8 +1,12 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Distributed;
+using OctopusUMC.Api.Attributes;
 using OctopusUMC.Api.DTOs;
+using OctopusUMC.Api.Services;
 using OctopusUMC.Core.Domain.Entities;
 using OctopusUMC.Infrastructure.Persistence;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace OctopusUMC.Api.Controllers;
@@ -14,6 +18,7 @@ public class MenuController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
     private readonly IDistributedCache _cache;
+    private readonly MenuCacheInvalidator _invalidator;
     private const string CacheKeyTree = "umc:menu:tree";
     private static readonly DistributedCacheEntryOptions _treeCacheOpt = new()
     {
@@ -21,10 +26,11 @@ public class MenuController : ControllerBase
         AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30),
     };
 
-    public MenuController(ApplicationDbContext context, IDistributedCache cache)
+    public MenuController(ApplicationDbContext context, IDistributedCache cache, MenuCacheInvalidator invalidator)
     {
         _context = context;
         _cache = cache;
+        _invalidator = invalidator;
     }
 
     private MenuResponse MapMenu(Menu m) => new()
@@ -52,6 +58,7 @@ public class MenuController : ControllerBase
 
     /// <summary>获取菜单树形结构（5min 分布式缓存）</summary>
     [HttpGet("tree")]
+    [HasPermission("system:menu:list")]
     public async Task<ApiResponse<List<MenuResponse>>> GetTree()
     {
         var cached = await _cache.GetStringAsync(CacheKeyTree);
@@ -67,10 +74,77 @@ public class MenuController : ControllerBase
     }
 
     /// <summary>失效菜单树缓存（CRUD 内部调用）</summary>
-    private void InvalidateMenuTreeCache() => _cache.Remove(CacheKeyTree);
+    private void InvalidateMenuTreeCache() => _invalidator.Invalidate();
+
+    /// <summary>
+    /// 当前登录用户可见的菜单树（M 目录 + C 页面，不含 F 按钮）。
+    /// admin 返回全量；其他角色仅返回被 RoleMenu 授权的菜单，并自动补全父目录。
+    /// 供前端侧边栏渲染——「谁能看到哪些页面」以这里为准。
+    /// </summary>
+    [HttpGet("my-routes")]
+    [Authorize]
+    public async Task<ApiResponse<List<MenuResponse>>> GetMyRoutes()
+    {
+        var userId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
+        var isAdmin = User.IsInRole("admin");
+        var cacheKey = $"umc:menu:routes:{_invalidator.CurrentVersion()}:{userId}";
+
+        var cached = await _cache.GetStringAsync(cacheKey);
+        if (!string.IsNullOrEmpty(cached))
+        {
+            var hit = JsonSerializer.Deserialize<List<MenuResponse>>(cached);
+            if (hit != null) return ApiResponse<List<MenuResponse>>.Success(hit);
+        }
+
+        var pages = _context.Menus
+            .Where(m => m.Status == 1 && m.Visible && m.MenuType != "F")
+            .OrderBy(m => m.OrderNum)
+            .ToList();
+
+        if (!isAdmin)
+        {
+            var roleIds = _context.UserRoles.Where(ur => ur.UserId == userId)
+                .Select(ur => ur.RoleId).Distinct().ToList();
+            var grantedIds = _context.RoleMenus.Where(rm => roleIds.Contains(rm.RoleId))
+                .Select(rm => rm.MenuId).Distinct().ToHashSet();
+
+            var byId = pages.ToDictionary(m => m.MenuId);
+            var keep = pages.Where(m => grantedIds.Contains(m.MenuId))
+                .Select(m => m.MenuId).ToHashSet();
+
+            // 补全父目录，否则子页面挂在一个看不见的父节点上
+            foreach (var id in keep.ToList())
+            {
+                var parentId = byId[id].ParentId;
+                while (parentId != 0 && byId.TryGetValue(parentId, out var pm) && keep.Add(parentId))
+                    parentId = pm.ParentId;
+            }
+
+            pages = pages.Where(m => keep.Contains(m.MenuId)).ToList();
+        }
+
+        var tree = BuildTree(pages.Select(MapMenu).ToList(), 0);
+
+        // 剪掉没有任何可见子页面的空目录（如角色只授了父模块）：
+        // 否则侧边栏会出现「点进去什么都没有」的空菜单。
+        tree = PruneEmptyDirectories(tree);
+
+        await _cache.SetStringAsync(cacheKey, JsonSerializer.Serialize(tree), _treeCacheOpt);
+        return ApiResponse<List<MenuResponse>>.Success(tree);
+    }
+
+    private static List<MenuResponse> PruneEmptyDirectories(List<MenuResponse> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            node.Children = PruneEmptyDirectories(node.Children);
+        }
+        return nodes.Where(n => n.MenuType != "M" || n.Children.Count > 0).ToList();
+    }
 
     /// <summary>获取菜单平铺列表（支持条件筛选）</summary>
     [HttpGet("list")]
+    [HasPermission("system:menu:list")]
     public ApiResponse<List<MenuResponse>> GetList(
         [FromQuery] string? menuName,
         [FromQuery] int? status,
@@ -89,6 +163,7 @@ public class MenuController : ControllerBase
 
     /// <summary>根据菜单ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("system:menu:list")]
     public ApiResponse<MenuResponse> GetById(long id)
     {
         var m = _context.Menus.FirstOrDefault(m => m.MenuId == id);
@@ -161,6 +236,7 @@ public class MenuController : ControllerBase
 
     /// <summary>获取角色已绑定的菜单ID列表</summary>
     [HttpGet("role/{roleId:long}")]
+    [HasPermission("system:menu:list")]
     public ApiResponse<List<long>> GetRoleMenuIds(long roleId)
     {
         var role = _context.Roles.FirstOrDefault(r => r.RoleId == roleId);

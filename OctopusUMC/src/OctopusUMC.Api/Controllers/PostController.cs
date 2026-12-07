@@ -27,6 +27,7 @@ public class PostController : ControllerBase
 
     /// <summary>分页查询职位列表</summary>
     [HttpGet("list")]
+    [HasPermission("system:post:list")]
     public ApiResponse<PagedResult<PostResponse>> GetList(
         [FromQuery] string? postName,
         [FromQuery] string? postCode,
@@ -52,6 +53,7 @@ public class PostController : ControllerBase
 
     /// <summary>根据职位ID获取详情</summary>
     [HttpGet("{id:long}")]
+    [HasPermission("system:post:list")]
     public ApiResponse<PostResponse> GetById(long id)
     {
         var p = _context.Posts.FirstOrDefault(p => p.PostId == id);

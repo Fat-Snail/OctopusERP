@@ -178,6 +178,8 @@ builder.Services.AddScoped<OctopusUMC.Api.Services.RetailProfileSyncService>();
 builder.Services.AddHostedService<OctopusUMC.Api.Services.KeycloakBackfillWorker>();
 // M0: Keycloak Group 同步（组原语 + 受前缀保护的 reconcile）
 builder.Services.AddScoped<OctopusUMC.Api.Services.KeycloakGroupService>();
+// 菜单/权限缓存失效器（全量菜单树 + 按角色过滤的侧边栏菜单）
+builder.Services.AddScoped<OctopusUMC.Api.Services.MenuCacheInvalidator>();
 
 // SMTP 邮件服务
 builder.Services.Configure<OctopusUMC.Api.Services.EmailSettings>(

@@ -41,6 +41,7 @@ public class DictController : ControllerBase
 
     /// <summary>分页查询字典类型列表</summary>
     [HttpGet("type/list")]
+    [HasPermission("system:dict:list")]
     public ApiResponse<PagedResult<DictTypeResponse>> GetTypeList(
         [FromQuery] string? dictName,
         [FromQuery] string? dictType,
@@ -63,6 +64,7 @@ public class DictController : ControllerBase
 
     /// <summary>根据字典类型ID获取详情</summary>
     [HttpGet("type/{id:long}")]
+    [HasPermission("system:dict:list")]
     public ApiResponse<DictTypeResponse> GetTypeById(long id)
     {
         var t = _context.DictTypes.FirstOrDefault(t => t.DictId == id);
@@ -124,6 +126,7 @@ public class DictController : ControllerBase
 
     /// <summary>根据字典类型编码获取字典数据列表</summary>
     [HttpGet("data/type/{dictType}")]
+    [HasPermission("system:dict:list")]
     public ApiResponse<List<DictDataResponse>> GetDataByType(string dictType)
     {
         var list = _context.DictDatas
@@ -136,6 +139,7 @@ public class DictController : ControllerBase
 
     /// <summary>分页查询字典数据列表（支持筛选）</summary>
     [HttpGet("data/list")]
+    [HasPermission("system:dict:list")]
     public ApiResponse<PagedResult<DictDataResponse>> GetDataList(
         [FromQuery] string? dictType,
         [FromQuery] string? dictLabel,
