@@ -273,15 +273,22 @@ public static class DbSeeder
         foreach (var menuId in adminMenuIds)
             context.RoleMenus.Add(new RoleMenu { RoleId = 1, MenuId = menuId });
 
-        // 普通用户(RoleId=2)：基础菜单
-        var commonMenuIds = new long[] { 1,2,3,10,100,101,102 };
+        // 普通用户(RoleId=2)：最小权限——工作台 + 个人中心（管理页面一概不授）
+        // 注意：个人中心是前端固定入口（/profile），不需要菜单授权。
+        var commonMenuIds = new long[] { 1, 10 };
         foreach (var menuId in commonMenuIds)
             context.RoleMenus.Add(new RoleMenu { RoleId = 2, MenuId = menuId });
 
-        // 编辑员(RoleId=3)：基础菜单 + 菜单管理
-        var editorMenuIds = new long[] { 1,2,3,10,100,101,102,103 };
+        // 编辑员(RoleId=3)：工作台 + 只读型管理页（用户/机构/职位）
+        // F 按钮仅授「用户新增/修改」——删除、重置密码等敏感操作不授。
+        var editorMenuIds = new long[] { 1, 10, 2, 100, 101, 102, 1002, 1003 };
         foreach (var menuId in editorMenuIds)
             context.RoleMenus.Add(new RoleMenu { RoleId = 3, MenuId = menuId });
+
+        // 客户/供应商(RoleId=4/5)：仅工作台（管理端不应有可见入口）
+        foreach (var roleId in new long[] { 4, 5 })
+            foreach (var menuId in new long[] { 1, 10 })
+                context.RoleMenus.Add(new RoleMenu { RoleId = roleId, MenuId = menuId });
 
         // SaveChanges 第二批（关联表）
         context.SaveChanges();

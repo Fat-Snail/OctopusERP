@@ -6,6 +6,9 @@ import type { UserResponse, DeptResponse, RoleResponse, PostResponse } from '@/a
 import type { PagedResult } from '@/api/types'
 import Badge from '@/components/ui/badge.vue'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { useUserStore } from '@/store/modules/user'
+
+const userStore = useUserStore()
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -345,12 +348,14 @@ onMounted(() => {
       <!-- Action bar -->
       <div class="flex items-center gap-2 px-4 py-2.5 border-b border-border">
         <button
+          v-if="userStore.hasPermission('system:user:add')"
           class="h-7 px-3 bg-primary text-primary-foreground text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:opacity-90 cursor-pointer border-0"
           @click="openAdd"
         >
           <Plus :size="12" /> 新增
         </button>
         <button
+          v-if="userStore.hasPermission('system:user:delete')"
           :disabled="!selectedIds.length"
           class="h-7 px-3 bg-danger/10 text-danger text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:bg-danger/20 cursor-pointer border border-danger/20 disabled:opacity-40"
           @click="handleBatchDelete"
@@ -358,12 +363,14 @@ onMounted(() => {
           <Trash2 :size="12" /> 删除
         </button>
         <button
+          v-if="userStore.hasPermission('system:user:export')"
           class="h-7 px-3 bg-muted text-foreground text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:bg-muted/80 cursor-pointer border border-border"
           @click="handleExport"
         >
           <Download :size="12" /> 导出
         </button>
         <button
+          v-if="userStore.hasPermission('system:user:import')"
           class="h-7 px-3 bg-muted text-foreground text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:bg-muted/80 cursor-pointer border border-border"
           @click="importDialogOpen = true"
         >
@@ -444,18 +451,21 @@ onMounted(() => {
               <td class="px-3 py-2 text-right">
                 <div class="flex items-center justify-end gap-1">
                   <button
+                    v-if="userStore.hasPermission('system:user:edit')"
                     class="h-6 px-2 text-[11px] text-primary hover:bg-primary-soft rounded cursor-pointer border-0 bg-transparent flex items-center gap-1"
                     @click="openEdit(row)"
                   >
                     <Edit :size="11" /> 编辑
                   </button>
                   <button
+                    v-if="userStore.hasPermission('system:user:delete')"
                     class="h-6 px-2 text-[11px] text-danger hover:bg-danger/10 rounded cursor-pointer border-0 bg-transparent flex items-center gap-1"
                     @click="handleDelete(row)"
                   >
                     <Trash2 :size="11" /> 删除
                   </button>
                   <button
+                    v-if="userStore.hasPermission('system:user:resetPwd')"
                     class="h-6 px-2 text-[11px] text-warning hover:bg-warning/10 rounded cursor-pointer border-0 bg-transparent flex items-center gap-1"
                     @click="openResetPwd(row)"
                   >

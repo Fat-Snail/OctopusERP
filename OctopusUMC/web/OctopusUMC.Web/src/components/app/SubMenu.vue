@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
-import { useUserStore } from '@/store/modules/user'
-import { computed } from 'vue'
+import { useMenuStore } from '@/store/modules/menu'
+import { computed, onMounted } from 'vue'
 
 const route = useRoute()
 const router = useRouter()
-const userStore = useUserStore()
-const isAdmin = computed(() => userStore.roles.includes('admin'))
+const menuStore = useMenuStore()
+
+onMounted(() => { menuStore.load() })
 
 interface NavItem {
   label: string
@@ -18,53 +19,29 @@ interface NavGroup {
   items: NavItem[]
 }
 
-const groups = computed<NavGroup[]>(() => [
-  {
-    group: '工作台',
-    items: [
-      { label: '首页', path: '/dashboard/workbench' },
-      { label: '数据分析', path: '/dashboard/analysis' },
-      { label: '统计报表', path: '/dashboard/statistics' },
-    ],
-  },
-  {
-    group: '系统管理',
-    items: [
-      { label: '用户管理', path: '/system/user' },
-      { label: '机构管理', path: '/system/dept' },
-      { label: '职位管理', path: '/system/post' },
-      { label: '菜单管理', path: '/system/menu' },
-      { label: '角色管理', path: '/system/role' },
-      { label: '字典管理', path: '/system/dict' },
-    ],
-  },
-  {
-    group: '系统监控',
-    items: [
-      { label: '在线用户', path: '/monitor/online' },
-      { label: '服务监控', path: '/monitor/server' },
-      { label: '操作日志', path: '/monitor/operlog' },
-      { label: '访问日志', path: '/monitor/logininfor' },
-    ],
-  },
-  {
-    group: '系统工具',
-    items: [
-      { label: '公告管理', path: '/tool/notice' },
-      { label: '文件管理', path: '/tool/file' },
-      { label: '任务调度', path: '/tool/job' },
-      { label: '系统配置', path: '/tool/config' },
-      { label: '邮件短信', path: '/tool/mail' },
-      { label: '接入应用', path: '/tool/client' },
-    ],
-  },
-  {
-    group: '个人',
-    items: [
-      { label: '个人中心', path: '/profile' },
-    ],
-  },
-])
+/**
+ * 侧边栏菜单来自后端 /system/menu/my-routes（已按角色过滤）。
+ * 顶层 M = 模块分组，其下 C = 页面；根级 C 归入「其他」。
+ */
+const groups = computed<NavGroup[]>(() => {
+  const out: NavGroup[] = []
+  const loose: NavItem[] = []
+
+  for (const m of menuStore.routes) {
+    if (m.menuType === 'M') {
+      const items = (m.children ?? [])
+        .filter(c => c.menuType === 'C')
+        .map(c => ({ label: c.menuName, path: `/${m.path}/${c.path}` }))
+      if (items.length) out.push({ group: m.menuName, items })
+    } else if (m.menuType === 'C') {
+      loose.push({ label: m.menuName, path: `/${m.path}` })
+    }
+  }
+
+  if (loose.length) out.push({ group: '其他', items: loose })
+  out.push({ group: '个人', items: [{ label: '个人中心', path: '/profile' }] })
+  return out
+})
 
 function isActive(path: string) {
   return route.path === path || route.path.startsWith(path + '/')
@@ -81,6 +58,7 @@ function isActive(path: string) {
 
     <!-- Nav groups -->
     <div class="flex-1 overflow-y-auto py-2 px-2 scrollbar-thin">
+      <p v-if="menuStore.loading && !menuStore.loaded" class="px-2 py-2 text-[11px] text-muted-foreground">加载菜单…</p>
       <div v-for="grp in groups" :key="grp.group" class="mb-3">
         <div class="text-[10px] uppercase tracking-[0.06em] font-medium text-muted-foreground px-2 py-1.5">
           {{ grp.group }}

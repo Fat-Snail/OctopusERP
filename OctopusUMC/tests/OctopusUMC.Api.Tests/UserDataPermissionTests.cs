@@ -261,30 +261,34 @@ public class UserDataPermissionTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task GetRoleMenuIds_CommonRole_OnlyHasAllowedMenus()
+    public async Task GetRoleMenuIds_CommonRole_OnlyHasWorkbench()
     {
-        // common 角色(RoleId=2) 只绑定了部分菜单：{1,2,3,100,101,102}
+        // common 角色(RoleId=2) 为最小权限：工作台(1) + 工作台首页(10)
         var response = await _client.GetAsync("/api/system/menu/role/2");
         var result = await response.Content.ReadFromJsonAsync<ApiResponse<List<long>>>();
 
         result!.Code.Should().Be(200);
-        result.Data.Should().Contain(100L, "common 角色可访问用户管理");
-        result.Data.Should().Contain(101L, "common 角色可访问机构管理");
+        result.Data.Should().Contain(1L, "common 可访问工作台模块");
+        result.Data.Should().Contain(10L, "common 可访问工作台首页");
+        result.Data.Should().NotContain(100L, "common 不再拥有用户管理");
         result.Data.Should().NotContain(104L, "common 角色不能访问角色管理(MenuId=104)");
         result.Data.Should().NotContain(110L, "common 角色不能访问系统监控(MenuId=110)");
     }
 
     [Fact]
-    public async Task GetRoleMenuIds_EditorRole_HasMoreMenusThanCommon()
+    public async Task GetRoleMenuIds_EditorRole_HasReadOnlyAdminPages()
     {
-        // editor 角色(RoleId=3) MenuIds={1,2,3,100,101,102,103}，多了菜单管理(103)
+        // editor 角色(RoleId=3)：工作台 + 用户/机构/职位（只读）+ 用户新增/修改按钮
         var editorResp = await _client.GetAsync("/api/system/menu/role/3");
         var editorResult = await editorResp.Content.ReadFromJsonAsync<ApiResponse<List<long>>>();
 
         var commonResp = await _client.GetAsync("/api/system/menu/role/2");
         var commonResult = await commonResp.Content.ReadFromJsonAsync<ApiResponse<List<long>>>();
 
-        editorResult!.Data.Should().Contain(103L, "editor 角色额外拥有菜单管理(MenuId=103)");
+        editorResult!.Data.Should().Contain(100L).And.Contain(101L).And.Contain(102L);
+        editorResult.Data.Should().Contain(1002L, "editor 可新增用户");
+        editorResult.Data.Should().NotContain(103L, "editor 不拥有菜单管理");
+        editorResult.Data.Should().NotContain(1004L, "editor 不可删除用户");
         commonResult!.Data.Should().NotContain(103L, "common 角色不能访问菜单管理");
 
         editorResult.Data!.Count.Should().BeGreaterThan(commonResult.Data!.Count,

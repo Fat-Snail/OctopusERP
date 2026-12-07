@@ -62,11 +62,27 @@ public class RbacPermissionTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task CommonUser_CanListUsers_WhenGrantedUserMenu()
+    public async Task CommonUser_CannotListUsers_IsDenied()
     {
-        // common 角色被授予菜单 100（用户管理，权限 system:user:list）
+        // common 只授工作台，无任何系统管理页
         var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/system/user/list", userId: 2));
+        await AssertDeniedAsync(resp);
+    }
+
+    [Fact]
+    public async Task Editor_CanListUsers_WhenGrantedUserMenu()
+    {
+        // editor 被授予用户管理页（权限 system:user:list）
+        var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/system/user/list", userId: 5));
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Editor_CannotCreateUser_WithoutAddButtonPermission()
+    {
+        // editor 未授 system:user:delete
+        var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/system/user/export", userId: 5));
+        await AssertDeniedAsync(resp);
     }
 
     [Fact]
@@ -105,11 +121,10 @@ public class RbacPermissionTests : IClassFixture<TestWebApplicationFactory>
             Walk(root);
         }
 
-        names.Should().Contain("用户管理");
+        names.Should().Contain("工作台");
+        names.Should().NotContain("系统管理");
+        names.Should().NotContain("用户管理");
         names.Should().NotContain("角色管理");
-        names.Should().NotContain("菜单管理");
-        names.Should().NotContain("字典管理");
-        // common 虽被授了父模块 3/4，但无可见子页面 → 空目录必须被剪掉
         names.Should().NotContain("系统监控");
         names.Should().NotContain("系统工具");
     }

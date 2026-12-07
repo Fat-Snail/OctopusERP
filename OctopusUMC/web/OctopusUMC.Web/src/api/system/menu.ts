@@ -12,6 +12,14 @@ export function getMenuTree() {
   return get<MenuResponse[]>('/system/menu/tree')
 }
 
+/**
+ * GET /api/system/menu/my-routes — 当前用户可见菜单（后端已按角色过滤）。
+ * 侧边栏与路由守卫都以它为准，避免前端写死全量菜单导致越权可见。
+ */
+export function getMyRoutes() {
+  return get<MenuResponse[]>('/system/menu/my-routes')
+}
+
 /** GET /api/system/menu/list — 菜单列表（管理用） */
 export function getMenuList(params?: MenuQuery) {
   return get<MenuResponse[]>('/system/menu/list', params)

@@ -95,15 +95,23 @@ public class Phase3PermissionTests : IClassFixture<TestWebApplicationFactory>
         resp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
-    // ── 用户列表（只读）：common 用户有 system:user:list ──────────
+    // ── 用户列表（只读）：editor 有 system:user:list；common 只授工作台 ──
 
     [Fact]
-    public async Task GetUserList_AsCommonUser_Returns200()
+    public async Task GetUserList_AsEditor_Returns200()
     {
-        var resp = await AsUser(2).GetAsync("/api/system/user/list");
+        var resp = await AsUser(5).GetAsync("/api/system/user/list");
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var result = await resp.Content.ReadFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>();
         result!.Code.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task GetUserList_AsCommonUser_IsDenied()
+    {
+        var resp = await AsUser(2).GetAsync("/api/system/user/list");
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>();
+        result!.Code.Should().Be(403, "common 角色不再拥有用户管理页权限");
     }
 
     // ── 用户删除：system:user:delete ─────────────────────────────

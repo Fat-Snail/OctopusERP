@@ -1,6 +1,9 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
-using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using OctopusUMC.Api.Services;
+using OctopusUMC.Infrastructure.Persistence;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace OctopusUMC.Api.Tests;
@@ -9,14 +12,17 @@ namespace OctopusUMC.Api.Tests;
 /// 数据权限（Role.DataScope）回归。
 /// 种子：admin(1) 全部；zhangsan(2) common=仅本人；lisi(3) common+editor → 本部门；
 /// editor(5) editor → 本部门（行政部，仅自己）。
+/// 矩阵见 Migrations/20261207_001_rbac_matrix.sql。
 /// </summary>
 public class DataScopeTests : IClassFixture<TestWebApplicationFactory>
 {
     private readonly HttpClient _client;
+    private readonly TestWebApplicationFactory _factory;
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     public DataScopeTests(TestWebApplicationFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
     }
 
@@ -27,6 +33,7 @@ public class DataScopeTests : IClassFixture<TestWebApplicationFactory>
         var resp = await _client.SendAsync(req);
         var body = await resp.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("code").GetInt32().Should().Be(200, body);
         return doc.RootElement.GetProperty("data").GetProperty("total").GetInt32();
     }
 
@@ -34,24 +41,23 @@ public class DataScopeTests : IClassFixture<TestWebApplicationFactory>
     public async Task Admin_SeesAllUsers() => (await TotalUsers(1)).Should().BeGreaterThanOrEqualTo(6);
 
     [Fact]
-    public async Task SelfScopeUser_SeesOnlySelf()
+    public async Task Editor_SeesOnlyOwnDeptMembers()
     {
-        // zhangsan: common 角色 DataScope=4
-        var total = await TotalUsers(2);
-        total.Should().Be(1, "仅本人数据权限只能看到自己");
+        // editor(5)：editor 角色 DataScope=3（本部门=行政部），部门内只有他自己
+        (await TotalUsers(5)).Should().Be(1);
     }
 
     [Fact]
     public async Task DeptScopeUser_SeesOwnDeptMembers()
     {
-        // lisi: common(4)+editor(3) 取最宽 → 本部门(技术部3)，成员为 zhangsan + lisi
+        // lisi(3)：common(4)+editor(3) 取最宽 → 技术部(3)，成员 zhangsan + lisi
         (await TotalUsers(3)).Should().Be(2);
     }
 
     [Fact]
-    public async Task DeptScopeUser_CannotReadOutOfScopeUserDetail()
+    public async Task Editor_CannotReadOutOfScopeUserDetail()
     {
-        // editor(5) 在行政部，读用户1(总裁办)应被拒
+        // editor(5) 在行政部，读用户1(总裁办) 应被数据权限拒绝
         var req = new HttpRequestMessage(HttpMethod.Get, "/api/system/user/1");
         req.Headers.Add("X-Test-UserId", "5");
         var resp = await _client.SendAsync(req);
@@ -85,5 +91,46 @@ public class DataScopeTests : IClassFixture<TestWebApplicationFactory>
         names.Should().Contain("章鱼科技有限公司"); // 祖先必须保留，否则树断链
         names.Should().NotContain("技术部");
         names.Should().NotContain("海星科技有限公司");
+    }
+
+    [Fact]
+    public async Task Resolver_SelfScope_ForCommonRole()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var svc = scope.ServiceProvider.GetRequiredService<DataScopeService>();
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "2"), // zhangsan: common
+            new Claim(ClaimTypes.Role, "common"),
+        }, "test"));
+
+        var result = await svc.ResolveAsync(principal);
+        result.OnlySelf.Should().BeTrue();
+        result.All.Should().BeFalse();
+        result.UserId.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Resolver_WidestScopeWins_AndAdminIsAll()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var svc = scope.ServiceProvider.GetRequiredService<DataScopeService>();
+
+        // lisi 同时 common(4) 与 editor(3) → 取最宽 = 3（本部门）
+        var lisi = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "3"),
+            new Claim(ClaimTypes.Role, "common"),
+            new Claim(ClaimTypes.Role, "editor"),
+        }, "test"));
+        (await svc.ResolveAsync(lisi)).Scope.Should().Be(3);
+
+        var admin = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "1"),
+            new Claim(ClaimTypes.Role, "admin"),
+        }, "test"));
+        (await svc.ResolveAsync(admin)).All.Should().BeTrue();
     }
 }

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useUserStore } from '@/store/modules/user'
+import { useMenuStore } from '@/store/modules/menu'
 import { useTabsStore } from '@/store/modules/tabs'
 
 const routes: RouteRecordRaw[] = [
@@ -179,7 +180,7 @@ const UMC_H5_PATHS = ['/h5/home', '/h5/profile', '/h5/profile/pwd']
 const OA_H5_BASE = 'http://localhost:5174'
 const isMobile = () => window.matchMedia('(max-width: 767px)').matches
 
-router.beforeEach((to, _from) => {
+router.beforeEach(async (to, _from) => {
   const mobile = isMobile()
 
   // Redirect non-profile H5 paths to OA's H5 frontend
@@ -192,6 +193,7 @@ router.beforeEach((to, _from) => {
   }
 
   const userStore = useUserStore()
+  const menuStore = useMenuStore()
   if (to.meta['requiresAuth'] === false) {
     if (userStore.isLoggedIn && to.path === '/login') {
       return mobile ? '/h5/home' : '/dashboard/workbench'
@@ -199,11 +201,31 @@ router.beforeEach((to, _from) => {
     return true
   }
 
-  if (!userStore.isLoggedIn) return '/login'
+  if (!userStore.isLoggedIn) {
+    menuStore.reset()
+    return '/login'
+  }
 
   // Mobile visiting desktop admin routes → H5 hub
   if (mobile && !to.path.startsWith('/h5/')) {
     return '/h5/home'
+  }
+
+  // 拉一次「我的菜单」（按角色过滤），用于页面级越权拦截
+  if (!menuStore.loaded) {
+    try {
+      await menuStore.load()
+    } catch {
+      // 菜单加载失败不阻断浏览，交给页面自身报错
+    }
+  }
+
+  // 页面级门禁：菜单里没有的页面不得直接通过 URL 进入（防「知道路径就能进」）
+  if (!to.path.startsWith('/h5/') && to.path !== '/profile' && to.path !== '/login') {
+    if (menuStore.loaded && !menuStore.canVisit(to.path)) {
+      const fallback = menuStore.firstPath
+      if (fallback && fallback !== to.path) return fallback
+    }
   }
 
   return true
