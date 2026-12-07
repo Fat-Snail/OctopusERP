@@ -56,6 +56,10 @@ public class AuthorizationController : Controller
             claims.Add(new(OpenIddictConstants.Claims.Email, user.Email));
             claims.Add(new(OpenIddictConstants.Claims.Nickname, user.NickName));
 
+            // 头像随 token 下发，供各子系统（OA/PLM/…）顶栏直接显示，无需回查 UMC
+            if (!string.IsNullOrEmpty(user.Avatar))
+                claims.Add(new Claim("picture", user.Avatar));
+
             // 添加角色 Claims
             var roleIds = _context.UserRoles.Where(ur => ur.UserId == user.UserId).Select(ur => ur.RoleId).ToList();
             var roles = _context.Roles.Where(r => roleIds.Contains(r.RoleId)).ToList();
@@ -76,6 +80,9 @@ public class AuthorizationController : Controller
                     new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
 
                 OpenIddictConstants.Claims.Role =>
+                    new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
+
+                "picture" =>
                     new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
 
                 _ => new[] { OpenIddictConstants.Destinations.AccessToken },
@@ -124,6 +131,9 @@ public class AuthorizationController : Controller
                         new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
 
                     OpenIddictConstants.Claims.Role =>
+                        new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
+
+                    "picture" =>
                         new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
 
                     _ => new[] { OpenIddictConstants.Destinations.AccessToken },
