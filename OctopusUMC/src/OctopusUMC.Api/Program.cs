@@ -180,6 +180,8 @@ builder.Services.AddHostedService<OctopusUMC.Api.Services.KeycloakBackfillWorker
 builder.Services.AddScoped<OctopusUMC.Api.Services.KeycloakGroupService>();
 // 菜单/权限缓存失效器（全量菜单树 + 按角色过滤的侧边栏菜单）
 builder.Services.AddScoped<OctopusUMC.Api.Services.MenuCacheInvalidator>();
+// 数据权限（Role.DataScope → 行级过滤）
+builder.Services.AddScoped<OctopusUMC.Api.Services.DataScopeService>();
 
 // SMTP 邮件服务
 builder.Services.Configure<OctopusUMC.Api.Services.EmailSettings>(

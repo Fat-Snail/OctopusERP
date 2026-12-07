@@ -14,10 +14,31 @@ public class DeptController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
     private readonly DeptSyncService _syncService;
-    public DeptController(ApplicationDbContext context, DeptSyncService syncService)
+    private readonly DataScopeService _dataScope;
+    public DeptController(ApplicationDbContext context, DeptSyncService syncService, DataScopeService dataScope)
     {
         _context = context;
         _syncService = syncService;
+        _dataScope = dataScope;
+    }
+
+    /// <summary>按数据权限裁剪部门集合（保留祖先，避免树断链）。</summary>
+    private async Task<List<Dept>> ScopedDeptsAsync()
+    {
+        var all = _context.Depts.ToList();
+        var scope = await _dataScope.ResolveAsync(User);
+        if (scope.All) return all;
+
+        var byId = all.ToDictionary(d => d.DeptId);
+        var keep = new HashSet<long>(scope.DeptIds);
+        foreach (var id in scope.DeptIds)
+        {
+            if (!byId.TryGetValue(id, out var d)) continue;
+            var parentId = d.ParentId;
+            while (parentId != 0 && byId.TryGetValue(parentId, out var pd) && keep.Add(parentId))
+                parentId = pd.ParentId;
+        }
+        return all.Where(d => keep.Contains(d.DeptId)).ToList();
     }
 
     private void PushSync(Dept d, string action = "upsert")
@@ -52,25 +73,26 @@ public class DeptController : ControllerBase
     /// <summary>获取部门树形结构</summary>
     [HttpGet("tree")]
     [HasPermission("system:dept:list")]
-    public ApiResponse<List<DeptResponse>> GetTree()
+    public async Task<ApiResponse<List<DeptResponse>>> GetTree()
     {
-        var all = _context.Depts.ToList().Select(MapDept).ToList();
+        var all = (await ScopedDeptsAsync()).Select(MapDept).ToList();
         return ApiResponse<List<DeptResponse>>.Success(BuildTree(all, 0));
     }
 
     /// <summary>获取部门平铺列表（支持条件筛选）</summary>
     [HttpGet("list")]
     [HasPermission("system:dept:list")]
-    public ApiResponse<List<DeptResponse>> GetList(
+    public async Task<ApiResponse<List<DeptResponse>>> GetList(
         [FromQuery] string? deptName,
         [FromQuery] int? status)
     {
-        var query = _context.Depts.AsQueryable();
+        var scoped = (await ScopedDeptsAsync()).AsQueryable();
         if (!string.IsNullOrEmpty(deptName))
-            query = query.Where(d => d.DeptName.Contains(deptName));
+            scoped = scoped.Where(d => d.DeptName.Contains(deptName));
         if (status.HasValue)
-            query = query.Where(d => d.Status == status.Value);
-        return ApiResponse<List<DeptResponse>>.Success(query.OrderBy(d => d.OrderNum).ToList().Select(MapDept).ToList());
+            scoped = scoped.Where(d => d.Status == status.Value);
+        return ApiResponse<List<DeptResponse>>.Success(
+            scoped.OrderBy(d => d.OrderNum).ToList().Select(MapDept).ToList());
     }
 
     /// <summary>根据ID获取部门详情</summary>

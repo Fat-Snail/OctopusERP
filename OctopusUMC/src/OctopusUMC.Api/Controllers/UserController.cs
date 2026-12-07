@@ -20,6 +20,7 @@ public class UserController : ControllerBase
     private readonly RetailProfileSyncService _retailProfile;
     private readonly IDistributedCache _cache;
     private readonly MenuCacheInvalidator _menuCache;
+    private readonly DataScopeService _dataScope;
 
     public UserController(
         ApplicationDbContext context,
@@ -27,7 +28,8 @@ public class UserController : ControllerBase
         KeycloakUserSyncDispatcher keycloakSync,
         RetailProfileSyncService retailProfile,
         IDistributedCache cache,
-        MenuCacheInvalidator menuCache)
+        MenuCacheInvalidator menuCache,
+        DataScopeService dataScope)
     {
         _context = context;
         _syncService = syncService;
@@ -35,6 +37,7 @@ public class UserController : ControllerBase
         _retailProfile = retailProfile;
         _cache = cache;
         _menuCache = menuCache;
+        _dataScope = dataScope;
     }
 
     private async Task SyncUserToOAAsync(User user)
@@ -104,7 +107,7 @@ public class UserController : ControllerBase
     /// <summary>分页查询用户列表</summary>
     [HttpGet("list")]
     [HasPermission("system:user:list")]
-    public ApiResponse<PagedResult<UserResponse>> GetList(
+    public async Task<ApiResponse<PagedResult<UserResponse>>> GetList(
         [FromQuery] string? userName,
         [FromQuery] string? phoneNumber,
         [FromQuery] int? status,
@@ -115,6 +118,24 @@ public class UserController : ControllerBase
         [FromQuery] int pageSize = 10)
     {
         var query = _context.Users.AsQueryable();
+
+        // 数据权限（Role.DataScope）：非管理员只能看到授权范围内的用户
+        var scope = await _dataScope.ResolveAsync(User);
+        if (!scope.All)
+        {
+            if (scope.OnlySelf)
+            {
+                query = query.Where(u => u.UserId == scope.UserId);
+            }
+            else
+            {
+                var deptIds = scope.DeptIds;
+                var scopedUserIds = _context.UserDepts
+                    .Where(ud => deptIds.Contains(ud.DeptId))
+                    .Select(ud => ud.UserId);
+                query = query.Where(u => scopedUserIds.Contains(u.UserId));
+            }
+        }
         // ADR-010：员工与零售客户在同一张表，必须能按类型/来源分开看
         if (!string.IsNullOrEmpty(userType))
             query = query.Where(u => u.UserType == userType);
@@ -144,10 +165,19 @@ public class UserController : ControllerBase
     /// <summary>根据用户ID获取详情</summary>
     [HttpGet("{id:long}")]
     [HasPermission("system:user:list")]
-    public ApiResponse<UserResponse> GetById(long id)
+    public async Task<ApiResponse<UserResponse>> GetById(long id)
     {
         var u = _context.Users.FirstOrDefault(u => u.UserId == id);
         if (u == null) return ApiResponse<UserResponse>.Fail("用户不存在", 404);
+
+        // 数据权限：越权访问他人详情一律拒绝（不是仅隐藏列表）
+        var scope = await _dataScope.ResolveAsync(User);
+        if (!scope.All && !(scope.OnlySelf && u.UserId == scope.UserId))
+        {
+            if (scope.OnlySelf) return ApiResponse<UserResponse>.Fail("无权查看该用户", 403);
+            var inScope = _context.UserDepts.Any(ud => ud.UserId == u.UserId && scope.DeptIds.Contains(ud.DeptId));
+            if (!inScope) return ApiResponse<UserResponse>.Fail("无权查看该用户", 403);
+        }
         return ApiResponse<UserResponse>.Success(MapUser(u));
     }
 
