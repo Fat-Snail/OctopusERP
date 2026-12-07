@@ -29,3 +29,11 @@ export async function getOaRoleList(): Promise<OaRoleItem[]> {
 export async function getCurrentUser(): Promise<SyncUserResponse> {
   return unwrap(await http.get<ApiResponse<SyncUserResponse>>('/me'))
 }
+
+/**
+ * 当前用户权限清单（后端 OA RBAC 下发）。
+ * 管理员会拿到通配 `*`。前端菜单/按钮门禁以它为准，与后端判定保持一致。
+ */
+export async function getMyPerms(): Promise<string[]> {
+  return unwrap(await http.get<ApiResponse<string[]>>('/oa/my-perms'))
+}

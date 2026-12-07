@@ -12,20 +12,21 @@ const props = defineProps<{
 const route = useRoute()
 const router = useRouter()
 const oaUserStore = useOaUserStore()
-const isAdmin = computed(() => oaUserStore.isOaAdmin)
 
 interface NavItem {
   label: string
   path: string
   badge?: number
-  adminOnly?: boolean
+  /** 需要的权限码；缺省表示所有登录用户可见 */
+  perm?: string
 }
 interface NavGroup {
   group: string
   items: NavItem[]
 }
 
-const groups = computed<NavGroup[]>(() => [
+const groups = computed<NavGroup[]>(() => {
+  const raw: NavGroup[] = [
   {
     group: '工作',
     items: [
@@ -53,27 +54,34 @@ const groups = computed<NavGroup[]>(() => [
       { label: '我的预订', path: '/meeting/mine' },
     ],
   },
-  ...(isAdmin.value ? [{
-    group: '管理',
-    items: [
-      { label: '流程模板', path: '/approval/template' },
-      { label: '流程定义', path: '/flow/definitions' },
-      { label: '全部审批', path: '/approval/all' },
-      { label: '考勤统计', path: '/attendance/stats' },
-      { label: '班次管理', path: '/attendance/shift' },
-      { label: '考勤规则', path: '/attendance/rule' },
-      { label: '会议室管理', path: '/meeting/room' },
-      { label: '职员管理', path: '/employee/list' },
-      { label: '用户管理', path: '/admin/user' },
-    ],
-  }] : []),
-  {
-    group: '个人',
-    items: [
-      { label: '个人中心', path: '/profile' },
-    ],
-  },
-])
+    {
+      group: '管理',
+      items: [
+        { label: '流程模板', path: '/approval/template', perm: 'oa:template:edit' },
+        { label: '流程定义', path: '/flow/definitions', perm: 'oa:flow:design' },
+        { label: '全部审批', path: '/approval/all', perm: 'oa:approval:all' },
+        { label: '考勤统计', path: '/attendance/stats', perm: 'oa:attendance:stats' },
+        { label: '班次管理', path: '/attendance/shift', perm: 'oa:attendance:rule' },
+        { label: '考勤规则', path: '/attendance/rule', perm: 'oa:attendance:rule' },
+        { label: '会议室管理', path: '/meeting/room', perm: 'oa:meeting:room' },
+        { label: '职员管理', path: '/employee/list', perm: 'oa:employee:read' },
+        { label: '用户管理', path: '/admin/user', perm: 'oa:user:role' },
+      ],
+    },
+    {
+      group: '个人',
+      items: [
+        { label: '个人中心', path: '/profile' },
+      ],
+    },
+  ]
+
+  // 逐项按后端下发的权限过滤；整组为空则不显示。
+  // 权限码与后端 [HasOaPermission] 一一对应，避免「前端藏了、后端没拦」。
+  return raw
+    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || oaUserStore.hasPerm(i.perm)) }))
+    .filter(g => g.items.length > 0)
+})
 
 function isActive(path: string) {
   return route.path === path || route.path.startsWith(path + '/')

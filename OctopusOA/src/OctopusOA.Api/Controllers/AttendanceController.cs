@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusOA.Api.DTOs;
+using OctopusOA.Api.Filters;
 using OctopusOA.Api.Services;
 using System.Security.Claims;
 
@@ -74,6 +75,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>修改考勤规则</summary>
     [HttpPut("rule")]
+    [HasOaPermission(OaPermissions.AttendanceRuleManage)]
     public IActionResult UpdateRule([FromBody] AttendanceRuleDto dto)
     {
         _service.UpdateRule(dto);
@@ -82,6 +84,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>月度统计</summary>
     [HttpGet("stats")]
+    [HasOaPermission(OaPermissions.AttendanceStats)]
     public IActionResult GetStats([FromQuery] string? month)
     {
         var data = _service.GetStats(month);
@@ -90,6 +93,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>异常考勤列表</summary>
     [HttpGet("abnormal")]
+    [HasOaPermission(OaPermissions.AttendanceStats)]
     public IActionResult GetAbnormal([FromQuery] string? month)
     {
         var data = _service.GetAbnormal(month);
@@ -115,6 +119,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>新建班次</summary>
     [HttpPost("shift")]
+    [HasOaPermission(OaPermissions.AttendanceRuleManage)]
     public IActionResult CreateShift([FromBody] AttendanceRuleDto dto)
     {
         var (shift, err) = _service.CreateShift(dto);
@@ -124,6 +129,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>修改班次</summary>
     [HttpPut("shift")]
+    [HasOaPermission(OaPermissions.AttendanceRuleManage)]
     public IActionResult UpdateShift([FromBody] AttendanceRuleDto dto)
     {
         var err = _service.UpdateShift(dto);
@@ -132,6 +138,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>删除班次</summary>
     [HttpDelete("shift/{id:long}")]
+    [HasOaPermission(OaPermissions.AttendanceRuleManage)]
     public IActionResult DeleteShift(long id)
     {
         var err = _service.DeleteShift(id);
@@ -140,6 +147,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>设为默认班次</summary>
     [HttpPut("shift/{id:long}/default")]
+    [HasOaPermission(OaPermissions.AttendanceRuleManage)]
     public IActionResult SetDefaultShift(long id)
     {
         var err = _service.SetDefaultShift(id);
@@ -148,6 +156,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>所有用户班次分配情况</summary>
     [HttpGet("user-shift/list")]
+    [HasOaPermission(OaPermissions.AttendanceRuleManage)]
     public IActionResult GetUserShifts()
     {
         var list = _service.GetAllUserShifts();
@@ -156,6 +165,7 @@ public class AttendanceController : ControllerBase
 
     /// <summary>分配用户班次</summary>
     [HttpPut("user-shift")]
+    [HasOaPermission(OaPermissions.AttendanceRuleManage)]
     public IActionResult AssignUserShift([FromBody] AssignUserShiftRequest req)
     {
         var err = _service.AssignUserShift(req.UmcUserId, req.ShiftId);

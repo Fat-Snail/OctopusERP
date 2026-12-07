@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OctopusOA.Api.DTOs;
 using OctopusOA.Api.Filters;
 using OctopusOA.Api.Persistence;
+using OctopusOA.Api.Services;
 using OctopusOA.Api.Workflow;
 using System.Security.Claims;
 
@@ -58,6 +59,7 @@ public class FlowController : ControllerBase
 
     /// <summary>保存流程定义（新建/更新，设计器使用）</summary>
     [HttpPost("definitions")]
+    [HasOaPermission(OaPermissions.FlowDesign)]
     [OperationLog("保存流程定义")]
     public IActionResult SaveDefinition([FromBody] SaveFlowDefinitionRequest req)
     {

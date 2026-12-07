@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusOA.Api.DTOs;
+using OctopusOA.Api.Filters;
 using OctopusOA.Api.Services;
 using System.Security.Claims;
 
@@ -45,6 +46,7 @@ public class MeetingController : ControllerBase
 
     /// <summary>新建会议室</summary>
     [HttpPost("room")]
+    [HasOaPermission(OaPermissions.MeetingRoomManage)]
     public IActionResult CreateRoom([FromBody] CreateMeetingRoomRequest req)
     {
         var room = _service.CreateRoom(req);
@@ -53,6 +55,7 @@ public class MeetingController : ControllerBase
 
     /// <summary>修改会议室</summary>
     [HttpPut("room")]
+    [HasOaPermission(OaPermissions.MeetingRoomManage)]
     public IActionResult UpdateRoom([FromBody] UpdateMeetingRoomRequest req)
     {
         var err = _service.UpdateRoom(req);
@@ -61,6 +64,7 @@ public class MeetingController : ControllerBase
 
     /// <summary>删除会议室</summary>
     [HttpDelete("room/{id:long}")]
+    [HasOaPermission(OaPermissions.MeetingRoomManage)]
     public IActionResult DeleteRoom(long id)
     {
         var err = _service.DeleteRoom(id);

@@ -144,6 +144,7 @@ public class ApprovalController : ControllerBase
 
     /// <summary>全部审批（oa_admin）</summary>
     [HttpGet("all")]
+    [HasOaPermission(OaPermissions.ApprovalViewAll)]
     public IActionResult All()
     {
         var list = _db.Approvals

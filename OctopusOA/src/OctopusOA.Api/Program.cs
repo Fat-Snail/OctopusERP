@@ -93,6 +93,9 @@ builder.Services.AddDbContext<OaDbContext>(opt =>
 });
 
 builder.Services.AddHttpClient();
+builder.Services.AddHttpContextAccessor();
+// OA 本地 RBAC：平台角色(JWT) + OA 角色(SyncUser.OaRoles) → 权限集合
+builder.Services.AddScoped<OctopusOA.Api.Services.OaPermissionService>();
 builder.Services.AddScoped<OctopusOA.Api.Services.WebhookSender>();
 builder.Services.AddSignalR();
 builder.Services.AddScoped<OctopusOA.Api.Services.NotificationService>();

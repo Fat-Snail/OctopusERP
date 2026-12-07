@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusOA.Api.DTOs;
+using OctopusOA.Api.Filters;
 using OctopusOA.Api.Persistence;
 using OctopusOA.Api.Services;
 using System.Security.Claims;
@@ -27,6 +28,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>创建临时档案</summary>
     [HttpPost]
+    [HasOaPermission(OaPermissions.EmployeeManage)]
     public IActionResult Create([FromBody] CreateEmployeeRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Name)) return Ok(new { code = 400, msg = "姓名不能为空" });
@@ -40,6 +42,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>档案列表</summary>
     [HttpGet("list")]
+    [HasOaPermission(OaPermissions.EmployeeRead)]
     public IActionResult GetList([FromQuery] string? status, [FromQuery] string? name)
     {
         var query = _db.Employees.AsEnumerable();
@@ -57,6 +60,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>档案详情</summary>
     [HttpGet("{id:long}")]
+    [HasOaPermission(OaPermissions.EmployeeRead)]
     public IActionResult GetById(long id)
     {
         var emp = _db.Employees.FirstOrDefault(e => e.EmployeeId == id);
@@ -69,6 +73,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>修改 HR 填写部分</summary>
     [HttpPut("{id:long}")]
+    [HasOaPermission(OaPermissions.EmployeeManage)]
     public IActionResult Update(long id, [FromBody] UpdateEmployeeRequest req)
     {
         var emp = _db.Employees.FirstOrDefault(e => e.EmployeeId == id);
@@ -87,6 +92,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>确认入职</summary>
     [HttpPut("{id:long}/confirm")]
+    [HasOaPermission(OaPermissions.EmployeeReview)]
     public IActionResult Confirm(long id)
     {
         var err = _service.Confirm(id);
@@ -95,6 +101,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>拒绝入职</summary>
     [HttpPut("{id:long}/reject")]
+    [HasOaPermission(OaPermissions.EmployeeReview)]
     public IActionResult Reject(long id)
     {
         var err = _service.Reject(id);
@@ -103,6 +110,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>办理离职</summary>
     [HttpPut("{id:long}/resign")]
+    [HasOaPermission(OaPermissions.EmployeeManage)]
     public IActionResult Resign(long id)
     {
         var err = _service.Resign(id);
@@ -111,6 +119,7 @@ public class EmployeeController : ControllerBase
 
     /// <summary>删除档案（仅 temp/rejected）</summary>
     [HttpDelete("{id:long}")]
+    [HasOaPermission(OaPermissions.EmployeeManage)]
     public IActionResult Delete(long id)
     {
         var err = _service.Delete(id);

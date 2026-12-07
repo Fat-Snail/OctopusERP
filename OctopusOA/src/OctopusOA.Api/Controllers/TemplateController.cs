@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusOA.Api.DTOs;
+using OctopusOA.Api.Filters;
 using OctopusOA.Api.Persistence;
+using OctopusOA.Api.Services;
 
 namespace OctopusOA.Api.Controllers;
 
@@ -33,6 +35,7 @@ public class TemplateController : ControllerBase
 
     /// <summary>创建模板</summary>
     [HttpPost]
+    [HasOaPermission(OaPermissions.TemplateEdit)]
     public IActionResult Create([FromBody] CreateTemplateRequest req)
     {
         var code = string.IsNullOrWhiteSpace(req.TemplateCode)
@@ -59,6 +62,7 @@ public class TemplateController : ControllerBase
 
     /// <summary>修改模板</summary>
     [HttpPut]
+    [HasOaPermission(OaPermissions.TemplateEdit)]
     public IActionResult Update([FromBody] UpdateTemplateRequest req)
     {
         var t = _db.Templates.FirstOrDefault(t => t.TemplateId == req.TemplateId);
@@ -76,6 +80,7 @@ public class TemplateController : ControllerBase
 
     /// <summary>删除模板</summary>
     [HttpDelete("{id:long}")]
+    [HasOaPermission(OaPermissions.TemplateEdit)]
     public IActionResult Delete(long id)
     {
         var t = _db.Templates.FirstOrDefault(t => t.TemplateId == id);
@@ -93,6 +98,7 @@ public class TemplateController : ControllerBase
 
     /// <summary>设置模板节点（整体替换）</summary>
     [HttpPost("{id:long}/nodes")]
+    [HasOaPermission(OaPermissions.TemplateEdit)]
     public IActionResult SetNodes(long id, [FromBody] SetNodesRequest req)
     {
         var t = _db.Templates.FirstOrDefault(t => t.TemplateId == id);
