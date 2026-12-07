@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { Search, Bell, LogOut } from '@lucide/vue'
-import AvatarVue from '@/components/ui/avatar.vue'
+import { Search, Bell } from '@lucide/vue'
+import UserMenu from '@/components/app/UserMenu.vue'
 import { useUserStore } from '@/store/modules/user'
 import { oidcService } from '@/services/oidcService'
 
@@ -19,10 +19,7 @@ const breadcrumbs = computed(() => {
   return ['OA 协同', title]
 })
 
-const userInitials = computed(() => {
-  const name = userStore.userName || userStore.email || '?'
-  return name.slice(0, 2).toUpperCase()
-})
+
 
 function handleLogout() {
   oidcService.logout()
@@ -62,16 +59,7 @@ function handleLogout() {
       </span>
     </button>
 
-    <!-- User avatar + logout -->
-    <div class="flex items-center gap-1.5">
-      <AvatarVue :fallback="userInitials" size="sm" class="cursor-pointer" />
-      <button
-        class="flex items-center gap-1 text-[12px] text-muted-foreground hover:text-danger transition-colors cursor-pointer border-0 bg-transparent p-1 rounded"
-        title="退出登录"
-        @click="handleLogout"
-      >
-        <LogOut :size="14" />
-      </button>
-    </div>
+    <!-- 用户菜单：头像可点，展开显示昵称/邮箱 + 个人资料 + 退出 -->
+    <UserMenu :name="userStore.userName" :email="userStore.email" profile-name="Profile" @logout="handleLogout" />
   </header>
 </template>

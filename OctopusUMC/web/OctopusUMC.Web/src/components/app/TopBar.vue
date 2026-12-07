@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search, Bell, LogOut } from '@lucide/vue'
-import AvatarVue from '@/components/ui/avatar.vue'
+import { Search, Bell } from '@lucide/vue'
+import UserMenu from '@/components/app/UserMenu.vue'
 import { useUserStore } from '@/store/modules/user'
 
 const route = useRoute()
@@ -13,11 +13,6 @@ const breadcrumbs = computed(() => {
   const title = route.meta['title'] as string | undefined
   if (!title) return ['用户中心']
   return ['用户中心', title]
-})
-
-const userInitials = computed(() => {
-  const name = userStore.userInfo?.nickName || userStore.userInfo?.userName || '?'
-  return name.slice(0, 2).toUpperCase()
 })
 
 async function handleLogout() {
@@ -64,16 +59,13 @@ async function handleLogout() {
       <Bell :size="16" />
     </button>
 
-    <!-- User avatar + logout -->
-    <div class="flex items-center gap-1.5">
-      <AvatarVue :fallback="userInitials" size="sm" class="cursor-pointer" />
-      <button
-        class="flex items-center gap-1 text-[12px] text-muted-foreground hover:text-danger transition-colors cursor-pointer border-0 bg-transparent p-1 rounded"
-        title="退出登录"
-        @click="handleLogout"
-      >
-        <LogOut :size="14" />
-      </button>
-    </div>
+    <!-- 用户菜单：头像可点，展开显示昵称/邮箱 + 个人资料 + 退出 -->
+    <UserMenu
+      :name="userStore.userInfo?.nickName || userStore.userInfo?.userName"
+      :email="userStore.userInfo?.email ?? undefined"
+      :avatar="userStore.userInfo?.avatar"
+      profile-name="Profile"
+      @logout="handleLogout"
+    />
   </header>
 </template>
