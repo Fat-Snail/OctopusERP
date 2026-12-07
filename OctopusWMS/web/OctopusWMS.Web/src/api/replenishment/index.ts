@@ -11,6 +11,7 @@ function unwrap<T>(res: { data: ApiResponse<T> }): T {
 export interface ReplenishmentSuggestion {
   suggestionId: number
   suggestionNo: string
+  plmProductId: number | null
   sku: string
   productName: string
   sourceWarehouseId: number

@@ -2,8 +2,18 @@
 import { ref, onMounted } from 'vue'
 import { Sparkles, ArrowRightLeft } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import { getSuggestions, generate, toTransfer, ignoreSuggestion } from '@/api/replenishment'
 import type { ReplenishmentSuggestion } from '@/api/replenishment'
+
+// 补货建议的商品 → PLM 详情，便于核对可售/在途之外的在库 SKU 信息
+const productOpen = ref(false)
+const productId = ref<number | null>(null)
+function openProduct(id: number | null) {
+  if (!id) return
+  productId.value = id
+  productOpen.value = true
+}
 
 const rows = ref<ReplenishmentSuggestion[]>([])
 const loading = ref(false)
@@ -64,7 +74,7 @@ async function doIgnore(row: ReplenishmentSuggestion) {
           <tbody>
             <tr v-for="row in rows" :key="row.suggestionId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.suggestionNo }}</td>
-              <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.productName }} <span class="text-muted-foreground">{{ row.sku }}</span></td>
+              <td class="px-3 py-2.5 text-[12px] text-foreground"><button v-if="row.plmProductId" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId)">{{ row.productName }}</button><span v-else>{{ row.productName }}</span> <span class="text-muted-foreground">{{ row.sku }}</span></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.sourceWarehouseId }} → {{ row.targetWarehouseId }}</td>
               <td class="px-3 py-2.5 text-right text-[12px] font-mono-tnum text-foreground">{{ row.avgDailySales }}</td>
               <td class="px-3 py-2.5 text-right text-[12px] font-mono-tnum text-foreground">{{ row.availableQty }}</td>
@@ -84,5 +94,7 @@ async function doIgnore(row: ReplenishmentSuggestion) {
         </table>
       </div>
     </div>
+
+    <ProductDetailDrawer :open="productOpen" :product-id="productId" @close="productOpen = false" />
   </div>
 </template>

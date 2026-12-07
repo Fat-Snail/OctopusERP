@@ -12,7 +12,12 @@ function wrap(base: string) {
     if (res.data.code !== 200) throw new Error(res.data.msg || '请求失败')
     return res.data.data
   }
-  return { http, unwrap }
+  // 列表端点统一返回 { rows, total }；页面只需要行数组，解包集中在这一层，
+  // 避免把响应对象直接喂给 v-for 导致「有种子数据但页面恒为空」。
+  function unwrapRows<T>(res: { data: ApiResponse<{ rows: T[]; total: number }> }): T[] {
+    return unwrap(res).rows
+  }
+  return { http, unwrap, unwrapRows }
 }
 
 const tracking = wrap('/api/tracking')
@@ -45,24 +50,24 @@ export async function postCurrencyAmount(id: number, voucherNo: string): Promise
 }
 
 export async function getPackingLists(): Promise<PackingList[]> {
-  return packing.unwrap(await packing.http.get<ApiResponse<PackingList[]>>('/lists'))
+  return packing.unwrapRows(await packing.http.get<ApiResponse<{ rows: PackingList[]; total: number }>>('/lists'))
 }
 export async function getBillsOfLading(): Promise<BillOfLading[]> {
-  return packing.unwrap(await packing.http.get<ApiResponse<BillOfLading[]>>('/bills'))
+  return packing.unwrapRows(await packing.http.get<ApiResponse<{ rows: BillOfLading[]; total: number }>>('/bills'))
 }
 
 export async function getSerials(productCode?: string, status?: string): Promise<SerialNumber[]> {
-  return serials.unwrap(await serials.http.get<ApiResponse<SerialNumber[]>>('/', { params: { productCode, status } }))
+  return serials.unwrapRows(await serials.http.get<ApiResponse<{ rows: SerialNumber[]; total: number }>>('', { params: { productCode, status } }))
 }
 export async function getLabelingOrders(): Promise<LabelingOrder[]> {
-  return serials.unwrap(await serials.http.get<ApiResponse<LabelingOrder[]>>('/orders'))
+  return serials.unwrapRows(await serials.http.get<ApiResponse<{ rows: LabelingOrder[]; total: number }>>('/orders'))
 }
 export async function executeLabelingOrder(id: number): Promise<unknown> {
   return serials.unwrap(await serials.http.post<ApiResponse<unknown>>(`/orders/${id}/execute`))
 }
 
 export async function getCustomsDocuments(docType?: string, status?: string): Promise<CustomsDocument[]> {
-  return customsDoc.unwrap(await customsDoc.http.get<ApiResponse<CustomsDocument[]>>('/', { params: { docType, status } }))
+  return customsDoc.unwrapRows(await customsDoc.http.get<ApiResponse<{ rows: CustomsDocument[]; total: number }>>('', { params: { docType, status } }))
 }
 export async function archiveCustomsDocument(id: number): Promise<CustomsDocument> {
   return customsDoc.unwrap(await customsDoc.http.post<ApiResponse<CustomsDocument>>(`/${id}/archive`))

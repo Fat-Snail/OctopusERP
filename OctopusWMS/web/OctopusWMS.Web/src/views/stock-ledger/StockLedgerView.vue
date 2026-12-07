@@ -2,9 +2,19 @@
 import { ref, onMounted } from 'vue'
 import { Search, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import { getStockLedger, getStockTypes } from '@/api/stock-ledger'
 import type { LedgerRow } from '@/api/stock-ledger/types'
 import { STOCK_TYPE_LABEL, CHANGE_TYPE_LABEL } from '@/api/stock-ledger/types'
+
+// 流水里的商品名 → PLM 详情，可核对 SKU 库存与条码
+const productOpen = ref(false)
+const productId = ref<number | null>(null)
+function openProduct(id: number | null) {
+  if (!id) return
+  productId.value = id
+  productOpen.value = true
+}
 
 const rows = ref<LedgerRow[]>([])
 const total = ref(0)
@@ -84,7 +94,7 @@ function reset() { stockTypeFilter.value = ''; refNo.value = ''; warehouseId.val
             <tr v-for="row in rows" :key="row.ledgerId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[11px] font-mono-tnum text-muted-foreground">{{ row.createdAt.slice(0, 16).replace('T', ' ') }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">WH-{{ row.warehouseId }} / <span :class="row.stockType === 'bonded' ? 'text-primary' : 'text-muted-foreground'">{{ STOCK_TYPE_LABEL[row.stockType] || row.stockType }}</span></td>
-              <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.productName }}</td>
+              <td class="px-3 py-2.5 text-[12px] text-foreground"><button v-if="row.plmProductId" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId)">{{ row.productName }}</button><span v-else>{{ row.productName }}</span></td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ CHANGE_TYPE_LABEL[row.changeType] || row.changeType }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum" :class="row.quantity >= 0 ? 'text-[var(--success)]' : 'text-destructive'">{{ row.quantity > 0 ? '+' : '' }}{{ row.quantity }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.balanceAfter }}</td>
@@ -96,5 +106,7 @@ function reset() { stockTypeFilter.value = ''; refNo.value = ''; warehouseId.val
         </table>
       </div>
     </div>
+
+    <ProductDetailDrawer :open="productOpen" :product-id="productId" @close="productOpen = false" />
   </div>
 </template>

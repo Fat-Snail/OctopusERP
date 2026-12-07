@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { Plus, Pencil, Trash2, Search, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import {
   getCustomsProducts,
   upsertCustomsProduct,
@@ -9,6 +10,15 @@ import {
   validateCustomsProducts,
 } from '@/api/customs'
 import type { CustomsProductRow, CustomsProductInput, CustomsValidation } from '@/api/customs/types'
+
+// 商品名 → PLM 详情（SKU 库存 / 成本 / 条码），档案页本身只存申报要素
+const productOpen = ref(false)
+const productId = ref<number | null>(null)
+function openProduct(id: number | null) {
+  if (!id) return
+  productId.value = id
+  productOpen.value = true
+}
 
 const rows = ref<CustomsProductRow[]>([])
 const total = ref(0)
@@ -202,7 +212,7 @@ async function runValidation() {
           <tbody>
             <tr v-for="row in rows" :key="row.customsProductId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.plmProductId }}</td>
-              <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.productName }}</td>
+              <td class="px-3 py-2.5 text-[12px] text-foreground"><button class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId)">{{ row.productName }}</button></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.hsCode || '—' }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.declareNameZh }} / <span class="text-muted-foreground">{{ row.declareNameEn || '—' }}</span></td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ row.originCountry }}</td>
@@ -304,5 +314,7 @@ async function runValidation() {
         </div>
       </div>
     </div>
+
+    <ProductDetailDrawer :open="productOpen" :product-id="productId" @close="productOpen = false" />
   </div>
 </template>
