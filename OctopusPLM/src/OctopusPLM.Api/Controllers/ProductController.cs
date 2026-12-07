@@ -106,6 +106,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>创建商品</summary>
+    [Authorize(Policy = "ProductManage")]
     [HttpPost]
     [OperationLog("创建商品")]
     public async Task<IActionResult> Create([FromBody] CreateProductRequest req)
@@ -122,6 +123,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>修改商品（仅草稿/已驳回可编辑）</summary>
+    [Authorize(Policy = "ProductManage")]
     [HttpPut("{id:long}")]
     [OperationLog("更新商品")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateProductRequest req)
@@ -139,6 +141,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>提交审核（草稿/已驳回 → 待审核）</summary>
+    [Authorize(Policy = "ProductManage")]
     [HttpPut("{id:long}/submit")]
     [OperationLog("提交商品审核")]
     public async Task<IActionResult> SubmitForReview(long id)
@@ -149,6 +152,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>删除商品（仅草稿可删除）</summary>
+    [Authorize(Policy = "ProductManage")]
     [HttpDelete("{id:long}")]
     [OperationLog("删除商品")]
     public async Task<IActionResult> Delete(long id)
@@ -159,6 +163,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>从 1688 JSON 文件批量导入商品</summary>
+    [Authorize(Policy = "ProductManage")]
     [HttpPost("import/1688")]
     [AllowAnonymous]
     public async Task<IActionResult> ImportFrom1688([FromBody] Import1688BatchRequest req)
@@ -191,6 +196,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>审核通过（待审核 → 已通过）</summary>
+    [Authorize(Policy = "ProductReview")]
     [HttpPut("{id:long}/approve")]
     [OperationLog("审核通过商品")]
     public async Task<IActionResult> Approve(long id, [FromBody] ReviewActionRequest req)
@@ -202,6 +208,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>审核驳回（待审核 → 已驳回）</summary>
+    [Authorize(Policy = "ProductReview")]
     [HttpPut("{id:long}/reject")]
     [OperationLog("审核驳回商品")]
     public async Task<IActionResult> Reject(long id, [FromBody] ReviewActionRequest req)
@@ -213,6 +220,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>上架（已通过 → 已上架）</summary>
+    [Authorize(Policy = "ProductReview")]
     [HttpPut("{id:long}/publish")]
     [OperationLog("上架商品")]
     public async Task<IActionResult> Publish(long id)
@@ -224,6 +232,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>下架（已上架 → 已下架）</summary>
+    [Authorize(Policy = "ProductReview")]
     [HttpPut("{id:long}/discontinue")]
     [OperationLog("停产商品")]
     public async Task<IActionResult> Discontinue(long id, [FromBody] ReviewActionRequest req)
@@ -270,6 +279,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>向量化指定商品（下载主图 → 描述 → 存入 Qdrant）</summary>
+    [Authorize(Policy = "ProductManage")]
     [HttpPost("{id:long}/vectorize")]
     [AllowAnonymous]
     public async Task<IActionResult> VectorizeProduct(long id)
@@ -286,6 +296,7 @@ public class ProductController : ControllerBase
     }
 
     /// <summary>批量向量化所有有主图的商品（后台耗时操作）</summary>
+    [Authorize(Policy = "ProductManage")]
     [HttpPost("vectorize-all")]
     [AllowAnonymous]
     public async Task<IActionResult> VectorizeAll()

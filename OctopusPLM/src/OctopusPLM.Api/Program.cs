@@ -72,6 +72,16 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("BomTemplateManage", policy => policy.RequireRole("admin", "editor"));
     options.AddPolicy("BomTemplateApply", policy => policy.RequireRole("admin", "editor"));
     options.AddPolicy("BomTemplateExtract", policy => policy.RequireRole("admin", "editor"));
+
+    // ── RBAC 补齐：商品/类目/渠道/模型管理此前只有类级 [Authorize]，
+    // 任何登录用户（含 common）都能写主数据、发布商品、改渠道映射。
+    // 沿用已有的「命名策略 + 平台角色」方式，不另造权限体系。
+    options.AddPolicy("ProductManage", policy => policy.RequireRole("admin", "editor"));
+    options.AddPolicy("ProductReview", policy => policy.RequireRole("admin", "editor"));
+    options.AddPolicy("CategoryManage", policy => policy.RequireRole("admin", "editor"));
+    options.AddPolicy("ChannelManage", policy => policy.RequireRole("admin", "editor"));
+    // 模型下载属于运维动作，只给 admin
+    options.AddPolicy("VectorAdmin", policy => policy.RequireRole("admin"));
 });
 
 // FR-11 限流：固定窗口，参数可由配置覆盖；与其它子系统一致的 100 次/分钟/IP 默认口径

@@ -1,12 +1,17 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusPLM.Api.Services;
 using System.Text.Json;
 
 namespace OctopusPLM.Api.Controllers;
 
-/// <summary>CLIP 模型管理（状态查询 / 手动触发下载 / SSE 进度）</summary>
+/// <summary>
+/// CLIP 模型管理（状态查询 / 手动触发下载 / SSE 进度）。
+/// 下载会拉外部大文件并占带宽，属于运维动作，不能给普通登录用户。
+/// </summary>
 [ApiController]
 [Route("api/vector/model")]
+[Authorize(Policy = "VectorAdmin")]
 public class VectorModelController : ControllerBase
 {
     private readonly ModelDownloadService _downloader;

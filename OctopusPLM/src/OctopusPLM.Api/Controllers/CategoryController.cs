@@ -96,6 +96,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>创建类目</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPost]
     [OperationLog("创建类目")]
     public async Task<IActionResult> Create([FromBody] CreateCategoryRequest req)
@@ -108,6 +109,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>更新类目</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPut("{id:long}")]
     [OperationLog("更新类目")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateCategoryRequest req)
@@ -118,6 +120,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>删除类目（无子节点且无关联商品才允许）</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpDelete("{id:long}")]
     [OperationLog("删除类目")]
     public async Task<IActionResult> Delete(long id)
@@ -136,6 +139,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>绑定属性到类目</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPost("{id:long}/attributes")]
     public async Task<IActionResult> BindAttribute(long id, [FromBody] BindAttributeRequest req)
     {
@@ -145,6 +149,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>解绑类目属性</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpDelete("{id:long}/attributes/{bindId:long}")]
     public async Task<IActionResult> UnbindAttribute(long id, long bindId)
     {
@@ -170,6 +175,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>新建草稿版本（克隆当前 active 版属性）</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPost("{id:long}/model/versions")]
     public async Task<IActionResult> CreateModelVersion(long id, [FromBody] CreateModelVersionRequest req)
     {
@@ -180,6 +186,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>更新草稿版本变更说明</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPut("{id:long}/model/versions/{versionId:long}")]
     public async Task<IActionResult> UpdateModelVersion(long id, long versionId, [FromBody] UpdateModelVersionRequest req)
     {
@@ -189,6 +196,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>发布草稿版本（将其设为 active，归档旧 active）</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPost("{id:long}/model/versions/{versionId:long}/publish")]
     [OperationLog("发布模板版本")]
     public async Task<IActionResult> PublishModelVersion(long id, long versionId)
@@ -200,6 +208,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>删除草稿版本</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpDelete("{id:long}/model/versions/{versionId:long}")]
     [OperationLog("删除模板版本")]
     public async Task<IActionResult> DeleteModelVersion(long id, long versionId)
@@ -210,6 +219,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>向草稿版本绑定属性</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPost("{id:long}/model/versions/{versionId:long}/attributes")]
     public async Task<IActionResult> BindAttributeToVersion(long id, long versionId, [FromBody] BindAttributeRequest req)
     {
@@ -219,6 +229,7 @@ public class CategoryController : ControllerBase
     }
 
     /// <summary>从草稿版本解绑属性</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpDelete("{id:long}/model/versions/{versionId:long}/attributes/{bindId:long}")]
     public async Task<IActionResult> UnbindAttributeFromVersion(long id, long versionId, long bindId)
     {
@@ -258,6 +269,7 @@ public class AttributeController : ControllerBase
     }
 
     /// <summary>创建属性</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPost]
     [OperationLog("创建属性")]
     public async Task<IActionResult> Create([FromBody] CreateAttributeRequest req)
@@ -269,6 +281,7 @@ public class AttributeController : ControllerBase
     }
 
     /// <summary>更新属性</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateAttributeRequest req)
     {
@@ -278,6 +291,7 @@ public class AttributeController : ControllerBase
     }
 
     /// <summary>删除属性（未被类目绑定才允许）</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> Delete(long id)
     {
@@ -287,6 +301,7 @@ public class AttributeController : ControllerBase
     }
 
     /// <summary>添加枚举值</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpPost("{id:long}/values")]
     public async Task<IActionResult> AddValue(long id, [FromBody] AddAttributeValueRequest req)
     {
@@ -296,6 +311,7 @@ public class AttributeController : ControllerBase
     }
 
     /// <summary>删除枚举值</summary>
+    [Authorize(Policy = "CategoryManage")]
     [HttpDelete("values/{valueId:long}")]
     public async Task<IActionResult> DeleteValue(long valueId)
     {

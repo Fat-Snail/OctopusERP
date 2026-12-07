@@ -95,6 +95,11 @@ public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions
 
         var (name, email) = userNameMap.GetValueOrDefault(userIdStr, ("test", "test@test.com"));
 
+        // X-Test-Role 可覆盖角色，专供 RBAC 用例验证「非管理角色被拦」；
+        // 默认保持历史行为：1=admin，其余=editor。
+        var role = Request.Headers["X-Test-Role"].FirstOrDefault()
+                   ?? (userIdStr == "1" ? "admin" : "editor");
+
         var claims = new[]
         {
             new Claim("sub", userIdStr),
@@ -102,7 +107,7 @@ public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions
             new Claim("name", name),
             new Claim(ClaimTypes.Name, name),
             new Claim("email", email),
-            new Claim(ClaimTypes.Role, userIdStr == "1" ? "admin" : "editor"),
+            new Claim(ClaimTypes.Role, role),
         };
 
         var identity = new ClaimsIdentity(claims, "Test");

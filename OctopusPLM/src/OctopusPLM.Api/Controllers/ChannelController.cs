@@ -71,6 +71,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>创建渠道</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateChannelRequest req)
     {
@@ -80,6 +81,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>更新渠道</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateChannelRequest req)
     {
@@ -89,6 +91,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>删除渠道（无映射时才允许）</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> Delete(long id)
     {
@@ -106,6 +109,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>创建类目映射</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpPost("{id:long}/mappings")]
     public async Task<IActionResult> CreateMapping(long id, [FromBody] CreateChannelCategoryMappingRequest req)
     {
@@ -115,6 +119,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>更新类目映射</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpPut("{id:long}/mappings/{mappingId:long}")]
     public async Task<IActionResult> UpdateMapping(long id, long mappingId, [FromBody] UpdateChannelCategoryMappingRequest req)
     {
@@ -124,6 +129,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>删除类目映射（含其所有属性映射）</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpDelete("{id:long}/mappings/{mappingId:long}")]
     public async Task<IActionResult> DeleteMapping(long id, long mappingId)
     {
@@ -133,6 +139,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>添加属性映射</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpPost("{id:long}/mappings/{mappingId:long}/attributes")]
     public async Task<IActionResult> CreateAttributeMapping(long id, long mappingId, [FromBody] CreateChannelAttributeMappingRequest req)
     {
@@ -143,6 +150,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>更新属性映射</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpPut("{id:long}/mappings/{mappingId:long}/attributes/{attrMappingId:long}")]
     public async Task<IActionResult> UpdateAttributeMapping(long id, long mappingId, long attrMappingId, [FromBody] UpdateChannelAttributeMappingRequest req)
     {
@@ -153,6 +161,7 @@ public class ChannelController : ControllerBase
     }
 
     /// <summary>删除属性映射</summary>
+    [Authorize(Policy = "ChannelManage")]
     [HttpDelete("{id:long}/mappings/{mappingId:long}/attributes/{attrMappingId:long}")]
     public async Task<IActionResult> DeleteAttributeMapping(long id, long mappingId, long attrMappingId)
     {
