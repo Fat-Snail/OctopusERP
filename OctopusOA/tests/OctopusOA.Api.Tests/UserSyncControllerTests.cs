@@ -171,6 +171,17 @@ public class UserSyncControllerTests : IClassFixture<OATestFactory>
     }
 
     [Fact]
+    public async Task GetSyncUsers_AsNonAdmin_IsForbidden()
+    {
+        // 该表含全员邮箱/手机号，只能由具备「OA 角色分配」权限的管理员读取
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/users/sync");
+        request.Headers.Add("X-Test-UserId", "2");
+
+        var response = await _client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task BackchannelLogout_Returns200()
     {
         var response = await _client.PostAsync("/api/auth/backchannel-logout", null);

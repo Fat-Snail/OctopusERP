@@ -1,8 +1,8 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusPLM.Api.DTOs;
 using OctopusPLM.Infrastructure.Persistence;
 
@@ -14,11 +14,13 @@ public class UserSyncController : ControllerBase
 {
     private readonly PlmDbContext _db;
     private readonly IConfiguration _config;
+    private readonly IHostEnvironment _env;
 
-    public UserSyncController(PlmDbContext db, IConfiguration config)
+    public UserSyncController(PlmDbContext db, IConfiguration config, IHostEnvironment env)
     {
         _db = db;
         _config = config;
+        _env = env;
     }
 
     /// <summary>接收 UMC 推送的用户同步数据</summary>
@@ -29,20 +31,14 @@ public class UserSyncController : ControllerBase
         using var reader = new StreamReader(Request.Body, Encoding.UTF8);
         var body = await reader.ReadToEndAsync();
 
-        var secret = _config["UserSync:SharedSecret"];
-        if (!string.IsNullOrEmpty(secret))
-        {
-            var signatureHeader = Request.Headers["X-Sync-Signature"].FirstOrDefault();
-            if (string.IsNullOrEmpty(signatureHeader) || !signatureHeader.StartsWith("sha256="))
-                return Unauthorized(new { code = 401, msg = "缺少签名" });
+        // fail-closed：密钥漏配不得退化成「不验签」
+        var secret = InternalSyncSecrets.Resolve(_config, _env);
+        if (secret is null)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { code = 503, msg = "服务端未配置 UserSync:SharedSecret，内部接口已拒绝" });
 
-            var expected = signatureHeader["sha256=".Length..];
-            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
-            var actual = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
-
-            if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
-                return Unauthorized(new { code = 401, msg = "签名验证失败" });
-        }
+        if (!InternalSyncSecrets.Matches(body, Request.Headers["X-Sync-Signature"].FirstOrDefault(), secret))
+            return Unauthorized(new { code = 401, msg = "签名验证失败" });
 
         var payload = JsonSerializer.Deserialize<UserSyncPayload>(body,
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
@@ -78,9 +74,15 @@ public class UserSyncController : ControllerBase
         return Ok(new { code = 200, msg = "同步成功（新增）" });
     }
 
-    /// <summary>获取已同步用户列表</summary>
+    /// <summary>
+    /// 获取已同步用户列表。
+    ///
+    /// 此前为 <c>[AllowAnonymous]</c>，未登录也能拉到全员姓名/邮箱/手机号。
+    /// PLM 尚未接入本系统 RBAC（无权限码体系），先收紧为「必须登录」，
+    /// 待权限码落地后再升级为具体权限判定。
+    /// </summary>
     [HttpGet("/api/users/sync")]
-    [AllowAnonymous]
+    [Authorize]
     public IActionResult GetSyncUsers()
     {
         return Ok(new { code = 200, msg = "ok", data = _db.SyncUsers.ToList() });

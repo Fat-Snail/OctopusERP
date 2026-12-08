@@ -1,8 +1,8 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusOA.Api.DTOs;
 using OctopusOA.Api.Services;
 
@@ -15,11 +15,13 @@ public class NoticeSyncController : ControllerBase
 {
     private readonly NoticeService _service;
     private readonly IConfiguration _config;
+    private readonly IHostEnvironment _env;
 
-    public NoticeSyncController(NoticeService service, IConfiguration config)
+    public NoticeSyncController(NoticeService service, IConfiguration config, IHostEnvironment env)
     {
         _service = service;
         _config = config;
+        _env = env;
     }
 
     [HttpPost("/api/notice/sync")]
@@ -28,20 +30,14 @@ public class NoticeSyncController : ControllerBase
         using var reader = new StreamReader(Request.Body, Encoding.UTF8);
         var body = await reader.ReadToEndAsync();
 
-        var secret = _config["UserSync:SharedSecret"];
-        if (!string.IsNullOrEmpty(secret))
-        {
-            var signatureHeader = Request.Headers["X-Sync-Signature"].FirstOrDefault();
-            if (string.IsNullOrEmpty(signatureHeader) || !signatureHeader.StartsWith("sha256="))
-                return Unauthorized(new { code = 401, msg = "缺少签名" });
+        // fail-closed：密钥漏配不得退化成「不验签」
+        var secret = InternalSyncSecrets.Resolve(_config, _env);
+        if (secret is null)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { code = 503, msg = "服务端未配置 UserSync:SharedSecret，内部接口已拒绝" });
 
-            var expected = signatureHeader["sha256=".Length..];
-            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
-            var actual = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
-
-            if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
-                return Unauthorized(new { code = 401, msg = "签名验证失败" });
-        }
+        if (!InternalSyncSecrets.Matches(body, Request.Headers["X-Sync-Signature"].FirstOrDefault(), secret))
+            return Unauthorized(new { code = 401, msg = "签名验证失败" });
 
         var payload = JsonSerializer.Deserialize<NoticeSyncPayload>(body,
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });

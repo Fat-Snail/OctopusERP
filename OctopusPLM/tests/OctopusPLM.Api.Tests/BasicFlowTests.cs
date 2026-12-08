@@ -91,9 +91,20 @@ public class BasicFlowTests : IClassFixture<PlmTestFactory>
     }
 
     [Fact]
+    public async Task GetSyncUsers_WithoutAuth_IsRejected()
+    {
+        // 该端点返回同步用户表（含邮箱/手机号），不得对未登录者开放
+        var res = await _client.GetAsync("/api/users/sync");
+        res.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task GetSyncUsers_ShouldReturnList()
     {
-        var res = await _client.GetAsync("/api/users/sync");
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/users/sync");
+        request.Headers.Add("X-Test-UserId", "1");
+
+        var res = await _client.SendAsync(request);
         res.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var json = await res.Content.ReadFromJsonAsync<JsonElement>();
