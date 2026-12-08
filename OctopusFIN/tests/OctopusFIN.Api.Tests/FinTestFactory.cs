@@ -82,12 +82,19 @@ public class FinTestAuthHandler(
 {
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        // RBAC 测试需要「未登录」与「非 admin 角色」两种场景：
+        // 与 UMC/PLM 的 X-Test-* 约定保持一致，用请求头切换身份。
+        if (Request.Headers.ContainsKey("X-Test-Anonymous"))
+            return Task.FromResult(AuthenticateResult.NoResult());
+
         var userIdStr = Request.Headers["X-Test-UserId"].FirstOrDefault() ?? "1";
+        var role = Request.Headers["X-Test-Role"].FirstOrDefault()
+                   ?? (userIdStr == "1" ? "admin" : "common");
         var claims = new[]
         {
             new Claim("sub", userIdStr),
             new Claim("name", userIdStr == "1" ? "admin" : $"user{userIdStr}"),
-            new Claim("role", userIdStr == "1" ? "admin" : "common"),
+            new Claim("role", role),
         };
         var identity = new ClaimsIdentity(claims, "Test");
         var principal = new ClaimsPrincipal(identity);

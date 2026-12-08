@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusFIN.Api.Filters;
 using OctopusFIN.Api.Services;
 
@@ -15,6 +16,7 @@ public class TaxController(TaxService svc) : ControllerBase
     // ===== 发票 =====
 
     [HttpGet("invoices")]
+    [RequirePermission(FinPermissions.TaxRead)]
     public async Task<IActionResult> ListInvoices(
         [FromQuery] string? status, [FromQuery] string? invoiceType,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
@@ -24,6 +26,7 @@ public class TaxController(TaxService svc) : ControllerBase
     }
 
     [HttpGet("invoices/{id:long}")]
+    [RequirePermission(FinPermissions.TaxRead)]
     public async Task<IActionResult> GetInvoice(long id)
     {
         var data = await svc.GetInvoiceAsync(id);
@@ -32,6 +35,7 @@ public class TaxController(TaxService svc) : ControllerBase
     }
 
     [HttpPost("invoices")]
+    [RequirePermission(FinPermissions.TaxManage)]
     [OperationLog("开具电子发票")]
     public async Task<IActionResult> Issue([FromBody] InvoiceIssueInput req)
     {
@@ -41,6 +45,7 @@ public class TaxController(TaxService svc) : ControllerBase
     }
 
     [HttpPost("invoices/{invoiceNo}/verify")]
+    [RequirePermission(FinPermissions.TaxRead)]
     public async Task<IActionResult> Verify(string invoiceNo)
     {
         var (valid, message) = await svc.VerifyInvoiceAsync(invoiceNo);
@@ -48,6 +53,7 @@ public class TaxController(TaxService svc) : ControllerBase
     }
 
     [HttpPost("invoices/{invoiceNo}/red-flush")]
+    [RequirePermission(FinPermissions.TaxManage)]
     [OperationLog("红冲发票")]
     public async Task<IActionResult> RedFlush(string invoiceNo)
     {
@@ -59,6 +65,7 @@ public class TaxController(TaxService svc) : ControllerBase
     // ===== 纳税申报 =====
 
     [HttpGet("returns")]
+    [RequirePermission(FinPermissions.TaxRead)]
     public async Task<IActionResult> ListReturns(
         [FromQuery] string? taxType, [FromQuery] string? status,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
@@ -68,6 +75,7 @@ public class TaxController(TaxService svc) : ControllerBase
     }
 
     [HttpPost("returns")]
+    [RequirePermission(FinPermissions.TaxManage)]
     [OperationLog("提交纳税申报")]
     public async Task<IActionResult> File([FromBody] TaxFilingInput req)
     {
@@ -79,6 +87,7 @@ public class TaxController(TaxService svc) : ControllerBase
     // ===== 诊断 =====
 
     [HttpGet("adapter")]
+    [RequirePermission(FinPermissions.TaxRead)]
     public IActionResult AdapterInfo()
     {
         var (code, isMock) = svc.GetAdapterInfo();

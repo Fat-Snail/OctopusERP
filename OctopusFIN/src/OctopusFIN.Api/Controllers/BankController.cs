@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusFIN.Api.Filters;
 using OctopusFIN.Api.Services;
 
@@ -13,6 +14,7 @@ public class BankController(BankService svc) : ControllerBase
     // ===== 银行账户 =====
 
     [HttpGet("accounts")]
+    [RequirePermission(FinPermissions.BankRead)]
     public async Task<IActionResult> ListAccounts(
         [FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
@@ -21,6 +23,7 @@ public class BankController(BankService svc) : ControllerBase
     }
 
     [HttpPost("accounts")]
+    [RequirePermission(FinPermissions.BankManage)]
     [OperationLog("创建银行账户")]
     public async Task<IActionResult> CreateAccount([FromBody] BankAccountInput req)
     {
@@ -30,6 +33,7 @@ public class BankController(BankService svc) : ControllerBase
     }
 
     [HttpGet("accounts/{id:long}/balance")]
+    [RequirePermission(FinPermissions.BankRead)]
     public async Task<IActionResult> GetBalance(long id)
     {
         var data = await svc.GetBalanceAsync(id);
@@ -39,6 +43,7 @@ public class BankController(BankService svc) : ControllerBase
     // ===== 对账单 =====
 
     [HttpPost("accounts/{id:long}/statements/fetch")]
+    [RequirePermission(FinPermissions.BankManage)]
     [OperationLog("拉取银行对账单")]
     public async Task<IActionResult> FetchStatements(
         long id, [FromQuery] DateTime startDate, [FromQuery] DateTime endDate)
@@ -49,6 +54,7 @@ public class BankController(BankService svc) : ControllerBase
     }
 
     [HttpGet("accounts/{id:long}/statements")]
+    [RequirePermission(FinPermissions.BankRead)]
     public async Task<IActionResult> ListStatements(
         long id, [FromQuery] string? matchStatus,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
@@ -60,6 +66,7 @@ public class BankController(BankService svc) : ControllerBase
     // ===== 自动对账 =====
 
     [HttpPost("accounts/{id:long}/reconcile")]
+    [RequirePermission(FinPermissions.BankManage)]
     [OperationLog("银行自动对账")]
     public async Task<IActionResult> Reconcile(long id)
     {
@@ -71,6 +78,7 @@ public class BankController(BankService svc) : ControllerBase
     // ===== 诊断 =====
 
     [HttpGet("adapter")]
+    [RequirePermission(FinPermissions.BankRead)]
     public IActionResult AdapterInfo()
     {
         var (code, isMock) = svc.GetAdapterInfo();

@@ -63,6 +63,14 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddHttpClient();
 
+// FIN 本地 RBAC：权限解析依赖 HttpContext（读 JWT role claim）
+// 注册顺序约定：具体服务 + 以基类暴露同一实例，供 OctopusCommon 的
+// RequirePermissionAttribute 通过 SystemPermissionService 解析（未注册即 500 fail-closed）。
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<OctopusFIN.Api.Services.FinPermissionService>();
+builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
+    sp.GetRequiredService<OctopusFIN.Api.Services.FinPermissionService>());
+
 // 限流：固定窗口 100次/分钟/IP
 builder.Services.AddRateLimiter(o =>
 {

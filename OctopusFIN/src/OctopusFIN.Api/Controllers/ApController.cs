@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusFIN.Api.Filters;
 using OctopusFIN.Api.Services;
 
@@ -13,6 +14,7 @@ public class ApController(ApService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
+    [RequirePermission(FinPermissions.ApRead)]
     public async Task<IActionResult> List([FromQuery] string? status)
     {
         var data = await svc.GetListAsync(status);
@@ -20,6 +22,7 @@ public class ApController(ApService svc) : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission(FinPermissions.ApRead)]
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);
@@ -28,6 +31,7 @@ public class ApController(ApService svc) : ControllerBase
     }
 
     [HttpPost("{id:long}/payment")]
+    [RequirePermission(FinPermissions.ApPayment)]
     [OperationLog("登记付款")]
     public async Task<IActionResult> Payment(long id, [FromBody] RegisterPaymentRequest req)
     {

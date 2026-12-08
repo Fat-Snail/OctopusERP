@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusFIN.Api.Filters;
 using OctopusFIN.Api.Persistence;
 using OctopusFIN.Api.Services;
@@ -12,6 +13,7 @@ namespace OctopusFIN.Api.Controllers;
 public class AccountController(AccountService svc) : ControllerBase
 {
     [HttpGet]
+    [RequirePermission(FinPermissions.AccountRead)]
     public async Task<IActionResult> List([FromQuery] string? type, [FromQuery] string? keyword)
     {
         var data = await svc.GetListAsync(type, keyword);
@@ -19,6 +21,7 @@ public class AccountController(AccountService svc) : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission(FinPermissions.AccountRead)]
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);
@@ -27,6 +30,7 @@ public class AccountController(AccountService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(FinPermissions.AccountManage)]
     [OperationLog("新增科目")]
     public async Task<IActionResult> Create([FromBody] FinAccount req)
     {
@@ -36,6 +40,7 @@ public class AccountController(AccountService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [RequirePermission(FinPermissions.AccountManage)]
     [OperationLog("修改科目")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateAccountRequest req)
     {

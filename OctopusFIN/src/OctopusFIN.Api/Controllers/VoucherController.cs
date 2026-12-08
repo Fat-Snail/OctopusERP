@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusCommon.Linking;
 using OctopusFIN.Api.Filters;
 using OctopusFIN.Api.Services;
@@ -14,6 +15,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
+    [RequirePermission(FinPermissions.VoucherRead)]
     public async Task<IActionResult> List(
         [FromQuery] long? periodId, [FromQuery] string? status, [FromQuery] string? source,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
@@ -23,6 +25,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission(FinPermissions.VoucherRead)]
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);
@@ -35,6 +38,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     /// 返回统一 links 契约；源单据摘要需要跨系统查询，此处仅提供可跳转的业务键。
     /// </summary>
     [HttpGet("{id:long}/source")]
+    [RequirePermission(FinPermissions.VoucherRead)]
     public async Task<IActionResult> GetSource(long id)
     {
         var voucher = await svc.GetByIdAsync(id);
@@ -79,6 +83,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(FinPermissions.VoucherWrite)]
     [OperationLog("录入凭证")]
     public async Task<IActionResult> Create([FromBody] VoucherInput req)
     {
@@ -88,6 +93,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/post")]
+    [RequirePermission(FinPermissions.VoucherPost)]
     [OperationLog("过账")]
     public async Task<IActionResult> Post(long id)
     {
@@ -97,6 +103,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/void")]
+    [RequirePermission(FinPermissions.VoucherVoid)]
     [OperationLog("作废凭证")]
     public async Task<IActionResult> Void(long id)
     {

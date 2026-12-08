@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusFIN.Api.Filters;
 using OctopusFIN.Api.Services;
 
@@ -13,6 +14,7 @@ public class ArController(ArService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
+    [RequirePermission(FinPermissions.ArRead)]
     public async Task<IActionResult> List([FromQuery] string? status)
     {
         var data = await svc.GetListAsync(status);
@@ -20,6 +22,7 @@ public class ArController(ArService svc) : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission(FinPermissions.ArRead)]
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);
@@ -28,6 +31,7 @@ public class ArController(ArService svc) : ControllerBase
     }
 
     [HttpPost("{id:long}/receipt")]
+    [RequirePermission(FinPermissions.ArReceipt)]
     [OperationLog("登记收款")]
     public async Task<IActionResult> Receipt(long id, [FromBody] RegisterReceiptRequest req)
     {

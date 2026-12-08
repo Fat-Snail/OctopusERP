@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusFIN.Api.Filters;
 using OctopusFIN.Api.Services;
 
@@ -12,6 +13,7 @@ public class ProfitCenterController(ProfitCenterService svc) : ControllerBase
 {
     /// <summary>利润中心列表（分页 + 按组织筛选）</summary>
     [HttpGet]
+    [RequirePermission(FinPermissions.ProfitCenterRead)]
     public async Task<IActionResult> List(
         [FromQuery] long? organizationId, [FromQuery] string? status,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
@@ -21,6 +23,7 @@ public class ProfitCenterController(ProfitCenterService svc) : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission(FinPermissions.ProfitCenterRead)]
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);
@@ -29,6 +32,7 @@ public class ProfitCenterController(ProfitCenterService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(FinPermissions.ProfitCenterManage)]
     [OperationLog("创建利润中心")]
     public async Task<IActionResult> Create([FromBody] ProfitCenterInput req)
     {
@@ -38,6 +42,7 @@ public class ProfitCenterController(ProfitCenterService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [RequirePermission(FinPermissions.ProfitCenterManage)]
     [OperationLog("更新利润中心")]
     public async Task<IActionResult> Update(long id, [FromBody] ProfitCenterInput req)
     {
@@ -47,6 +52,7 @@ public class ProfitCenterController(ProfitCenterService svc) : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [RequirePermission(FinPermissions.ProfitCenterManage)]
     [OperationLog("删除利润中心")]
     public async Task<IActionResult> Delete(long id)
     {
@@ -58,6 +64,7 @@ public class ProfitCenterController(ProfitCenterService svc) : ControllerBase
     // ===== 组织 =====
 
     [HttpGet("orgs")]
+    [RequirePermission(FinPermissions.ProfitCenterRead)]
     public async Task<IActionResult> ListOrgs(
         [FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
@@ -66,6 +73,7 @@ public class ProfitCenterController(ProfitCenterService svc) : ControllerBase
     }
 
     [HttpPost("orgs")]
+    [RequirePermission(FinPermissions.ProfitCenterManage)]
     [OperationLog("创建组织")]
     public async Task<IActionResult> CreateOrg([FromBody] OrgInput req)
     {
