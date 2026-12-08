@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusMES.Api.Persistence;
 using OctopusMES.Api.Services;
 
@@ -37,6 +38,7 @@ public class PurchaseOrderController(PurchaseOrderService svc, PortalIdentitySer
     }
 
     [HttpPost]
+    [RequirePermission(MesPermissions.PurchaseManage)]
     public async Task<IActionResult> Create([FromBody] MesPurchaseOrder req)
     {
         var data = await svc.CreateAsync(req, UserId);
@@ -44,6 +46,7 @@ public class PurchaseOrderController(PurchaseOrderService svc, PortalIdentitySer
     }
 
     [HttpPut("{id}/submit")]
+    [RequirePermission(MesPermissions.PurchaseManage)]
     public async Task<IActionResult> Submit(long id)
     {
         var data = await svc.SubmitAsync(id);
@@ -52,6 +55,7 @@ public class PurchaseOrderController(PurchaseOrderService svc, PortalIdentitySer
     }
 
     [HttpPut("{id}/approve")]
+    [RequirePermission(MesPermissions.PurchaseManage)]
     public async Task<IActionResult> Approve(long id)
     {
         var data = await svc.ApproveAsync(id);
@@ -60,6 +64,7 @@ public class PurchaseOrderController(PurchaseOrderService svc, PortalIdentitySer
     }
 
     [HttpPut("{id}/reject")]
+    [RequirePermission(MesPermissions.PurchaseManage)]
     public async Task<IActionResult> Reject(long id)
     {
         var data = await svc.RejectAsync(id);

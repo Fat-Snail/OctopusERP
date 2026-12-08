@@ -68,6 +68,13 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("ProductionOrderVersionSwitch", policy => policy.RequireRole("admin"));
 });
 
+// MES 本地 RBAC：命名策略继续用（PlmSync*/ProductionOrderVersionSwitch），
+// 模块级写权限走 OctopusCommon 的 [RequirePermission] + 下面的解析服务。
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<OctopusMES.Api.Services.MesPermissionService>();
+builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
+    sp.GetRequiredService<OctopusMES.Api.Services.MesPermissionService>());
+
 builder.Services.AddHttpClient();
 // V2 P1：操作人展示统一从 UMC 读取（只读、3s 超时、失败降级为「未知用户」）
 builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(

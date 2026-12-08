@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusMES.Api.Persistence;
 using OctopusMES.Api.Services;
 
@@ -29,6 +30,7 @@ public class GarmentTeamController(GarmentTeamService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(MesPermissions.TeamManage)]
     public async Task<IActionResult> Create([FromBody] MesGarmentTeam req)
     {
         var (t, err) = await svc.CreateAsync(req);
@@ -37,6 +39,7 @@ public class GarmentTeamController(GarmentTeamService svc) : ControllerBase
     }
 
     [HttpPut]
+    [RequirePermission(MesPermissions.TeamManage)]
     public async Task<IActionResult> Update([FromBody] MesGarmentTeam req)
     {
         var (t, err) = await svc.UpdateAsync(req);
@@ -48,6 +51,7 @@ public class GarmentTeamController(GarmentTeamService svc) : ControllerBase
     public record SetStatusRequest(string Status);
 
     [HttpPut("{id}/status")]
+    [RequirePermission(MesPermissions.TeamManage)]
     public async Task<IActionResult> SetStatus(long id, [FromBody] SetStatusRequest req)
     {
         var (t, err) = await svc.SetStatusAsync(id, req.Status);

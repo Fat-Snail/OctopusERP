@@ -74,6 +74,10 @@ public class MesTestAuthHandler(
 {
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        // RBAC 测试需要匿名与非 admin 角色；默认行为保持历史一致（1=admin，其余=common）。
+        if (Request.Headers.ContainsKey("X-Test-Anonymous"))
+            return Task.FromResult(AuthenticateResult.NoResult());
+
         var userIdStr = Request.Headers["X-Test-UserId"].FirstOrDefault() ?? "1";
         var userNameMap = new Dictionary<string, (string name, string email)>
         {
@@ -84,12 +88,14 @@ public class MesTestAuthHandler(
         var (name, email) = userNameMap.TryGetValue(userIdStr, out var v)
             ? v : ($"user{userIdStr}", $"user{userIdStr}@test.com");
 
+        var role = Request.Headers["X-Test-Role"].FirstOrDefault()
+                   ?? (userIdStr == "1" ? "admin" : "common");
         var claims = new[]
         {
             new Claim("sub", userIdStr),
             new Claim("name", name),
             new Claim("email", email),
-            new Claim(ClaimTypes.Role, userIdStr == "1" ? "admin" : "common"),
+            new Claim(ClaimTypes.Role, role),
         };
         var identity = new ClaimsIdentity(claims, "Test");
         var principal = new ClaimsPrincipal(identity);

@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
+using OctopusMES.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using OctopusMES.Api.Persistence;
 using OctopusMES.Api.Services.Scheduling;
@@ -20,6 +22,7 @@ public sealed class SchedulingController(MesDbContext db, SchedulingService sche
         DateTime? PublishedAt, DateTime? FrozenUntil, IReadOnlyList<PlanSlotDto> Slots);
 
     [HttpPost("simulate")]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> Simulate(SimulateRequest request, CancellationToken ct)
     {
         if (request.To <= request.From) return Ok(new { code = 400, msg = "结束时间必须晚于开始时间", data = (object?)null });
@@ -28,6 +31,7 @@ public sealed class SchedulingController(MesDbContext db, SchedulingService sche
     }
 
     [HttpPost("plans")]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> CreatePlan(SimulateRequest request, CancellationToken ct)
     {
         if (request.To <= request.From) return Ok(new { code = 400, msg = "结束时间必须晚于开始时间", data = (object?)null });
@@ -63,6 +67,7 @@ public sealed class SchedulingController(MesDbContext db, SchedulingService sche
     }
 
     [HttpPost("plans/{id:long}/publish")]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> Publish(long id, CancellationToken ct)
     {
         var plan = await db.SchedulePlans.FindAsync([id], ct);
@@ -75,6 +80,7 @@ public sealed class SchedulingController(MesDbContext db, SchedulingService sche
     }
 
     [HttpPost("plans/{id:long}/freeze")]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> Freeze(long id, [FromQuery] DateTime until, CancellationToken ct)
     {
         var plan = await db.SchedulePlans.FindAsync([id], ct);

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusCommon.Linking;
 using OctopusMES.Api.Filters;
 using OctopusMES.Api.Persistence;
@@ -63,6 +64,7 @@ public class WorkOrderController(WorkOrderService svc, PlmProductService plmProd
     }
 
     [HttpPost]
+    [RequirePermission(MesPermissions.WorkOrderManage)]
     public async Task<IActionResult> Create([FromBody] MesWorkOrder req)
     {
         var data = await svc.CreateAsync(req, UserId);
@@ -70,6 +72,7 @@ public class WorkOrderController(WorkOrderService svc, PlmProductService plmProd
     }
 
     [HttpPut("{id}/start")]
+    [RequirePermission(MesPermissions.WorkOrderManage)]
     [OperationLog("开工")]
     public async Task<IActionResult> Start(long id)
     {
@@ -79,6 +82,7 @@ public class WorkOrderController(WorkOrderService svc, PlmProductService plmProd
     }
 
     [HttpPut("{id}/complete")]
+    [RequirePermission(MesPermissions.WorkOrderManage)]
     [OperationLog("完工")]
     public async Task<IActionResult> Complete(long id, [FromBody] CompleteRequest req)
     {
@@ -88,6 +92,7 @@ public class WorkOrderController(WorkOrderService svc, PlmProductService plmProd
     }
 
     [HttpPut("process/{processId}/status")]
+    [RequirePermission(MesPermissions.WorkOrderManage)]
     public async Task<IActionResult> UpdateProcess(long processId, [FromBody] UpdateProcessRequest req)
     {
         var data = await svc.UpdateProcessAsync(processId, req.Status);
@@ -97,6 +102,7 @@ public class WorkOrderController(WorkOrderService svc, PlmProductService plmProd
 
     /// <summary>P12：工序报工（PDA 扫码用）</summary>
     [HttpPost("process/{processId}/report")]
+    [RequirePermission(MesPermissions.WorkOrderManage)]
     [OperationLog("工序报工")]
     public async Task<IActionResult> ReportProcess(long processId, [FromBody] ReportProcessRequest req)
     {
@@ -124,6 +130,7 @@ public class EquipmentController(WorkOrderService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(MesPermissions.WorkOrderManage)]
     [OperationLog("新增设备")]
     public async Task<IActionResult> Create([FromBody] MesEquipment req)
     {
@@ -132,6 +139,7 @@ public class EquipmentController(WorkOrderService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/status")]
+    [RequirePermission(MesPermissions.WorkOrderManage)]
     [OperationLog("设备状态变更")]
     public async Task<IActionResult> UpdateStatus(long id, [FromBody] UpdateEquipmentStatusRequest req)
     {

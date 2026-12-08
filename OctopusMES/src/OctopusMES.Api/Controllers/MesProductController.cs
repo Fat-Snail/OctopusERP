@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusMES.Api.Services;
 
 namespace OctopusMES.Api.Controllers;
@@ -24,6 +25,7 @@ public sealed class MesProductController(PlmProductSyncService sync) : Controlle
     }
 
     [HttpPost("{id:long}/sync")]
+    [RequirePermission(MesPermissions.ProductManage)]
     [Authorize(Policy = "PlmSyncForce")]
     public async Task<IActionResult> Sync(long id, [FromQuery] long? manufacturingVersionId, CancellationToken ct)
     {
@@ -55,6 +57,7 @@ public sealed class MesProductController(PlmProductSyncService sync) : Controlle
     }
 
     [HttpPost("initialize")]
+    [RequirePermission(MesPermissions.ProductManage)]
     [Authorize(Policy = "PlmSyncRetry")]
     public async Task<IActionResult> Initialize(CancellationToken ct)
     {
@@ -63,6 +66,7 @@ public sealed class MesProductController(PlmProductSyncService sync) : Controlle
     }
 
     [HttpPost("sync-records/{plmProductId:long}/retry")]
+    [RequirePermission(MesPermissions.ProductManage)]
     [Authorize(Policy = "PlmSyncRetry")]
     public async Task<IActionResult> Retry(long plmProductId, CancellationToken ct)
     {

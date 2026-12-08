@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusMES.Api.Persistence;
 using OctopusMES.Api.Services;
 
@@ -55,6 +56,7 @@ public class GarmentScheduleController(GarmentScheduleService svc) : ControllerB
     }
 
     [HttpPost]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> Create([FromBody] MesGarmentSchedule req)
     {
         var userId = long.TryParse(User.FindFirstValue("sub"), out var u) ? u : 0;
@@ -73,6 +75,7 @@ public class GarmentScheduleController(GarmentScheduleService svc) : ControllerB
 
     /// <summary>批量创建：日历多选天数后一次保存到指定组的多个日期</summary>
     [HttpPost("batch")]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> BatchCreate([FromBody] GarmentScheduleService.BatchCreateRequest req)
     {
         var userId = long.TryParse(User.FindFirstValue("sub"), out var u) ? u : 0;
@@ -93,6 +96,7 @@ public class GarmentScheduleController(GarmentScheduleService svc) : ControllerB
     }
 
     [HttpPut]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> Update([FromBody] MesGarmentSchedule req)
     {
         var (data, err) = await svc.UpdateAsync(req);
@@ -102,6 +106,7 @@ public class GarmentScheduleController(GarmentScheduleService svc) : ControllerB
     }
 
     [HttpDelete("{id}")]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var (ok, err) = await svc.DeleteAsync(id);
@@ -122,6 +127,7 @@ public class GarmentScheduleController(GarmentScheduleService svc) : ControllerB
 
     /// <summary>发布排程：drafts → pending_approval (OA 审批中)</summary>
     [HttpPost("{id}/publish")]
+    [RequirePermission(MesPermissions.ScheduleManage)]
     public async Task<IActionResult> Publish(long id, [FromBody] PublishRequest req)
     {
         var (s, err) = await svc.PublishAsync(id, req.OaApprovalId);
