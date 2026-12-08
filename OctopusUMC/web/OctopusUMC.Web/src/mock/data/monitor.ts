@@ -112,7 +112,7 @@ export const loginInfosData: LoginfoResponse[] = [
     loginLocation: '内网IP',
     browser: 'Chrome 120',
     os: 'Windows 10',
-    status: 0,
+    status: 1,
     msg: '登录成功',
     loginTime: '2024-04-01 09:00:00'
   },
@@ -123,7 +123,7 @@ export const loginInfosData: LoginfoResponse[] = [
     loginLocation: '北京市',
     browser: 'Firefox 119',
     os: 'macOS 14',
-    status: 0,
+    status: 1,
     msg: '登录成功',
     loginTime: '2024-04-01 09:30:00'
   },
@@ -134,7 +134,7 @@ export const loginInfosData: LoginfoResponse[] = [
     loginLocation: '未知位置',
     browser: 'Chrome 118',
     os: 'Linux',
-    status: 1,
+    status: 0,
     msg: '用户名或密码错误',
     loginTime: '2024-04-01 08:45:00'
   },
@@ -145,7 +145,7 @@ export const loginInfosData: LoginfoResponse[] = [
     loginLocation: '上海市',
     browser: 'Edge 120',
     os: 'Windows 11',
-    status: 0,
+    status: 1,
     msg: '登录成功',
     loginTime: '2024-04-01 10:00:00'
   },
@@ -156,7 +156,7 @@ export const loginInfosData: LoginfoResponse[] = [
     loginLocation: '广州市',
     browser: 'Safari 17',
     os: 'macOS 13',
-    status: 1,
+    status: 0,
     msg: '账号已停用',
     loginTime: '2024-04-01 11:30:00'
   }

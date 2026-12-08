@@ -367,16 +367,37 @@ public class UserController : ControllerBase
     }
 
     /// <summary>用户绑定角色</summary>
+    [HasPermission("system:user:edit")]
     [HttpPut("authRole")]
     public ApiResponse<object?> BindRoles([FromQuery] long userId, [FromQuery] string roleIds)
     {
         var u = _context.Users.FirstOrDefault(u => u.UserId == userId);
         if (u == null) return ApiResponse<object?>.Fail("用户不存在", 404);
 
+        // 解析并校验角色 ID：拒绝空串、非数字，避免脏数据写入关联表
+        var idList = new List<long>();
+        foreach (var raw in (roleIds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!long.TryParse(raw, out var rid))
+                return ApiResponse<object?>.Fail("角色ID格式不正确");
+            idList.Add(rid);
+        }
+        idList = idList.Distinct().ToList();
+
+        // 安全：只有 admin 本人可授予 admin 角色；否则任何有 user:edit 的角色都能给自己提权
+        var adminRoleIds = _context.Roles.Where(r => r.RoleKey == "admin" || r.RoleId == 1)
+            .Select(r => r.RoleId).ToList();
+        if (idList.Any(id => adminRoleIds.Contains(id)) && !User.IsInRole("admin"))
+            return ApiResponse<object?>.Fail("只有超级管理员可以授予超级管理员角色");
+
+        var validIds = _context.Roles.Where(r => idList.Contains(r.RoleId)).Select(r => r.RoleId).ToList();
+        if (idList.Any(id => !validIds.Contains(id)))
+            return ApiResponse<object?>.Fail("角色不存在");
+
         // 先删再建
         var old = _context.UserRoles.Where(ur => ur.UserId == userId).ToList();
         _context.UserRoles.RemoveRange(old);
-        foreach (var rid in roleIds.Split(',').Select(long.Parse))
+        foreach (var rid in idList)
             _context.UserRoles.Add(new UserRole { UserId = userId, RoleId = rid });
         _context.SaveChanges();
         AccountController.InvalidateUserPermsCache(_cache, userId);

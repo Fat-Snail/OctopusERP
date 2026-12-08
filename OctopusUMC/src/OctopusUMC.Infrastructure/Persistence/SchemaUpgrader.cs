@@ -25,7 +25,10 @@ public static class SchemaUpgrader
 {
     public static void EnsureUpToDate(ApplicationDbContext db, Action<string>? log = null)
     {
-        if (!db.Database.IsSqlite()) return;
+        var sqlite = db.Database.IsSqlite();
+        var mysql = string.Equals(db.Database.ProviderName, "MySql.EntityFrameworkCore",
+            StringComparison.OrdinalIgnoreCase);
+        if (!sqlite && !mysql) return;
 
         var conn = db.Database.GetDbConnection();
         var opened = conn.State != ConnectionState.Open;
@@ -33,12 +36,19 @@ public static class SchemaUpgrader
 
         try
         {
-            // ⚠️ 顺序很重要：必须先补列，再重放建表/建索引脚本。
-            // EF 的 create script 里含 `CREATE INDEX ... ON sys_user (KcSub)`，
-            // 如果先建索引而 KcSub 列还没补，SQLite 会报
-            // `no such column: "KcSub"` 并让整个自愈过程失败（实测踩过）。
-            AddMissingColumns(db, conn, log);
-            CreateMissingTables(db, conn, log);
+            if (sqlite)
+            {
+                // ⚠️ 顺序很重要：必须先补列，再重放建表/建索引脚本。
+                // EF 的 create script 里含 `CREATE INDEX ... ON sys_user (KcSub)`，
+                // 如果先建索引而 KcSub 列还没补，SQLite 会报
+                // `no such column: "KcSub"` 并让整个自愈过程失败（实测踩过）。
+                AddMissingColumns(db, conn, log);
+                CreateMissingTables(db, conn, log);
+            }
+            else
+            {
+                EnsureMySqlAuditTable(db, conn, log);
+            }
         }
         catch (Exception ex)
         {
@@ -67,6 +77,49 @@ public static class SchemaUpgrader
         cmd.ExecuteNonQuery();
 
         log?.Invoke("SQLite 建表脚本已重放（IF NOT EXISTS）");
+    }
+
+    /// <summary>
+    /// MySQL 生产库的审计表自愈：EnsureCreated 对已存在的库不做增量变更，
+    /// 而 UMC 没有 EF Migrations，因此这里从 EF 生成的 create script 中抽出
+    /// sys_audit_log 的建表/建索引语句，做成幂等执行（MySQL 不支持 CREATE INDEX IF NOT EXISTS）。
+    /// </summary>
+    private static void EnsureMySqlAuditTable(
+        ApplicationDbContext db, System.Data.Common.DbConnection conn, Action<string>? log)
+    {
+        var script = db.Database.GenerateCreateScript();
+
+        var table = Regex.Match(script, @"CREATE\s+TABLE\s+`?sys_audit_log`?\s*\([\s\S]*?\);",
+            RegexOptions.IgnoreCase);
+        if (table.Success)
+        {
+            var ddl = Regex.Replace(table.Value, @"^CREATE\s+TABLE", "CREATE TABLE IF NOT EXISTS",
+                RegexOptions.IgnoreCase);
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = ddl;
+            cmd.ExecuteNonQuery();
+            log?.Invoke("MySQL 自愈：sys_audit_log 建表（IF NOT EXISTS）");
+        }
+
+        foreach (Match index in Regex.Matches(script,
+                     @"CREATE\s+INDEX\s+`?(IX_sys_audit_log_\w+)`?\s+ON\s+`?sys_audit_log`?[\s\S]*?;",
+                     RegexOptions.IgnoreCase))
+        {
+            using var exists = conn.CreateCommand();
+            exists.CommandText =
+                "SELECT COUNT(*) FROM information_schema.STATISTICS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_audit_log' AND INDEX_NAME = @name";
+            var p = exists.CreateParameter();
+            p.ParameterName = "@name";
+            p.Value = index.Groups[1].Value;
+            exists.Parameters.Add(p);
+            if (Convert.ToInt32(exists.ExecuteScalar()) > 0) continue;
+
+            using var create = conn.CreateCommand();
+            create.CommandText = index.Value;
+            create.ExecuteNonQuery();
+            log?.Invoke($"MySQL 自愈：sys_audit_log 补索引 {index.Groups[1].Value}");
+        }
     }
 
     /// <summary>遍历 EF 模型，补齐已有表里缺失的列</summary>

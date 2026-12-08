@@ -33,8 +33,16 @@ else
 }
 
 builder.Services.AddControllers(options =>
-    options.Filters.AddService<OctopusUMC.Api.Filters.OperLogFilter>());
+{
+    options.Filters.AddService<OctopusUMC.Api.Filters.OperLogFilter>();
+    options.Filters.AddService<OctopusUMC.Api.Filters.AuditLogFilter>();
+});
 builder.Services.AddScoped<OctopusUMC.Api.Filters.OperLogFilter>();
+builder.Services.AddScoped<OctopusUMC.Api.Filters.AuditLogFilter>();
+// 审计：追加写服务 + 请求级变更收集器 + EF 拦截器
+builder.Services.AddScoped<OctopusUMC.Infrastructure.Persistence.AuditLogService>();
+builder.Services.AddScoped<OctopusUMC.Infrastructure.Persistence.AuditChangeCollector>();
+builder.Services.AddScoped<OctopusUMC.Infrastructure.Persistence.AuditSaveChangesInterceptor>();
 builder.Services.AddSingleton<OctopusUMC.Api.Services.OnlineUserService>();
 // JobSchedulerService 需要注入 Controller（非 Singleton 不能直接 DI），改为单例并通过 IServiceProvider 访问 Scoped 依赖
 builder.Services.AddSingleton<JobSchedulerService>();
@@ -114,13 +122,14 @@ builder.Services.AddCors(options =>
 
 // EF Core：优先使用 MySQL（ConnectionStrings:DefaultConnection），无则回退 SQLite
 var umcConnStr = builder.Configuration.GetConnectionString("DefaultConnection");
-builder.Services.AddDbContext<ApplicationDbContext>(opt =>
+builder.Services.AddDbContext<ApplicationDbContext>((sp, opt) =>
 {
     if (umcConnStr is not null)
         opt.UseMySQL(umcConnStr);
     else
         opt.UseSqlite($"Data Source={GetDbPath("octopus_umc.db")}");
     opt.UseOpenIddict();
+    opt.AddInterceptors(sp.GetRequiredService<OctopusUMC.Infrastructure.Persistence.AuditSaveChangesInterceptor>());
 });
 
 // OpenIddict OIDC 服务端
@@ -564,6 +573,8 @@ startupSw.Stop();
 startupLogger.LogInformation("[startup] UMC 已就绪 ({Ms}ms)，OIDC 发现文档可用", startupSw.ElapsedMilliseconds);
 
 app.UseMiddleware<OctopusUMC.Api.Middleware.GlobalExceptionMiddleware>();
+// 审计：模型绑定前缓冲请求体，Filter 才能记录已脱敏的入参
+app.UseMiddleware<OctopusUMC.Api.Middleware.AuditBodyBufferingMiddleware>();
 
 // 健康检查：liveness（进程活着）vs readiness（DB+OIDC 客户端就绪）
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));

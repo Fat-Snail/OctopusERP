@@ -152,6 +152,12 @@
 
 > **2026-11-30 完成**：采用**网关统一落库**方案——FR-10 已让全部 9 个系统流量经 `/gw/{system}/**`，网关访问日志中间件统一写审计事件到 SQLite（`data/audit.db`，可配 `Audit:DbPath`）。统一事件模型含租户/系统/用户/操作/方法/路径/参数/状态/耗时/TraceId；只提供 Append 与 Query，追加写不可篡改。`/octopus/audit`（需认证）支持按系统/用户/操作/状态/时间筛选与分页；query 参数对 password/token/secret/key 脱敏。**设计取舍**：不在 8 个下游系统各加 HTTP 推送（避免耦合与丢日志），网关是唯一入口一处覆盖；UMC 原有 `sys_oper_log` 保留（其管理端继续使用），网关审计为跨系统统一视图。新增 5 个测试，网关 33/33 全绿。
 
+> **2026-12-08 补充（UMC 审计补齐）**：网关审计只覆盖 `/gw/**`，而 UMC 管理端 Web 走 `/api`、SignalR 直连 `localhost:5001`，因此网关对 UMC 管理操作存在盲区。UMC 新增独立审计流水 `sys_audit_log`：`AuditLogFilter` 全局采集全部写请求（不依赖 `[Log]`），覆盖登录失败/改密/授权/配置等原盲区；`AuditSensitivity` 对 query/body/字段统一脱敏；`AuditSaveChangesInterceptor` 在 EF 写库前抓实体 before/after 快照；`ApplicationDbContext.SaveChanges` 拒绝审计行的修改与删除，服务层只暴露 Append/Query/Find。`GET /api/audit/list|detail|export` 复用 `monitor:operlog:list` 权限，CSV 上限 5000 条。`sys_oper_log` 保留作运维日志（可清理），两者职责分开。SQLite 走 SchemaUpgrader 自愈，MySQL 生产库补了幂等建表/建索引。UMC 测试 207 → 214 全绿。
+>
+> **边界**：网关 `/octopus/audit` 与 UMC `/api/audit` 仍是两套存储、两套端点，未做合并查询；GET 请求不采集；CSV 导出需要人工管控分发。
+
+> **2026-12-08 补充（UMC RBAC 加固）**：审查发现授权链存在可直接提权的缺口——`RoleController` 的 `status/menu/dept`、`UserController` 的 `authRole`，以及 Dict/Menu/Post 的 12 个写端点均无任何 `[HasPermission]`，仅登录即可越权授权/改数据。逐项补齐：授权端点挂 `system:role:edit` / `system:user:edit`；Dict/Menu/Post 写操作挂对应 `*:add|edit|delete`。新增防提权与保护：内置 admin 角色不可删、不可改标识、不可禁用（Create/Update/Delete/UpdateStatus 均拦截）；非 admin 不能通过 `authRole` 授予 admin 角色；`authRole` 校验 roleId 格式与存在性并去重。缓存一致性：`Me()` 权限口径与 `Login` / 测试认证统一为 C+F（原来只取 F，刷新页面后页面级权限丢失）；角色授权变更同步失效角色下所有用户的权限缓存。UMC 测试 214 → 246 全绿（新增 32 个 RBAC 加固测试）。
+
 - **现状**：仅 UMC 有 `OperLogFilter` + `sys_oper_log` 落库；OA 等系统的 `OperationLogFilter` 只写 `ILogger`，不落库、无跨系统查询能力。
 - **要做**：统一审计事件模型与落库表（含租户/用户/操作/参数/结果/时间）；各系统写入；提供跨系统查询端点与筛选。
 - **验收标准**：所有系统关键操作可查；支持按用户/系统/时间筛选；日志不可篡改（至少追加写）。

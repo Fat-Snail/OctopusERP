@@ -211,20 +211,31 @@ router.beforeEach(async (to, _from) => {
     return '/h5/home'
   }
 
-  // 拉一次「我的菜单」（按角色过滤），用于页面级越权拦截
-  if (!menuStore.loaded) {
+  // 拉一次「我的菜单」（按角色过滤），用于页面级越权拦截。
+  // 关键：按当前用户 ID 归属缓存。退出后换账号登录时 userId 变化，ensureForUser 会
+  // 强制丢弃旧菜单重载——否则侧边栏会残留上一个用户的菜单，直到手动刷新才失效。
+  // 接口偶发失败（超时/500/Cookie 竞态）时重试一次，避免合法用户被误判。
+  const currentUserId = userStore.userInfo!.userId
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await menuStore.load()
+      await menuStore.ensureForUser(currentUserId)
+      break
     } catch {
-      // 菜单加载失败不阻断浏览，交给页面自身报错
+      // 加载失败不在此处下结论，重试后仍失败则放行：
+      // 真正的安全边界是后端接口的权限校验（HasPermission），前端守卫只是体验层。
+      if (attempt === 0) await new Promise(r => setTimeout(r, 250))
     }
   }
 
-  // 页面级门禁：菜单里没有的页面不得直接通过 URL 进入（防「知道路径就能进」）
+  // 页面级门禁：菜单里没有的页面不得直接通过 URL 进入（防「知道路径就能进」）。
+  // 关键：只在菜单「确实加载成功」后才拦截。
+  // 不能把「加载失败」当成「无权限」——否则后端一抖动，合法用户就被踢到个人中心、
+  // 侧边栏也只剩「用户中心」（实测复现过）。无权限用户即使放行，其数据接口仍会被后端 403。
   if (!to.path.startsWith('/h5/') && to.path !== '/profile' && to.path !== '/login') {
     if (menuStore.loaded && !menuStore.canVisit(to.path)) {
       const fallback = menuStore.firstPath
       if (fallback && fallback !== to.path) return fallback
+      return '/profile'
     }
   }
 

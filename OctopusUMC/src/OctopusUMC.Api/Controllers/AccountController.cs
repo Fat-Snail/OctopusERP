@@ -216,8 +216,10 @@ public class AccountController : ControllerBase
             var menuIds = await _context.RoleMenus
                 .Where(rm => roleIdList.Contains(rm.RoleId))
                 .Select(rm => rm.MenuId).Distinct().ToListAsync();
+            // 与 Login / TestAuthHandler 保持一致：C（页面）与 F（按钮）都携带权限串，
+            // 只取 F 会导致「能进页面但刷新后列表/按钮权限丢失」。
             permissions = await _context.Menus
-                .Where(m => menuIds.Contains(m.MenuId) && m.MenuType == "F" && m.Permission != null && m.Permission != "")
+                .Where(m => menuIds.Contains(m.MenuId) && m.MenuType != "M" && m.Permission != null && m.Permission != "")
                 .Select(m => m.Permission!).Distinct().ToListAsync();
         }
 

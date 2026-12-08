@@ -26,6 +26,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<OssFile>   OssFiles   => Set<OssFile>();
     public DbSet<OperLog>   OperLogs   => Set<OperLog>();
     public DbSet<LoginInfo> LoginInfos => Set<LoginInfo>();
+    public DbSet<AuditLog>  AuditLogs  => Set<AuditLog>();
     public DbSet<OidcClient> OidcClients => Set<OidcClient>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<SmsSendRecord> SmsSendRecords => Set<SmsSendRecord>();
@@ -238,6 +239,18 @@ public class ApplicationDbContext : DbContext
             e.Property(l => l.InfoId).ValueGeneratedOnAdd();
         });
 
+        // ── AuditLog（追加写审计流水）────────────────────────
+        modelBuilder.Entity<AuditLog>(e =>
+        {
+            e.ToTable("sys_audit_log");
+            e.HasKey(e2 => e2.EventId);
+            e.Property(e2 => e2.EventId).ValueGeneratedOnAdd();
+            e.HasIndex(e2 => new { e2.System, e2.EventId });
+            e.HasIndex(e2 => new { e2.UserId, e2.EventId });
+            e.HasIndex(e2 => new { e2.OccurredAt, e2.EventId });
+            e.HasIndex(e2 => new { e2.Tenant, e2.EventId });
+        });
+
         // ── OidcClient ───────────────────────────────────────
         modelBuilder.Entity<OidcClient>(e =>
         {
@@ -259,5 +272,26 @@ public class ApplicationDbContext : DbContext
             e.Property(w => w.Id).ValueGeneratedOnAdd();
             e.HasIndex(w => w.OpenId).IsUnique();
         });
+    }
+
+    public override int SaveChanges()
+    {
+        GuardAuditImmutable();
+        return base.SaveChanges();
+    }
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        GuardAuditImmutable();
+        return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>审计流水只可追加：任何更新/删除尝试都在持久化层被拒绝。</summary>
+    private void GuardAuditImmutable()
+    {
+        var illegal = ChangeTracker.Entries<AuditLog>()
+            .Any(e => e.State is EntityState.Modified or EntityState.Deleted);
+        if (illegal)
+            throw new InvalidOperationException("审计日志只可追加，不允许修改或删除");
     }
 }

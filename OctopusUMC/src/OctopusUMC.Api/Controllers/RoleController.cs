@@ -79,6 +79,10 @@ public class RoleController : ControllerBase
     [HttpPost]
     public ApiResponse<RoleResponse> Create([FromBody] CreateRoleRequest req)
     {
+        if (string.IsNullOrWhiteSpace(req.RoleKey))
+            return ApiResponse<RoleResponse>.Fail("角色标识不能为空");
+        if (req.RoleKey == "admin")
+            return ApiResponse<RoleResponse>.Fail("不允许创建内置超级管理员角色标识");
         if (_context.Roles.Any(r => r.RoleKey == req.RoleKey))
             return ApiResponse<RoleResponse>.Fail("角色标识已存在");
 
@@ -112,6 +116,14 @@ public class RoleController : ControllerBase
     {
         var r = _context.Roles.FirstOrDefault(r => r.RoleId == req.RoleId);
         if (r == null) return ApiResponse<RoleResponse>.Fail("角色不存在", 404);
+        if (IsBuiltinAdmin(r) && (req.RoleKey != r.RoleKey || req.Status != 1))
+            return ApiResponse<RoleResponse>.Fail("内置超级管理员角色的标识与状态不允许修改");
+        if (string.IsNullOrWhiteSpace(req.RoleKey))
+            return ApiResponse<RoleResponse>.Fail("角色标识不能为空");
+        if (req.RoleKey == "admin" && r.RoleKey != "admin")
+            return ApiResponse<RoleResponse>.Fail("不允许将角色标识改为 admin");
+        if (_context.Roles.Any(x => x.RoleKey == req.RoleKey && x.RoleId != req.RoleId))
+            return ApiResponse<RoleResponse>.Fail("角色标识已存在");
         r.RoleName = req.RoleName;
         r.RoleKey = req.RoleKey;
         r.RoleSort = req.RoleSort;
@@ -146,6 +158,8 @@ public class RoleController : ControllerBase
         var items = _context.Roles.Where(r => idList.Contains(r.RoleId)).ToList();
         if (items.Count == 0)
             return ApiResponse<object?>.Fail("角色不存在", 404);
+        if (items.Any(IsBuiltinAdmin))
+            return ApiResponse<object?>.Fail("内置超级管理员角色不允许删除");
 
         // P1：删除角色影响其名下所有用户的权限缓存（先查受影响用户再删关联）
         var affectedUserIds = _context.UserRoles
@@ -163,18 +177,36 @@ public class RoleController : ControllerBase
         return ApiResponse<object?>.Success(null, "删除成功");
     }
 
+    /// <summary>内置超级管理员角色：不允许删除、改标识、禁用、移除</summary>
+    private static bool IsBuiltinAdmin(Role r) => r.RoleKey == "admin" || r.RoleId == 1;
+
+    /// <summary>失效指定角色下所有用户的权限缓存（角色授权变更必须调用）</summary>
+    private void InvalidateRoleUsers(long roleId)
+    {
+        var userIds = _context.UserRoles.Where(ur => ur.RoleId == roleId)
+            .Select(ur => ur.UserId).ToList();
+        foreach (var uid in userIds)
+            AccountController.InvalidateUserPermsCache(_cache, uid);
+    }
+
     /// <summary>修改角色状态</summary>
+    [HasPermission("system:role:edit")]
     [HttpPut("status")]
     public ApiResponse<object?> UpdateStatus([FromBody] UpdateStatusRequest req)
     {
         var r = _context.Roles.FirstOrDefault(r => r.RoleId == req.UserId);
         if (r == null) return ApiResponse<object?>.Fail("角色不存在", 404);
+        if (req.Status != 1 && IsBuiltinAdmin(r))
+            return ApiResponse<object?>.Fail("内置超级管理员角色不允许禁用");
         r.Status = req.Status;
         _context.SaveChanges();
+        InvalidateRoleUsers(r.RoleId);
+        _menuCache.Invalidate();
         return ApiResponse<object?>.Success(null, "状态更新成功");
     }
 
     /// <summary>角色绑定菜单权限</summary>
+    [HasPermission("system:role:edit")]
     [HttpPost("menu")]
     public ApiResponse<object?> BindMenu([FromBody] RoleMenuRequest req)
     {
@@ -183,14 +215,16 @@ public class RoleController : ControllerBase
 
         var old = _context.RoleMenus.Where(rm => rm.RoleId == req.RoleId).ToList();
         _context.RoleMenus.RemoveRange(old);
-        foreach (var menuId in req.MenuIds)
+        foreach (var menuId in req.MenuIds.Distinct())
             _context.RoleMenus.Add(new RoleMenu { RoleId = req.RoleId, MenuId = menuId });
         _context.SaveChanges();
+        InvalidateRoleUsers(r.RoleId);
         _menuCache.Invalidate();
         return ApiResponse<object?>.Success(null, "菜单权限设置成功");
     }
 
     /// <summary>角色绑定数据权限</summary>
+    [HasPermission("system:role:edit")]
     [HttpPost("dept")]
     public ApiResponse<object?> BindDept([FromBody] RoleDeptRequest req)
     {
@@ -202,10 +236,13 @@ public class RoleController : ControllerBase
         r.DataScope = req.DataScope;
         if (req.DataScope == "5")
         {
-            foreach (var deptId in req.DeptIds)
+            foreach (var deptId in req.DeptIds.Distinct())
                 _context.RoleDepts.Add(new RoleDept { RoleId = req.RoleId, DeptId = deptId });
         }
         _context.SaveChanges();
+        // 数据权限在 ResolveAsync 中按角色实时计算，不经用户权限缓存；
+        // 但角色改了数据范围会影响可见部门树，仍推进菜单版本以触发前端重新拉菜单。
+        _menuCache.Invalidate();
         return ApiResponse<object?>.Success(null, "数据权限设置成功");
     }
 }

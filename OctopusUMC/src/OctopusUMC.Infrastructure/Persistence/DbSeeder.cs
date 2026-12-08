@@ -204,11 +204,12 @@ public static class DbSeeder
 
         // ── 操作日志 ───────────────────────────────────────────
         context.OperLogs.AddRange(
-            new OperLog { OperId = 1, Title = "用户管理", OperName = "admin",    OperUrl = "/api/system/user",      RequestMethod = "POST",   OperParam = "{\"userName\":\"test\"}", JsonResult = "{\"code\":200}", Status = 1, OperTime = baseTime.AddHours(-1), CostTime = 35 },
-            new OperLog { OperId = 2, Title = "角色管理", OperName = "admin",    OperUrl = "/api/system/role/menu", RequestMethod = "POST",   OperParam = "{\"roleId\":2}",          JsonResult = "{\"code\":200}", Status = 1, OperTime = baseTime.AddHours(-2), CostTime = 22 },
-            new OperLog { OperId = 3, Title = "用户管理", OperName = "zhangsan", OperUrl = "/api/system/user/3",    RequestMethod = "DELETE", OperParam = "{\"ids\":\"3\"}",         JsonResult = "{\"code\":500}", Status = 0, OperTime = baseTime.AddHours(-3), CostTime = 5, ErrorMsg = "权限不足" },
-            new OperLog { OperId = 4, Title = "字典管理", OperName = "admin",    OperUrl = "/api/system/dict/type", RequestMethod = "POST",   OperParam = "{\"dictType\":\"test\"}", JsonResult = "{\"code\":200}", Status = 1, OperTime = baseTime.AddHours(-5), CostTime = 18 },
-            new OperLog { OperId = 5, Title = "菜单管理", OperName = "admin",    OperUrl = "/api/system/menu",      RequestMethod = "PUT",    OperParam = "{\"menuId\":100}",        JsonResult = "{\"code\":200}", Status = 1, OperTime = baseTime.AddHours(-8), CostTime = 41 }
+            // Status 约定与 OperLogFilter / 前端保持一致：0=正常，1=异常
+            new OperLog { OperId = 1, Title = "用户管理", OperName = "admin",    OperUrl = "/api/system/user",      RequestMethod = "POST",   OperParam = "{\"userName\":\"test\"}", JsonResult = "{\"code\":200}", Status = 0, OperTime = baseTime.AddHours(-1), CostTime = 35 },
+            new OperLog { OperId = 2, Title = "角色管理", OperName = "admin",    OperUrl = "/api/system/role/menu", RequestMethod = "POST",   OperParam = "{\"roleId\":2}",          JsonResult = "{\"code\":200}", Status = 0, OperTime = baseTime.AddHours(-2), CostTime = 22 },
+            new OperLog { OperId = 3, Title = "用户管理", OperName = "zhangsan", OperUrl = "/api/system/user/3",    RequestMethod = "DELETE", OperParam = "{\"ids\":\"3\"}",         JsonResult = "{\"code\":500}", Status = 1, OperTime = baseTime.AddHours(-3), CostTime = 5, ErrorMsg = "权限不足" },
+            new OperLog { OperId = 4, Title = "字典管理", OperName = "admin",    OperUrl = "/api/system/dict/type", RequestMethod = "POST",   OperParam = "{\"dictType\":\"test\"}", JsonResult = "{\"code\":200}", Status = 0, OperTime = baseTime.AddHours(-5), CostTime = 18 },
+            new OperLog { OperId = 5, Title = "菜单管理", OperName = "admin",    OperUrl = "/api/system/menu",      RequestMethod = "PUT",    OperParam = "{\"menuId\":100}",        JsonResult = "{\"code\":200}", Status = 0, OperTime = baseTime.AddHours(-8), CostTime = 41 }
         );
 
         // ── 访问日志 ───────────────────────────────────────────

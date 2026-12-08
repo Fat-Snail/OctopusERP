@@ -172,6 +172,7 @@ public class MenuController : ControllerBase
     }
 
     /// <summary>新增菜单</summary>
+    [HasPermission("system:menu:add")]
     [HttpPost]
     public ApiResponse<MenuResponse> Create([FromBody] CreateMenuRequest req)
     {
@@ -197,6 +198,7 @@ public class MenuController : ControllerBase
     }
 
     /// <summary>修改菜单</summary>
+    [HasPermission("system:menu:edit")]
     [HttpPut]
     public ApiResponse<MenuResponse> Update([FromBody] UpdateMenuRequest req)
     {
@@ -220,6 +222,7 @@ public class MenuController : ControllerBase
     }
 
     /// <summary>删除菜单（有子菜单时不允许删除）</summary>
+    [HasPermission("system:menu:delete")]
     [HttpDelete("{id:long}")]
     public ApiResponse<object?> Delete(long id)
     {

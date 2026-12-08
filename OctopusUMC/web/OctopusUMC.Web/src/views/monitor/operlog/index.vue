@@ -8,6 +8,7 @@ import Badge from '@/components/ui/badge.vue'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 const loading = ref(false)
+const error = ref('')
 const list = ref<OperlogResponse[]>([])
 const total = ref(0)
 const selected = ref<number[]>([])
@@ -17,10 +18,17 @@ const query = reactive({ pageNum: 1, pageSize: 10, operName: '', title: '', stat
 
 async function loadData() {
   loading.value = true
+  error.value = ''
   try {
     const data = await get<PagedResult<OperlogResponse>>('/monitor/operlog/list', query)
     list.value = data.rows
     total.value = data.total
+  } catch (e) {
+    // 后端以 HTTP 200 + code=403/401 表达权限与会话问题，
+    // 之前这里没有 catch，页面静默显示「暂无数据」，无法区分「没数据」和「没权限」。
+    error.value = e instanceof Error ? e.message : '加载失败，请稍后重试'
+    list.value = []
+    total.value = 0
   } finally { loading.value = false }
 }
 
@@ -88,6 +96,9 @@ onMounted(loadData)
     <div class="px-4 py-2.5 border-b border-border flex items-center gap-2">
       <button :disabled="!selected.length" class="h-7 px-3 bg-danger text-white text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:opacity-90 disabled:opacity-40 cursor-pointer border-0" @click="handleDelete"><Trash2 :size="12" /> 删除</button>
       <button class="h-7 px-3 bg-muted text-foreground text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:bg-muted/80 cursor-pointer border border-border" @click="handleClear"><Trash2 :size="12" /> 清空</button>
+    </div>
+    <div v-if="error" class="mx-4 mt-3 px-3 py-2 rounded-[var(--radius)] border border-danger/40 bg-danger/10 text-[12px] text-danger">
+      {{ error }}
     </div>
     <div class="overflow-x-auto">
       <table class="w-full">

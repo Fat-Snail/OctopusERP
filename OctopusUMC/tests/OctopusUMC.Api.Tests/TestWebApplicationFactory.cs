@@ -27,16 +27,22 @@ public class TestWebApplicationFactory : WebApplicationFactory<Program>
     {
         builder.ConfigureServices(services =>
         {
-            // 移除生产环境的 DbContext 注册
-            var descriptor = services.SingleOrDefault(
-                d => d.ServiceType == typeof(DbContextOptions<ApplicationDbContext>));
-            if (descriptor != null) services.Remove(descriptor);
+            // 移除生产环境的 DbContext 注册。
+            // EF 9+ 的 AddDbContext 同时注册 IDbContextOptionsConfiguration，
+            // 只删 DbContextOptions 会让生产侧的拦截器配置继续执行，导致审计变更被采集两次。
+            var toRemove = services.Where(d =>
+                d.ServiceType == typeof(DbContextOptions<ApplicationDbContext>) ||
+                (d.ServiceType.IsGenericType &&
+                 d.ServiceType.GetGenericTypeDefinition().Name.Contains("IDbContextOptionsConfiguration") &&
+                 d.ServiceType.GenericTypeArguments.Contains(typeof(ApplicationDbContext)))).ToList();
+            foreach (var descriptor in toRemove) services.Remove(descriptor);
 
             // 注册测试用 SQLite 内存库（共享连接保持存活��+ OpenIddict
-            services.AddDbContext<ApplicationDbContext>(opt =>
+            services.AddDbContext<ApplicationDbContext>((sp, opt) =>
             {
                 opt.UseSqlite(_connection);
                 opt.UseOpenIddict();
+                opt.AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>());
             });
 
             // 初始化数据库结构和种子数据
