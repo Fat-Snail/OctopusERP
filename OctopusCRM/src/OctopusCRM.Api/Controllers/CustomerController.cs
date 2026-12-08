@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusCRM.Api.Services;
 using System.Security.Claims;
 
@@ -31,6 +32,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     }
 
     [HttpPost]
+    [RequirePermission(CrmPermissions.CustomerManage)]
     public async Task<IActionResult> Create([FromBody] CreateCustomerRequest req)
     {
         var customer = await customerService.CreateAsync(
@@ -40,6 +42,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     }
 
     [HttpPut("{id:long}")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateCustomerRequest req)
     {
         var error = await customerService.UpdateAsync(
@@ -50,6 +53,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     }
 
     [HttpDelete("{id:long}")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var error = await customerService.DeleteAsync(id);
@@ -66,6 +70,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     }
 
     [HttpPost("{id:long}/contact")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
     public async Task<IActionResult> AddContact(long id, [FromBody] CreateContactRequest req)
     {
         var contact = await customerService.AddContactAsync(
@@ -74,6 +79,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     }
 
     [HttpPut("contact/{contactId:long}")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
     public async Task<IActionResult> UpdateContact(long contactId, [FromBody] UpdateContactRequest req)
     {
         var error = await customerService.UpdateContactAsync(
@@ -83,6 +89,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     }
 
     [HttpDelete("contact/{contactId:long}")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
     public async Task<IActionResult> DeleteContact(long contactId)
     {
         var error = await customerService.DeleteContactAsync(contactId);

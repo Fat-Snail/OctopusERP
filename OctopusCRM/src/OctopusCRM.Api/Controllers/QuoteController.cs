@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusCRM.Api.Services;
 
 namespace OctopusCRM.Api.Controllers;
@@ -30,6 +31,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> Create([FromBody] CreateQuoteRequest req)
     {
         var quote = await quoteService.CreateAsync(
@@ -39,6 +41,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateQuoteRequest req)
     {
         var error = await quoteService.UpdateAsync(
@@ -48,6 +51,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var error = await quoteService.DeleteAsync(id);
@@ -56,6 +60,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpPost("{id:long}/item")]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> AddItem(long id, [FromBody] CreateQuoteItemRequest req)
     {
         var item = await quoteService.AddItemAsync(
@@ -65,6 +70,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpPut("item/{itemId:long}")]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> UpdateItem(long itemId, [FromBody] UpdateQuoteItemRequest req)
     {
         var error = await quoteService.UpdateItemAsync(
@@ -74,6 +80,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpDelete("item/{itemId:long}")]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> DeleteItem(long itemId)
     {
         var error = await quoteService.DeleteItemAsync(itemId);
@@ -82,6 +89,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpPut("{id:long}/submit")]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> Submit(long id)
     {
         var (approvalId, error) = await quoteService.SubmitAsync(id);
@@ -90,6 +98,7 @@ public class QuoteController(QuoteService quoteService) : ControllerBase
     }
 
     [HttpPut("{id:long}/confirm")]
+    [RequirePermission(CrmPermissions.QuoteManage)]
     public async Task<IActionResult> Confirm(long id)
     {
         var error = await quoteService.ConfirmAsync(id);

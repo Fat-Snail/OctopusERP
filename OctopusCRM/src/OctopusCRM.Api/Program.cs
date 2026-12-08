@@ -61,6 +61,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 
+// CRM 本地 RBAC：权限解析读 JWT role claim，依赖 HttpContext。
+// 具体服务 + 以基类暴露同一实例，供 OctopusCommon 的 RequirePermissionAttribute 解析。
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<OctopusCRM.Api.Services.CrmPermissionService>();
+builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
+    sp.GetRequiredService<OctopusCRM.Api.Services.CrmPermissionService>());
+
 // Services（Scoped）
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<InquiryService>();

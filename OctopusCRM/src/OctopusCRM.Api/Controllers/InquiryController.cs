@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusCRM.Api.Services;
 
 namespace OctopusCRM.Api.Controllers;
@@ -40,6 +41,7 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     }
 
     [HttpPost]
+    [RequirePermission(CrmPermissions.InquiryManage)]
     public async Task<IActionResult> Create([FromBody] CreateInquiryRequest req)
     {
         // P16：门户客户创建询盘强制归属本人（覆盖前端可能传来的 customerId=0 占位）
@@ -52,6 +54,7 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     }
 
     [HttpPut("{id:long}")]
+    [RequirePermission(CrmPermissions.InquiryManage)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateInquiryRequest req)
     {
         var error = await inquiryService.UpdateAsync(
@@ -61,6 +64,7 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     }
 
     [HttpDelete("{id:long}")]
+    [RequirePermission(CrmPermissions.InquiryManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var error = await inquiryService.DeleteAsync(id);
@@ -69,6 +73,7 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     }
 
     [HttpPost("{id:long}/item")]
+    [RequirePermission(CrmPermissions.InquiryManage)]
     public async Task<IActionResult> AddItem(long id, [FromBody] CreateInquiryItemRequest req)
     {
         var item = await inquiryService.AddItemAsync(
@@ -77,6 +82,7 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     }
 
     [HttpPut("item/{itemId:long}")]
+    [RequirePermission(CrmPermissions.InquiryManage)]
     public async Task<IActionResult> UpdateItem(long itemId, [FromBody] UpdateInquiryItemRequest req)
     {
         var error = await inquiryService.UpdateItemAsync(
@@ -86,6 +92,7 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     }
 
     [HttpDelete("item/{itemId:long}")]
+    [RequirePermission(CrmPermissions.InquiryManage)]
     public async Task<IActionResult> DeleteItem(long itemId)
     {
         var error = await inquiryService.DeleteItemAsync(itemId);
@@ -94,6 +101,7 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     }
 
     [HttpPut("{id:long}/status")]
+    [RequirePermission(CrmPermissions.InquiryManage)]
     public async Task<IActionResult> UpdateStatus(long id, [FromBody] UpdateStatusRequest req)
     {
         var error = await inquiryService.UpdateStatusAsync(id, req.Status);

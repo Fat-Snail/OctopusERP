@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Linking;
 using OctopusCRM.Api.Filters;
@@ -99,6 +100,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPost]
+    [RequirePermission(CrmPermissions.ContractManage)]
     [OperationLog("创建合同")]
     public async Task<IActionResult> Create([FromBody] CreateContractRequest req)
     {
@@ -110,6 +112,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPut("{id:long}")]
+    [RequirePermission(CrmPermissions.ContractManage)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateContractRequest req)
     {
         var error = await contractService.UpdateAsync(id, req.Title, req.DeliveryDate, req.Remark);
@@ -118,6 +121,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPut("{id:long}/submit")]
+    [RequirePermission(CrmPermissions.ContractManage)]
     [OperationLog("提交合同审批")]
     public async Task<IActionResult> Submit(long id)
     {
@@ -127,6 +131,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPut("{id:long}/execute")]
+    [RequirePermission(CrmPermissions.ContractManage)]
     public async Task<IActionResult> Execute(long id)
     {
         var error = await contractService.ExecuteAsync(id);
@@ -135,6 +140,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPut("{id:long}/ship")]
+    [RequirePermission(CrmPermissions.ContractManage)]
     [OperationLog("合同发货")]
     public async Task<IActionResult> Ship(long id, [FromBody] ShipContractRequest req)
     {
@@ -144,6 +150,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPut("{id:long}/complete")]
+    [RequirePermission(CrmPermissions.ContractManage)]
     [OperationLog("完成合同")]
     public async Task<IActionResult> Complete(long id)
     {
@@ -153,6 +160,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPut("{id:long}/terminate")]
+    [RequirePermission(CrmPermissions.ContractManage)]
     [OperationLog("终止合同")]
     public async Task<IActionResult> Terminate(long id, [FromBody] TerminateContractRequest req)
     {
@@ -162,6 +170,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
     }
 
     [HttpPost("{id:long}/payment")]
+    [RequirePermission(CrmPermissions.PaymentManage)]
     [OperationLog("添加回款")]
     public async Task<IActionResult> AddPayment(long id, [FromBody] CreatePaymentRequest req)
     {
@@ -192,6 +201,7 @@ public class ContractController(ContractService contractService, CrmDbContext db
 public class PaymentController(CrmDbContext db, Services.WebhookSender webhook) : ControllerBase
 {
     [HttpPut("{paymentId:long}/submit")]
+    [RequirePermission(CrmPermissions.PaymentManage)]
     public async Task<IActionResult> Submit(long paymentId)
     {
         var payment = await db.Payments.FindAsync(paymentId);
@@ -205,6 +215,7 @@ public class PaymentController(CrmDbContext db, Services.WebhookSender webhook) 
     }
 
     [HttpPut("{paymentId:long}/confirm")]
+    [RequirePermission(CrmPermissions.PaymentManage)]
     public async Task<IActionResult> Confirm(long paymentId)
     {
         var payment = await db.Payments.FindAsync(paymentId);
