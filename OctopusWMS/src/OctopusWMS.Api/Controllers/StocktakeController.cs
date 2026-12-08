@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -27,6 +28,7 @@ public class StocktakeController(StocktakeService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.StocktakeManage)]
     public async Task<IActionResult> Create([FromBody] CreateStocktakeRequest req)
     {
         var data = await svc.CreateAsync(req.WarehouseId, req.Remark, UserId, req.StockType);
@@ -34,6 +36,7 @@ public class StocktakeController(StocktakeService svc) : ControllerBase
     }
 
     [HttpPut("{id}/submit")]
+    [RequirePermission(WmsPermissions.StocktakeManage)]
     public async Task<IActionResult> Submit(long id, [FromBody] List<StocktakeResultItem> results)
     {
         var data = await svc.SubmitResultsAsync(id, results.Select(r => (r.ItemId, r.ActualQty)).ToList());
@@ -43,6 +46,7 @@ public class StocktakeController(StocktakeService svc) : ControllerBase
 
     /// <summary>CB-14：盘点差异过账（按库存属性）</summary>
     [HttpPut("{id}/apply-diff")]
+    [RequirePermission(WmsPermissions.StocktakeManage)]
     public async Task<IActionResult> ApplyDiff(long id)
     {
         var (data, error) = await svc.ApplyDiffAsync(id, UserId);

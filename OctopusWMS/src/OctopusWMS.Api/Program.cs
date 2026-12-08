@@ -64,6 +64,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 
+// WMS 本地 RBAC：权限解析读 JWT role claim，依赖 HttpContext。
+// 具体服务 + 以基类暴露同一实例，供 OctopusCommon 的 RequirePermissionAttribute 解析。
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<OctopusWMS.Api.Services.WmsPermissionService>();
+builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
+    sp.GetRequiredService<OctopusWMS.Api.Services.WmsPermissionService>());
+
 builder.Services.AddHttpClient();
 // V2 P1：操作人展示统一从 UMC 读取（只读、3s 超时、失败降级为「未知用户」）
 builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(

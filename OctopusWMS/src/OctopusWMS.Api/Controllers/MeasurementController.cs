@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -19,6 +20,7 @@ public class MeasurementController(MeasurementService svc) : ControllerBase
     }
 
     [HttpPost("chargeable")]
+    [RequirePermission(WmsPermissions.MeasurementManage)]
     public IActionResult Chargeable([FromBody] ChargeableWeightRequest req)
     {
         var (volumetric, chargeable, error) = svc.Calculate(req);

@@ -50,6 +50,7 @@ public class InventoryController(
     }
 
     [HttpPut("{id}/adjust")]
+    [RequirePermission(WmsPermissions.InventoryAdjust)]
     public async Task<IActionResult> Adjust(long id, [FromBody] AdjustRequest req)
     {
         var data = await svc.AdjustAsync(id, req.Delta, req.Reason ?? "手动调整");
@@ -59,6 +60,7 @@ public class InventoryController(
 
     /// <summary>CB-14：冻结 / 解冻库存占用量</summary>
     [HttpPut("{id}/freeze")]
+    [RequirePermission(WmsPermissions.InventoryAdjust)]
     public async Task<IActionResult> Freeze(long id, [FromBody] FreezeRequest req)
     {
         var data = await svc.FreezeAsync(id, req.LockedQty);

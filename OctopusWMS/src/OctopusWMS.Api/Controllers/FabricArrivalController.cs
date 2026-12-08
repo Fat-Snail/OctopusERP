@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -32,6 +33,7 @@ public class FabricArrivalController(FabricArrivalService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> Create([FromBody] WmsFabricArrival req)
     {
         var userId = long.TryParse(User.FindFirstValue("sub"), out var u) ? u : 0;
@@ -42,6 +44,7 @@ public class FabricArrivalController(FabricArrivalService svc) : ControllerBase
     public record MarkArrivedRequest(decimal ReceivedQty, long WarehouseId);
 
     [HttpPost("{id}/mark-arrived")]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> MarkArrived(long id, [FromBody] MarkArrivedRequest req)
     {
         var (a, err) = await svc.MarkArrivedAsync(id, req.ReceivedQty, req.WarehouseId);

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -17,6 +18,7 @@ public class ReplenishmentController(ReplenishmentService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status) });
 
     [HttpPost("generate")]
+    [RequirePermission(WmsPermissions.ReplenishmentManage)]
     public async Task<IActionResult> Generate([FromBody] GenerateSuggestionRequest? req)
     {
         var (count, rows) = await svc.GenerateAsync(req?.LeadTimeDays ?? 7,
@@ -25,6 +27,7 @@ public class ReplenishmentController(ReplenishmentService svc) : ControllerBase
     }
 
     [HttpPost("suggestions/{id:long}/to-transfer")]
+    [RequirePermission(WmsPermissions.ReplenishmentManage)]
     public async Task<IActionResult> ToTransfer(long id)
     {
         var (data, error) = await svc.ConvertToTransferAsync(id, UserId);
@@ -33,6 +36,7 @@ public class ReplenishmentController(ReplenishmentService svc) : ControllerBase
     }
 
     [HttpPost("suggestions/{id:long}/ignore")]
+    [RequirePermission(WmsPermissions.ReplenishmentManage)]
     public async Task<IActionResult> Ignore(long id)
     {
         var ok = await svc.IgnoreAsync(id);

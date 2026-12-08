@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -16,6 +17,7 @@ public class BillingController(BillingService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetRulesAsync(ownerId, feeType) });
 
     [HttpPost("rules")]
+    [RequirePermission(WmsPermissions.BillingManage)]
     public async Task<IActionResult> UpsertRule([FromBody] WmsBillingRule req)
     {
         var (data, error) = await svc.UpsertRuleAsync(req);
@@ -24,18 +26,22 @@ public class BillingController(BillingService svc) : ControllerBase
     }
 
     [HttpPost("calculate/storage")]
+    [RequirePermission(WmsPermissions.BillingManage)]
     public async Task<IActionResult> CalcStorage([FromBody] StorageCalcRequest req)
         => Result(await svc.CalculateStorageAsync(req.OwnerId, req.From, req.To), "仓租已登记");
 
     [HttpPost("calculate/outbound/{outboundId:long}")]
+    [RequirePermission(WmsPermissions.BillingManage)]
     public async Task<IActionResult> CalcOutbound(long outboundId)
         => Result(await svc.CalculateOutboundAsync(outboundId), "出库操作费已登记");
 
     [HttpPost("calculate/labeling/{orderId:long}")]
+    [RequirePermission(WmsPermissions.BillingManage)]
     public async Task<IActionResult> CalcLabeling(long orderId)
         => Result(await svc.CalculateLabelingAsync(orderId), "贴标费已登记");
 
     [HttpPost("calculate/first-mile/{shipmentId:long}")]
+    [RequirePermission(WmsPermissions.BillingManage)]
     public async Task<IActionResult> CalcFirstMile(long shipmentId)
         => Result(await svc.CalculateFirstMileAsync(shipmentId), "头程运费已登记");
 
@@ -44,6 +50,7 @@ public class BillingController(BillingService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetUnbilledAsync(feeType) });
 
     [HttpPost("bills")]
+    [RequirePermission(WmsPermissions.BillingManage)]
     public async Task<IActionResult> GenerateBill([FromBody] GenerateBillRequest req)
         => Result(await svc.GenerateBillAsync(req.OwnerId, req.BillNo, req.From, req.To), "账单已生成");
 
@@ -52,6 +59,7 @@ public class BillingController(BillingService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetBillsAsync(ownerId, status) });
 
     [HttpPost("bills/{billId:long}/post")]
+    [RequirePermission(WmsPermissions.BillingManage)]
     public async Task<IActionResult> PostBill(long billId, [FromBody] PostBillRequest req)
         => Result(await svc.PostBillAsync(billId, req.VoucherNo), "账单已过账");
 

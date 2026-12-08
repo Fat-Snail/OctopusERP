@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class CustomsDocumentController(CustomsDocumentService svc) : ControllerB
         => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(docType, status) });
 
     [HttpPost("generate")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Generate([FromBody] GenerateCustomsDocRequest req)
     {
         var (data, error) = await svc.GenerateAsync(req);
@@ -23,6 +25,7 @@ public class CustomsDocumentController(CustomsDocumentService svc) : ControllerB
     }
 
     [HttpPost("{docId:long}/archive")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Archive(long docId)
     {
         var (data, error) = await svc.ArchiveAsync(docId);

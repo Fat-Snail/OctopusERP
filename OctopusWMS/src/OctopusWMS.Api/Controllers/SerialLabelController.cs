@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class SerialLabelController(SerialLabelService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetSerialsAsync(productCode, status) });
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.SerialManage)]
     public async Task<IActionResult> Register([FromBody] RegisterSerialRequest req)
     {
         var (data, error) = await svc.RegisterAsync(req);
@@ -27,6 +29,7 @@ public class SerialLabelController(SerialLabelService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetOrdersAsync() });
 
     [HttpPost("orders")]
+    [RequirePermission(WmsPermissions.SerialManage)]
     public async Task<IActionResult> CreateOrder([FromBody] CreateLabelOrderRequest req)
     {
         var (data, error) = await svc.CreateOrderAsync(req);
@@ -35,6 +38,7 @@ public class SerialLabelController(SerialLabelService svc) : ControllerBase
     }
 
     [HttpPost("orders/{orderId:long}/execute")]
+    [RequirePermission(WmsPermissions.SerialManage)]
     public async Task<IActionResult> Execute(long orderId)
     {
         var (data, error) = await svc.ExecuteAsync(orderId);

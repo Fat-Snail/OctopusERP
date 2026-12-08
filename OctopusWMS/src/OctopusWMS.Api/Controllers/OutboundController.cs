@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Linking;
 using OctopusWMS.Api.Filters;
@@ -68,6 +69,7 @@ public class OutboundController(
     }
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("创建出库单")]
     public async Task<IActionResult> Create([FromBody] WmsOutboundOrder req)
     {
@@ -76,6 +78,7 @@ public class OutboundController(
     }
 
     [HttpPut("{id}/ship")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("出库发货")]
     public async Task<IActionResult> Ship(long id)
     {
@@ -96,6 +99,7 @@ public class OutboundController(
     }
 
     [HttpPut("{id}/pack")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("打包称重")]
     public async Task<IActionResult> Pack(long id, [FromBody] PackRequest req)
     {
@@ -114,26 +118,31 @@ public class OutboundController(
 
     // ── CB-24 出库前拦截 / 合拆单 ──────────────────────────────
     [HttpPut("{id}/hold")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("拦截出库单")]
     public async Task<IActionResult> Hold(long id, [FromBody] ReasonRequest req)
         => InterceptResult(await interceptSvc.HoldAsync(id, req.Reason, UserId), "已拦截");
 
     [HttpPut("{id}/release")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("解除出库拦截")]
     public async Task<IActionResult> Release(long id)
         => InterceptResult(await interceptSvc.ReleaseAsync(id, UserId), "已解除拦截");
 
     [HttpPut("{id}/cancel")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("取消出库单")]
     public async Task<IActionResult> Cancel(long id, [FromBody] ReasonRequest req)
         => InterceptResult(await interceptSvc.CancelAsync(id, req.Reason, UserId), "已取消");
 
     [HttpPut("{id}/change-address")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("出库改址")]
     public async Task<IActionResult> ChangeAddress(long id, [FromBody] AddressRequest req)
         => InterceptResult(await interceptSvc.ChangeAddressAsync(id, req.Address, UserId), "已改址");
 
     [HttpPost("merge")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("合单")]
     public async Task<IActionResult> Merge([FromBody] MergeRequest req)
     {
@@ -143,6 +152,7 @@ public class OutboundController(
     }
 
     [HttpPost("{id}/split")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     [OperationLog("拆单")]
     public async Task<IActionResult> Split(long id)
     {

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class PackingController(PackingService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetListsAsync() });
 
     [HttpPost("lists")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> Create([FromBody] PackingListRequest req)
     {
         var (data, error) = await svc.CreateAsync(req);
@@ -23,6 +25,7 @@ public class PackingController(PackingService svc) : ControllerBase
     }
 
     [HttpPost("lists/{packingListId:long}/receive-box")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> ReceiveBox(long packingListId, [FromBody] ReceiveBoxRequest req)
     {
         var (data, error) = await svc.ReceiveBoxAsync(packingListId, req);
@@ -35,6 +38,7 @@ public class PackingController(PackingService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetBillsAsync() });
 
     [HttpPost("bills")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> CreateBill([FromBody] BillRequest req)
     {
         var (data, error) = await svc.CreateBillAsync(req);

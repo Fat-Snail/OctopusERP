@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class CustomsClearanceController(CustomsClearanceService svc) : Controlle
         => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status) });
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Create([FromBody] CreateClearanceRequest req)
     {
         var (data, error) = await svc.CreateAsync(req);
@@ -23,6 +25,7 @@ public class CustomsClearanceController(CustomsClearanceService svc) : Controlle
     }
 
     [HttpPut("{clearanceId:long}/status")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Transition(long clearanceId, [FromBody] ClearanceTransitionRequest req)
     {
         var (data, error) = await svc.TransitionAsync(clearanceId, req);
@@ -35,6 +38,7 @@ public class CustomsClearanceController(CustomsClearanceService svc) : Controlle
         => Ok(new { code = 200, msg = "ok", data = await svc.GetExceptionsAsync(status) });
 
     [HttpPut("exceptions/{exceptionId:long}/resolve")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Resolve(long exceptionId, [FromBody] ResolveClearanceExceptionRequest req)
     {
         var (data, error) = await svc.ResolveAsync(exceptionId, req);

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class TrackingController(TrackingService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetEventsAsync(labelId) });
 
     [HttpPost("labels/{labelId:long}/events")]
+    [RequirePermission(WmsPermissions.TrackingManage)]
     public async Task<IActionResult> Append(long labelId, [FromBody] TrackingEventInput req)
     {
         var (data, error) = await svc.AppendAsync(labelId, req);
@@ -27,6 +29,7 @@ public class TrackingController(TrackingService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetAlertsAsync(status) });
 
     [HttpPut("alerts/{alertId:long}/close")]
+    [RequirePermission(WmsPermissions.TrackingManage)]
     public async Task<IActionResult> CloseAlert(long alertId, [FromBody] CloseAlertRequest req)
     {
         var (data, error) = await svc.CloseAlertAsync(alertId, req.Note);

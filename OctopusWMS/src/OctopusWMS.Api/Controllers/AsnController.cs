@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 using System.Security.Claims;
 
@@ -35,6 +36,7 @@ public class AsnController(AsnService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> Create([FromBody] OctopusWMS.Api.Persistence.WmsAsn req)
     {
         var data = await svc.CreateAsync(req);
@@ -42,6 +44,7 @@ public class AsnController(AsnService svc) : ControllerBase
     }
 
     [HttpPut("{id}/arrive")]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> Arrive(long id)
     {
         var (data, error) = await svc.ArriveAsync(id);
@@ -50,6 +53,7 @@ public class AsnController(AsnService svc) : ControllerBase
     }
 
     [HttpPut("{id}/generate-inbound")]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> GenerateInbound(long id)
     {
         var (data, error) = await svc.GenerateInboundAsync(id, UserId);
@@ -58,6 +62,7 @@ public class AsnController(AsnService svc) : ControllerBase
     }
 
     [HttpPut("{id}/receive")]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> Receive(long id, [FromBody] ReceiveRequest req)
     {
         var lines = req.Lines ?? new List<ReceiveLineRequest>();
@@ -67,6 +72,7 @@ public class AsnController(AsnService svc) : ControllerBase
     }
 
     [HttpPut("diffs/{diffId}/confirm")]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> ConfirmDiff(long diffId, [FromBody] ConfirmRequest req)
     {
         var (data, error) = await svc.ConfirmDiffAsync(diffId, req.Approved, UserId);

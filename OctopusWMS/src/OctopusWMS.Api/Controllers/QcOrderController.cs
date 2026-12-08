@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -16,6 +17,7 @@ public class QcOrderController(QcService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status) });
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.QcManage)]
     public async Task<IActionResult> Create([FromBody] CreateQcRequest req)
     {
         var (data, error) = await svc.CreateAsync(req);
@@ -24,10 +26,12 @@ public class QcOrderController(QcService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/grade")]
+    [RequirePermission(WmsPermissions.QcManage)]
     public async Task<IActionResult> Grade(long id, [FromBody] GradeRequest req)
         => Result(await svc.GradeAsync(id, req.Grade, req.Note), "分级完成，库存已回写");
 
     [HttpPut("{id:long}/relist")]
+    [RequirePermission(WmsPermissions.QcManage)]
     public async Task<IActionResult> Relist(long id)
         => Result(await svc.RelistAsync(id), "二次上架完成");
 

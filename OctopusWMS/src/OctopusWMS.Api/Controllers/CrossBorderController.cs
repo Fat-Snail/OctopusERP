@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
+using OctopusWMS.Api.Services;
 using Microsoft.Extensions.Options;
 using OctopusWMS.Api.CrossBorder;
 
@@ -67,6 +69,7 @@ public class CrossBorderController(
 
     /// <summary>仿真国际面单（CB-21 接入前的联调入口）。</summary>
     [HttpPost("label")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> CreateLabel([FromBody] ShippingRequest request)
     {
         var data = await shipping.CreateLabelAsync(request);
@@ -75,6 +78,7 @@ public class CrossBorderController(
 
     /// <summary>仿真报关申报。</summary>
     [HttpPost("declaration")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Declare([FromBody] CustomsDeclarationRequest request)
     {
         var data = await customs.DeclareAsync(request);

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -20,6 +21,7 @@ public class AuditController(WmsAuditService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.QueryEventsAsync(eventType, status, take) });
 
     [HttpPost("domain-events")]
+    [RequirePermission(WmsPermissions.AuditManage)]
     public async Task<IActionResult> Raise([FromBody] RaiseDomainEventRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.EventType) || string.IsNullOrWhiteSpace(req.RefNo))
@@ -30,6 +32,7 @@ public class AuditController(WmsAuditService svc) : ControllerBase
     }
 
     [HttpPost("domain-events/{id:long}/close")]
+    [RequirePermission(WmsPermissions.AuditManage)]
     public async Task<IActionResult> Close(long id, [FromBody] CloseEventRequest? req)
     {
         var ok = await svc.CloseEventAsync(id, req?.Note);

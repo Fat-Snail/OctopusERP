@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -34,19 +35,24 @@ public class DocumentController(DocumentService svc) : ControllerBase
     }
 
     [HttpPost("archive/customs-doc/{docId:long}")]
+    [RequirePermission(WmsPermissions.DocumentsManage)]
     public async Task<IActionResult> ArchiveCustomsDoc(long docId) => Result(await svc.ArchiveFromCustomsDocAsync(docId), "已归档报关单据");
 
     [HttpPost("archive/label/{labelId:long}")]
+    [RequirePermission(WmsPermissions.DocumentsManage)]
     public async Task<IActionResult> ArchiveLabel(long labelId) => Result(await svc.ArchiveFromLabelAsync(labelId), "已归档面单");
 
     [HttpPost("archive/bill/{billId:long}")]
+    [RequirePermission(WmsPermissions.DocumentsManage)]
     public async Task<IActionResult> ArchiveBill(long billId) => Result(await svc.ArchiveFromBillOfLadingAsync(billId), "已归档提单");
 
     [HttpPost("archive/qc")]
+    [RequirePermission(WmsPermissions.DocumentsManage)]
     public async Task<IActionResult> ArchiveQc([FromQuery] string qcNo, [FromQuery] string? refNo)
         => Result(await svc.ArchiveQcReportAsync(qcNo, refNo), "已归档质检报告");
 
     [HttpPost("archive/manual")]
+    [RequirePermission(WmsPermissions.DocumentsManage)]
     public async Task<IActionResult> ArchiveManual([FromBody] ManualArchiveRequest req)
         => Result(await svc.ArchiveManualAsync(req.DocNo, req.DocType, req.RefNo, req.FileName, req.FileUrl, req.OwnerId, req.CountryCode), "已归档文档");
 

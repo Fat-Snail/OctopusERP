@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -21,6 +22,7 @@ public class DataScopeController(DataScopeService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetEffectiveScopeAsync(userId) });
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.ScopeManage)]
     public async Task<IActionResult> Upsert([FromBody] WmsUserScope req)
     {
         var (data, error) = await svc.UpsertAsync(req);
@@ -29,6 +31,7 @@ public class DataScopeController(DataScopeService svc) : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [RequirePermission(WmsPermissions.ScopeManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var ok = await svc.DeleteAsync(id);

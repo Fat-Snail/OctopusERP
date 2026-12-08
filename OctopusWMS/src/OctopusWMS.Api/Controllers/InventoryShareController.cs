@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -18,6 +19,7 @@ public class InventoryShareController(InventoryPushService svc) : ControllerBase
     }
 
     [HttpPost("push")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Push()
     {
         var result = await svc.PushAsync();

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class TaxController(TaxService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetRatesAsync() });
 
     [HttpPost("rates")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> UpsertRate([FromBody] UpsertTaxRateRequest req)
     {
         var (data, error) = await svc.UpsertAsync(req);
@@ -23,6 +25,7 @@ public class TaxController(TaxService svc) : ControllerBase
     }
 
     [HttpPost("quote")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Quote([FromBody] TaxQuoteRequest req)
     {
         var (data, error) = await svc.QuoteAsync(req);
@@ -31,6 +34,7 @@ public class TaxController(TaxService svc) : ControllerBase
     }
 
     [HttpPost("quote/outbound/{outboundId:long}")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> QuoteOutbound(long outboundId)
     {
         var (data, error) = await svc.QuoteForOutboundAsync(outboundId);

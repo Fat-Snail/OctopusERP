@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 using System.Security.Claims;
@@ -29,6 +30,7 @@ public class InboundController(InboundService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> Create([FromBody] WmsInboundOrder req)
     {
         var data = await svc.CreateAsync(req, UserId);
@@ -36,6 +38,7 @@ public class InboundController(InboundService svc) : ControllerBase
     }
 
     [HttpPut("{id}/receive")]
+    [RequirePermission(WmsPermissions.InboundManage)]
     public async Task<IActionResult> Receive(long id, [FromBody] List<ReceiveItemRequest> receipts)
     {
         var data = await svc.ReceiveAsync(id, receipts.Select(r => (r.ItemId, r.ReceivedQty, r.LocationId)).ToList(), UserId);

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class ComplianceController(ComplianceService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetRulesAsync() });
 
     [HttpPost("rules")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> UpsertRule([FromBody] UpsertComplianceRuleRequest req)
     {
         var (data, error) = await svc.UpsertAsync(req);
@@ -23,6 +25,7 @@ public class ComplianceController(ComplianceService svc) : ControllerBase
     }
 
     [HttpPost("validate")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Validate([FromBody] ComplianceCheckRequest req)
         => Ok(new { code = 200, msg = "ok", data = await svc.ValidateAsync(req) });
 }

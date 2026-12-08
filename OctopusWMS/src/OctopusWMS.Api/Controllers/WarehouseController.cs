@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -27,6 +28,7 @@ public class WarehouseController(WarehouseService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Create([FromBody] WmsWarehouse req)
     {
         var data = await svc.CreateAsync(req);
@@ -34,6 +36,7 @@ public class WarehouseController(WarehouseService svc) : ControllerBase
     }
 
     [HttpPut]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Update([FromBody] WmsWarehouse req)
     {
         var data = await svc.UpdateAsync(req);
@@ -42,6 +45,7 @@ public class WarehouseController(WarehouseService svc) : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var ok = await svc.DeleteAsync(id);

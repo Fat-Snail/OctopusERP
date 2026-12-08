@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -15,6 +16,7 @@ public class CurrencyController(CurrencyService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetRatesAsync() });
 
     [HttpPost("rates")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> UpsertRate([FromBody] UpsertRateRequest req)
     {
         var (data, error) = await svc.UpsertAsync(req);
@@ -23,6 +25,7 @@ public class CurrencyController(CurrencyService svc) : ControllerBase
     }
 
     [HttpPost("convert")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Convert([FromBody] ConvertRequest req)
     {
         var (amount, rate, error) = await svc.ConvertAsync(req);
@@ -31,6 +34,7 @@ public class CurrencyController(CurrencyService svc) : ControllerBase
     }
 
     [HttpPost("amounts")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Record([FromBody] RecordAmountRequest req)
     {
         var (data, error) = await svc.RecordAsync(req);
@@ -43,6 +47,7 @@ public class CurrencyController(CurrencyService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetAmountsAsync(refType, refNo) });
 
     [HttpPut("amounts/{amountId:long}/post")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Post(long amountId, [FromBody] PostVoucherRequest req)
     {
         var (data, error) = await svc.PostToFinAsync(amountId, req.VoucherNo);

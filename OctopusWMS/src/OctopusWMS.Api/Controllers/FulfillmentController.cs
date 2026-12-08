@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using Microsoft.EntityFrameworkCore;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
@@ -18,6 +19,7 @@ public class FulfillmentController(FulfillmentRouteService routeService, WmsDbCo
         => Ok(new { code = 200, msg = "ok", data = await db.FulfillmentRules.OrderByDescending(x => x.Priority).ToListAsync() });
 
     [HttpPost("rules")]
+    [RequirePermission(WmsPermissions.FulfillmentManage)]
     public async Task<IActionResult> CreateRule([FromBody] WmsFulfillmentRule req)
     {
         req.RuleId = 0;
@@ -30,6 +32,7 @@ public class FulfillmentController(FulfillmentRouteService routeService, WmsDbCo
     }
 
     [HttpPut("rules/{id:long}")]
+    [RequirePermission(WmsPermissions.FulfillmentManage)]
     public async Task<IActionResult> UpdateRule(long id, [FromBody] WmsFulfillmentRule req)
     {
         var rule = await db.FulfillmentRules.FindAsync(id);
@@ -52,6 +55,7 @@ public class FulfillmentController(FulfillmentRouteService routeService, WmsDbCo
 
     /// <summary>CB-19 选仓：按目的国/需求量命中规则并打分选最优仓，留审计。</summary>
     [HttpPost("route")]
+    [RequirePermission(WmsPermissions.FulfillmentManage)]
     public async Task<IActionResult> Route([FromBody] RouteRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.OrderNo) || string.IsNullOrWhiteSpace(req.DestinationCountry))

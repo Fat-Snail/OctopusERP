@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Controllers;
@@ -22,6 +23,7 @@ public class ShippingLabelController(ShippingLabelService svc) : ControllerBase
     }
 
     [HttpPost("outbound/{outboundId:long}")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> Create(long outboundId)
     {
         var (data, error) = await svc.CreateAsync(outboundId);
@@ -30,6 +32,7 @@ public class ShippingLabelController(ShippingLabelService svc) : ControllerBase
     }
 
     [HttpPut("{labelId:long}/tracking")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> Advance(long labelId, [FromBody] TrackingRequest req)
     {
         var (data, error) = await svc.AdvanceTrackingAsync(labelId, req.Status);

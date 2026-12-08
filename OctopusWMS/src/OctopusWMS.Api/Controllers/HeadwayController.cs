@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -33,6 +34,7 @@ public class HeadwayController(HeadwayService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> Create([FromBody] WmsHeadwayShipment req)
     {
         var data = await svc.CreateAsync(req);
@@ -40,6 +42,7 @@ public class HeadwayController(HeadwayService svc) : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> Update(long id, [FromBody] WmsHeadwayShipment req)
     {
         var (data, error) = await svc.UpdateAsync(id, req);
@@ -49,6 +52,7 @@ public class HeadwayController(HeadwayService svc) : ControllerBase
 
     /// <summary>状态机流转：planned→departed→in_transit→arrived→customs→closed，另可在前期取消。</summary>
     [HttpPut("{id}/status")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> Transition(long id, [FromBody] StatusRequest req)
     {
         var (data, error) = await svc.TransitionAsync(id, req.Status);
@@ -57,6 +61,7 @@ public class HeadwayController(HeadwayService svc) : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [RequirePermission(WmsPermissions.OutboundManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var error = await svc.DeleteAsync(id);

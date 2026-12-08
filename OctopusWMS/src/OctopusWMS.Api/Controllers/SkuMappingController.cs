@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -28,6 +29,7 @@ public class SkuMappingController(SkuMappingService svc) : ControllerBase
 
     /// <summary>批量解析 + 套装数量展开。</summary>
     [HttpPost("expand")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Expand([FromBody] ExpandRequest req)
     {
         var lines = (req.Lines ?? Array.Empty<PlatformSkuLine>())
@@ -37,6 +39,7 @@ public class SkuMappingController(SkuMappingService svc) : ControllerBase
     }
 
     [HttpPut]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Upsert([FromBody] WmsSkuMapping req)
     {
         var data = await svc.UpsertAsync(req);
@@ -45,6 +48,7 @@ public class SkuMappingController(SkuMappingService svc) : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var ok = await svc.DeleteAsync(id);

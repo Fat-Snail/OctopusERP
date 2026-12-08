@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -27,6 +28,7 @@ public class CustomsProductController(CustomsProductService svc) : ControllerBas
 
     /// <summary>跨境下单/出库前校验：返回缺失的申报要素，空数组表示通过。</summary>
     [HttpPost("validate")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Validate([FromBody] ValidateRequest req)
     {
         var errors = await svc.ValidateAsync(req.PlmProductIds ?? Array.Empty<long>());
@@ -34,6 +36,7 @@ public class CustomsProductController(CustomsProductService svc) : ControllerBas
     }
 
     [HttpPut]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Upsert([FromBody] WmsCustomsProduct req)
     {
         var data = await svc.UpsertAsync(req);
@@ -42,6 +45,7 @@ public class CustomsProductController(CustomsProductService svc) : ControllerBas
     }
 
     [HttpDelete("{id}")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
     public async Task<IActionResult> Delete(long id)
     {
         var ok = await svc.DeleteAsync(id);

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Filters;
 using OctopusWMS.Api.Services;
 
@@ -13,6 +14,7 @@ public class MovementController(MovementService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpPost("api/inventory/move")]
+    [RequirePermission(WmsPermissions.MovementManage)]
     [OperationLog("库内移库")]
     public async Task<IActionResult> Move([FromBody] MoveRequest req)
     {
@@ -29,6 +31,7 @@ public class MovementController(MovementService svc) : ControllerBase
     }
 
     [HttpPost("api/transfer")]
+    [RequirePermission(WmsPermissions.MovementManage)]
     [OperationLog("创建跨仓调拨")]
     public async Task<IActionResult> CreateTransfer([FromBody] CreateTransferRequest req)
     {
@@ -41,6 +44,7 @@ public class MovementController(MovementService svc) : ControllerBase
     }
 
     [HttpPut("api/transfer/{id:long}/ship")]
+    [RequirePermission(WmsPermissions.MovementManage)]
     [OperationLog("调拨发货")]
     public async Task<IActionResult> ShipTransfer(long id)
     {
@@ -50,6 +54,7 @@ public class MovementController(MovementService svc) : ControllerBase
     }
 
     [HttpPut("api/transfer/{id:long}/receive")]
+    [RequirePermission(WmsPermissions.MovementManage)]
     [OperationLog("调拨收货")]
     public async Task<IActionResult> ReceiveTransfer(long id)
     {

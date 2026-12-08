@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusWMS.Api.Persistence;
 using OctopusWMS.Api.Services;
 
@@ -16,6 +17,7 @@ public class RmaController(RmaService svc) : ControllerBase
         => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status, pageNum, pageSize) });
 
     [HttpPost]
+    [RequirePermission(WmsPermissions.RmaManage)]
     public async Task<IActionResult> Create([FromBody] WmsRma req)
     {
         var (rma, error) = await svc.CreateAsync(req);
@@ -23,6 +25,7 @@ public class RmaController(RmaService svc) : ControllerBase
     }
 
     [HttpPost("{id:long}/appoint")]
+    [RequirePermission(WmsPermissions.RmaManage)]
     public async Task<IActionResult> Appoint(long id, [FromBody] AppointRequest req)
     {
         var (rma, error) = await svc.AppointAsync(id, req.At, req.Carrier, req.TrackingNo);
@@ -30,6 +33,7 @@ public class RmaController(RmaService svc) : ControllerBase
     }
 
     [HttpPost("{id:long}/ship")]
+    [RequirePermission(WmsPermissions.RmaManage)]
     public async Task<IActionResult> MarkShipped(long id)
     {
         var (rma, error) = await svc.TransitionAsync(id, "shipped");
@@ -37,6 +41,7 @@ public class RmaController(RmaService svc) : ControllerBase
     }
 
     [HttpPost("{id:long}/receive")]
+    [RequirePermission(WmsPermissions.RmaManage)]
     public async Task<IActionResult> Receive(long id, [FromBody] ReceiveRequest? req)
     {
         var (rma, error) = await svc.ReceiveAsync(id, req?.ReceivedQty);
@@ -44,6 +49,7 @@ public class RmaController(RmaService svc) : ControllerBase
     }
 
     [HttpPost("{id:long}/close")]
+    [RequirePermission(WmsPermissions.RmaManage)]
     public async Task<IActionResult> Close(long id)
     {
         var (rma, error) = await svc.TransitionAsync(id, "closed");
