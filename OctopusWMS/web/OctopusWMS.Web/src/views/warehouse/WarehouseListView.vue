@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import {
   useTable,
   coreFeatures,
@@ -8,6 +9,10 @@ import {
   FlexRender,
 } from '@tanstack/vue-table'
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
+
+// 仓库主数据属于配置类（wms:master:manage）；普通员工与作业岗只能看。
+// 后端同样标了 [RequirePermission]，这里只是把注定 403 的入口收起。
+const perms = useWmsPermsStore()
 
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
@@ -259,6 +264,7 @@ async function handleDelete(id: number) {
     <PageHeader title="仓库管理" :sub="`共 ${total} 个仓库`">
       <template #actions>
         <button
+          v-if="perms.hasPerm('wms:master:manage')"
           class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium hover:brightness-105 transition-all cursor-pointer border-0"
           @click="openCreateDialog"
         >

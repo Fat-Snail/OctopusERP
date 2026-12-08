@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { Shield } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import { getScopes, upsertScope, deleteScope, getEffectiveScope } from '@/api/permission'
 import type { EffectiveScope, UserScope } from '@/api/permission'
+
+// 数据范围配置本身就是提权入口（wms:scope:manage），仅 admin。
+const perms = useWmsPermsStore()
 
 const rows = ref<UserScope[]>([])
 const effective = ref<EffectiveScope | null>(null)
@@ -71,7 +75,7 @@ async function doDelete(id: number) {
         <div><div class="text-[11px] text-muted-foreground mb-1">货主 ID</div><input v-model.number="form.ownerId" type="number" placeholder="可选" class="h-[var(--row-h)] w-24 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" /></div>
         <div><div class="text-[11px] text-muted-foreground mb-1">国家</div><input v-model="form.countryCode" type="text" placeholder="可选" maxlength="2" class="h-[var(--row-h)] w-20 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" /></div>
         <div><div class="text-[11px] text-muted-foreground mb-1">仓库 ID</div><input v-model.number="form.warehouseId" type="number" placeholder="可选" class="h-[var(--row-h)] w-24 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" /></div>
-        <button class="h-[var(--row-h)] px-4 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="doSave">新增范围</button>
+        <button v-if="perms.hasPerm('wms:scope:manage')" class="h-[var(--row-h)] px-4 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="doSave">新增范围</button>
       </div>
 
       <div class="text-[12px] text-muted-foreground flex items-center gap-1"><Shield :size="13" />未配置任何范围的用户默认可见全部数据；配置后仅可见显式授权的货主。</div>
@@ -96,7 +100,7 @@ async function doDelete(id: number) {
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ r.ownerId ?? '—' }}</td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ r.countryCode || '—' }}</td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ r.warehouseId ?? '—' }}</td>
-              <td class="px-3 py-2.5 text-right"><button class="px-2 py-1 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="doDelete(r.scopeId)">删除</button></td>
+              <td class="px-3 py-2.5 text-right"><button v-if="perms.hasPerm('wms:scope:manage')" class="px-2 py-1 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="doDelete(r.scopeId)">删除</button><span v-else class="text-[12px] text-muted-foreground">—</span></td>
             </tr>
             <tr v-if="rows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据权限范围</td></tr>
           </tbody>

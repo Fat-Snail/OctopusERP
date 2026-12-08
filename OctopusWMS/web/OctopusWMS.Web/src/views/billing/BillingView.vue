@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { ReceiptText, ListChecks, FileSpreadsheet } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import { getRules, getChargeEvents, getBills, calcStorage, generateBill, postBill } from '@/api/billing'
 import type { BillingRule, ChargeEvent, BillingBill } from '@/api/billing/types'
 import { FEE_TYPE_LABEL } from '@/api/billing/types'
+
+// 仓租计算/账单生成/账单过账都会产生财务事实（wms:billing:manage），仅 admin。
+const perms = useWmsPermsStore()
 
 const tab = ref<'rules' | 'events' | 'bills'>('rules')
 const rules = ref<BillingRule[]>([])
@@ -97,7 +101,7 @@ function switchTab(t: 'rules' | 'events' | 'bills') { tab.value = t }
           <input v-model="from" type="date" class="h-[var(--row-h)] px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" />
           <span class="text-[12px] text-muted-foreground">至</span>
           <input v-model="to" type="date" class="h-[var(--row-h)] px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" />
-          <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="doCalcStorage">计算仓租</button>
+          <button v-if="perms.hasPerm('wms:billing:manage')" class="h-[var(--row-h)] px-3 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="doCalcStorage">计算仓租</button>
         </div>
         <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
           <table class="w-full border-collapse">
@@ -130,7 +134,7 @@ function switchTab(t: 'rules' | 'events' | 'bills') { tab.value = t }
           <input v-model="billNo" type="text" placeholder="账单号（留空自动生成）" class="h-[var(--row-h)] w-56 px-3 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" />
           <input v-model="from" type="date" class="h-[var(--row-h)] px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" />
           <input v-model="to" type="date" class="h-[var(--row-h)] px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground" />
-          <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="doGenerate">生成账单</button>
+          <button v-if="perms.hasPerm('wms:billing:manage')" class="h-[var(--row-h)] px-3 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="doGenerate">生成账单</button>
         </div>
         <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
           <table class="w-full border-collapse">
@@ -152,8 +156,9 @@ function switchTab(t: 'rules' | 'events' | 'bills') { tab.value = t }
                 <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ b.status }}</td>
                 <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ b.finVoucherNo || '—' }}</td>
                 <td class="px-3 py-2.5 text-right">
-                  <button v-if="b.status !== 'posted'" class="px-2 py-1 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="doPost(b)">过账</button>
-                  <span v-else class="text-[12px] text-muted-foreground">已过账</span>
+                  <button v-if="b.status !== 'posted' && perms.hasPerm('wms:billing:manage')" class="px-2 py-1 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="doPost(b)">过账</button>
+                  <span v-else-if="b.status === 'posted'" class="text-[12px] text-muted-foreground">已过账</span>
+                  <span v-else class="text-[12px] text-muted-foreground">—</span>
                 </td>
               </tr>
               <tr v-if="bills.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无账单</td></tr>

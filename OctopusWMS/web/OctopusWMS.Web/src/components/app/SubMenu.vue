@@ -1,9 +1,16 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
+import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 
 const route = useRoute()
 const router = useRouter()
+const permsStore = useWmsPermsStore()
+
+// 权限清单在此拉一次即可：侧边栏在所有内页都渲染，且 store 是全局的。
+// 注意 WMS 的菜单**不按权限隐藏**（读端点对全员开放），只有写动作按钮受控。
+onMounted(() => { permsStore.fetchPerms() })
 
 interface NavItem {
   label: string

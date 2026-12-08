@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { Plus, Pencil, Trash2, Search, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import {
@@ -9,6 +10,9 @@ import {
   deleteSkuMapping,
 } from '@/api/sku-mapping'
 import type { SkuMappingRow, SkuMappingInput } from '@/api/sku-mapping/types'
+
+// SKU 映射是主数据配置（wms:master:manage）；「解析」是只读动作，保留给全员。
+const perms = useWmsPermsStore()
 
 const rows = ref<SkuMappingRow[]>([])
 const total = ref(0)
@@ -113,6 +117,7 @@ async function runResolve() {
     <PageHeader title="平台 SKU 映射" :sub="`共 ${total} 条映射 / 支持一品多码与套装展开`">
       <template #actions>
         <button
+          v-if="perms.hasPerm('wms:master:manage')"
           class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium hover:brightness-105 transition-all cursor-pointer border-0"
           @click="openCreate"
         >
@@ -199,8 +204,8 @@ async function runResolve() {
               <td class="px-3 py-2.5 text-[11px] text-muted-foreground">{{ row.barcode ? `${row.barcodeType} · ${row.barcode}` : '—' }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.bundleQty }}</td>
               <td class="px-3 py-2.5 text-[12px]">
-                <button class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground mr-2" title="编辑" @click="openEdit(row)"><Pencil :size="13" /></button>
-                <button class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-destructive" title="删除" @click="handleDelete(row)"><Trash2 :size="13" /></button>
+                <button v-if="perms.hasPerm('wms:master:manage')" class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground mr-2" title="编辑" @click="openEdit(row)"><Pencil :size="13" /></button>
+                <button v-if="perms.hasPerm('wms:master:manage')" class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-destructive" title="删除" @click="handleDelete(row)"><Trash2 :size="13" /></button>
               </td>
             </tr>
             <tr v-if="rows.length === 0">

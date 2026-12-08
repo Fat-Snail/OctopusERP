@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { Plus, Pencil, Trash2, Search, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -12,6 +13,9 @@ import {
 import type { CustomsProductRow, CustomsProductInput, CustomsValidation } from '@/api/customs/types'
 
 // 商品名 → PLM 详情（SKU 库存 / 成本 / 条码），档案页本身只存申报要素
+// 报关档案属于关务配置（wms:customs:manage），当前仅 admin 具备。
+const perms = useWmsPermsStore()
+
 const productOpen = ref(false)
 const productId = ref<number | null>(null)
 function openProduct(id: number | null) {
@@ -138,6 +142,7 @@ async function runValidation() {
     <PageHeader title="商品跨境档案" :sub="`共 ${total} 条申报档案`">
       <template #actions>
         <button
+          v-if="perms.hasPerm('wms:customs:manage')"
           class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium hover:brightness-105 transition-all cursor-pointer border-0"
           @click="openCreate"
         >
@@ -224,8 +229,8 @@ async function runValidation() {
                 <span v-if="!row.batteryFlag && !row.hazardousFlag">—</span>
               </td>
               <td class="px-3 py-2.5 text-[12px]">
-                <button class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground mr-2" title="编辑" @click="openEdit(row)"><Pencil :size="13" /></button>
-                <button class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-destructive" title="删除" @click="handleDelete(row)"><Trash2 :size="13" /></button>
+                <button v-if="perms.hasPerm('wms:customs:manage')" class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground mr-2" title="编辑" @click="openEdit(row)"><Pencil :size="13" /></button>
+                <button v-if="perms.hasPerm('wms:customs:manage')" class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-destructive" title="删除" @click="handleDelete(row)"><Trash2 :size="13" /></button>
               </td>
             </tr>
             <tr v-if="rows.length === 0">
