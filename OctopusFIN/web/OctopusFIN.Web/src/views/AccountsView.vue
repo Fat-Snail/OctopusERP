@@ -5,6 +5,9 @@ import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getAccounts, createAccount, type Account } from '@/api'
+import { useFinPermsStore } from '@/store/modules/finPerms'
+
+const perms = useFinPermsStore()
 
 const rows = ref<Account[]>([])
 const loading = ref(false)
@@ -41,7 +44,7 @@ onMounted(load)
   <div>
     <PageHeader title="会计科目" sub="科目表维护（资产/负债/权益/收入/费用）">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增科目</button>
+        <button v-if="perms.hasPerm('fin:account:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增科目</button>
       </template>
     </PageHeader>
     <div class="p-5">

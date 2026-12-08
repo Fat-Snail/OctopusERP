@@ -4,6 +4,9 @@ import { Lock, Unlock } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import { getPeriods, closePeriod, reopenPeriod, type Period } from '@/api'
+import { useFinPermsStore } from '@/store/modules/finPerms'
+
+const perms = useFinPermsStore()
 
 const rows = ref<Period[]>([])
 const loading = ref(false)
@@ -52,8 +55,8 @@ onMounted(load)
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.closedAt?.slice(0, 16) ?? '—' }}</td>
               <td class="px-4 py-2.5 text-right">
-                <button v-if="r.status === 'open'" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doClose(r)"><Lock :size="12" /> 关账</button>
-                <button v-else class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doReopen(r)"><Unlock :size="12" /> 反结账</button>
+                <button v-if="r.status === 'open' && perms.hasPerm('fin:period:close')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doClose(r)"><Lock :size="12" /> 关账</button>
+                <button v-if="r.status !== 'open' && perms.hasPerm('fin:period:close')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doReopen(r)"><Unlock :size="12" /> 反结账</button>
               </td>
             </tr>
           </tbody>

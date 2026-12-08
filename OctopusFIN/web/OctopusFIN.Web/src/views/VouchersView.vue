@@ -9,6 +9,10 @@ import {
   getVouchers, getVoucher, getVoucherSource, createVoucher, postVoucher, voidVoucher, getAccounts, getPeriods,
   type Voucher, type Account, type Period, type VoucherEntryInput, type VoucherSource,
 } from '@/api'
+import { useFinPermsStore } from '@/store/modules/finPerms'
+
+// 操作按钮按后端权限显隐（后端 [RequirePermission] 才是最终边界）
+const perms = useFinPermsStore()
 
 const rows = ref<Voucher[]>([])
 const total = ref(0)
@@ -112,7 +116,7 @@ onMounted(async () => {
   <div>
     <PageHeader title="凭证管理" sub="复式记账凭证的录入、过账与作废">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate">
+        <button v-if="perms.hasPerm('fin:voucher:write')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate">
           <Plus :size="14" /> 录入凭证
         </button>
       </template>
@@ -154,8 +158,8 @@ onMounted(async () => {
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
                   <button title="查看分录" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="openDetail(r.voucherId)"><Eye :size="14" /></button>
-                  <button v-if="r.status === 'draft'" title="过账" class="p-1 rounded text-muted-foreground hover:text-[var(--success)] hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doPost(r.voucherId)"><CheckCircle :size="14" /></button>
-                  <button v-if="r.status === 'draft'" title="作废" class="p-1 rounded text-muted-foreground hover:text-danger hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doVoid(r.voucherId)"><Ban :size="14" /></button>
+                  <button v-if="r.status === 'draft' && perms.hasPerm('fin:voucher:post')" title="过账" class="p-1 rounded text-muted-foreground hover:text-[var(--success)] hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doPost(r.voucherId)"><CheckCircle :size="14" /></button>
+                  <button v-if="r.status === 'draft' && perms.hasPerm('fin:voucher:void')" title="作废" class="p-1 rounded text-muted-foreground hover:text-danger hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doVoid(r.voucherId)"><Ban :size="14" /></button>
                 </div>
               </td>
             </tr>

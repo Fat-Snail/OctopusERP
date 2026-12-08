@@ -1,20 +1,27 @@
 <script setup lang="ts">
+import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
+import { useFinPermsStore } from '@/store/modules/finPerms'
 
 const route = useRoute()
 const router = useRouter()
+const permsStore = useFinPermsStore()
+
+onMounted(() => { permsStore.fetchPerms() })
 
 interface NavItem {
   label: string
   path: string
+  /** 需要的权限码；留空表示登录即可见 */
+  perm?: string
 }
 interface NavGroup {
   group: string
   items: NavItem[]
 }
 
-const groups: NavGroup[] = [
+const rawGroups: NavGroup[] = [
   {
     group: '总览',
     items: [{ label: '财务概览', path: '/home' }],
@@ -22,22 +29,30 @@ const groups: NavGroup[] = [
   {
     group: '账务',
     items: [
-      { label: '凭证管理', path: '/vouchers' },
-      { label: '会计科目', path: '/accounts' },
+      { label: '凭证管理', path: '/vouchers', perm: 'fin:voucher:read' },
+      { label: '会计科目', path: '/accounts', perm: 'fin:account:read' },
     ],
   },
   {
     group: '往来',
-    items: [{ label: '应收应付', path: '/ar-ap' }],
+    items: [{ label: '应收应付', path: '/ar-ap', perm: 'fin:ar:read' }],
   },
   {
     group: '期末',
     items: [
-      { label: '会计期间', path: '/periods' },
-      { label: '财务报表', path: '/reports' },
+      { label: '会计期间', path: '/periods', perm: 'fin:period:read' },
+      { label: '财务报表', path: '/reports', perm: 'fin:report:read' },
     ],
   },
 ]
+
+// 逐项按后端下发的权限过滤；整组为空则不显示。
+// 权限码与控制器 [RequirePermission] 一一对应，避免「前端藏了、后端没拦」。
+const groups = computed(() =>
+  rawGroups
+    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
+    .filter(g => g.items.length > 0),
+)
 
 function isActive(path: string) {
   return route.path === path || route.path.startsWith(path + '/')

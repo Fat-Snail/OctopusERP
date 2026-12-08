@@ -231,3 +231,14 @@ export async function getTrialBalance(periodId?: number): Promise<TrialBalanceRe
 export async function getMonthEndClosing(periodId: number): Promise<MonthEndClosingReport> {
   return unwrap(await http.get<ApiResponse<MonthEndClosingReport>>(`/reports/month-end-closing/${periodId}`))
 }
+
+// ── 访问控制（FIN 本地 RBAC 事实源）──────────────────────────
+/**
+ * GET /api/fin/my-perms — 当前用户权限清单。
+ *
+ * 菜单与按钮门禁都以它为准，与后端 [RequirePermission] 同一套码，
+ * 避免「前端藏了、后端没拦」或反过来。管理员拿到通配 `*`。
+ */
+export async function getMyPerms(): Promise<string[]> {
+  return unwrap(await http.get<ApiResponse<string[]>>('/fin/my-perms'))
+}

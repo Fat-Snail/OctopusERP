@@ -17,31 +17,31 @@ const routes: RouteRecordRaw[] = [
         path: 'vouchers',
         name: 'Vouchers',
         component: () => import('@/views/VouchersView.vue'),
-        meta: { title: '凭证管理' }
+        meta: { title: '凭证管理', perm: 'fin:voucher:read' }
       },
       {
         path: 'accounts',
         name: 'Accounts',
         component: () => import('@/views/AccountsView.vue'),
-        meta: { title: '会计科目' }
+        meta: { title: '会计科目', perm: 'fin:account:read' }
       },
       {
         path: 'ar-ap',
         name: 'ArAp',
         component: () => import('@/views/ArApView.vue'),
-        meta: { title: '应收应付' }
+        meta: { title: '应收应付', perm: 'fin:ar:read' }
       },
       {
         path: 'periods',
         name: 'Periods',
         component: () => import('@/views/PeriodsView.vue'),
-        meta: { title: '会计期间' }
+        meta: { title: '会计期间', perm: 'fin:period:read' }
       },
       {
         path: 'reports',
         name: 'Reports',
         component: () => import('@/views/ReportsView.vue'),
-        meta: { title: '财务报表' }
+        meta: { title: '财务报表', perm: 'fin:report:read' }
       },
     ]
   },
@@ -50,13 +50,27 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   if (to.meta['requiresAuth'] === false) {
     if (oidcService.isLoggedIn() && to.path === '/login') next('/home')
     else next()
-  } else if (!oidcService.isLoggedIn()) {
+    return
+  }
+  if (!oidcService.isLoggedIn()) {
     next('/login')
-  } else next()
+    return
+  }
+
+  // 页面级权限：直接输 URL 也不能进未授权页面。
+  // 权限清单由后端 /api/fin/my-perms 下发，首次进入时懒加载一次。
+  const perm = to.meta['perm'] as string | undefined
+  if (!perm) { next(); return }
+
+  const { useFinPermsStore } = await import('@/store/modules/finPerms')
+  const store = useFinPermsStore()
+  if (!store.loaded) await store.fetchPerms()
+  if (!store.hasPerm(perm)) next('/home')
+  else next()
 })
 
 export default router

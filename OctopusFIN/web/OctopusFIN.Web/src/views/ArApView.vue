@@ -5,6 +5,9 @@ import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getArList, getApList, registerReceipt, registerPayment, type ArInvoice, type ApInvoice } from '@/api'
+import { useFinPermsStore } from '@/store/modules/finPerms'
+
+const perms = useFinPermsStore()
 
 const tab = ref<'ar' | 'ap'>('ar')
 const arRows = ref<ArInvoice[]>([])
@@ -94,7 +97,7 @@ onMounted(load)
                 <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.amount - r.receivedAmount) }}</td>
                 <td class="px-4 py-2.5 text-muted-foreground">{{ r.invoiceDate?.slice(0, 10) }}</td>
                 <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
-                <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'settled' && r.status !== 'closed'" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="openSettle(r)"><Receipt :size="12" /> 登记收款</button><span v-else class="text-muted-foreground">—</span></td>
+                <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'settled' && r.status !== 'closed' && perms.hasPerm('fin:ar:receipt')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="openSettle(r)"><Receipt :size="12" /> 登记收款</button><span v-else class="text-muted-foreground">—</span></td>
               </tr>
             </template>
             <template v-else>
@@ -106,7 +109,7 @@ onMounted(load)
                 <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.amount - r.paidAmount) }}</td>
                 <td class="px-4 py-2.5 text-muted-foreground">{{ r.invoiceDate?.slice(0, 10) }}</td>
                 <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
-                <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'settled' && r.status !== 'closed'" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="openSettle(r)"><Wallet :size="12" /> 登记付款</button><span v-else class="text-muted-foreground">—</span></td>
+                <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'settled' && r.status !== 'closed' && perms.hasPerm('fin:ap:payment')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="openSettle(r)"><Wallet :size="12" /> 登记付款</button><span v-else class="text-muted-foreground">—</span></td>
               </tr>
             </template>
             <tr v-if="loading || (tab === 'ar' ? arRows.length === 0 : apRows.length === 0)"><td colspan="8" class="text-center py-8 text-muted-foreground">{{ loading ? '加载中...' : '暂无数据' }}</td></tr>
