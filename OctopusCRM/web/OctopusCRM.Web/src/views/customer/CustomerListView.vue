@@ -14,6 +14,10 @@ import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
 import { getCustomerList, createCustomer, deleteCustomer } from '@/api/customer'
 import type { CustomerListRow, CreateCustomerRequest, CustomerLevel, CustomerStatus } from '@/api/customer/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import { useCrmPermsStore } from '@/store/modules/crmPerms'
+
+// 客户档案维护属于 crm:customer:manage（业务岗）；后端已同步标注权限。
+const perms = useCrmPermsStore()
 
 // ── Table data ────────────────────────────────────────────────────────────────
 const rows = ref<CustomerListRow[]>([])
@@ -142,16 +146,19 @@ const columns = columnHelper.columns([
     id: 'actions',
     header: '操作',
     enableHiding: false,
-    cell: ({ row }) => h('div', { class: 'flex items-center gap-2' }, [
-      h('button', {
-        class: 'p-1 rounded text-muted-foreground hover:text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
-        onClick: (e: MouseEvent) => { e.stopPropagation(); openEditDialog(row.original) },
-      }, [h(Pencil, { size: 13 })]),
-      h('button', {
-        class: 'p-1 rounded text-muted-foreground hover:text-danger hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
-        onClick: (e: MouseEvent) => { e.stopPropagation(); handleDelete(row.original.customerId) },
-      }, [h(Trash2, { size: 13 })]),
-    ]),
+    cell: ({ row }) => h('div', { class: 'flex items-center gap-2' },
+      perms.hasPerm('crm:customer:manage')
+        ? [
+            h('button', {
+              class: 'p-1 rounded text-muted-foreground hover:text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              onClick: (e: MouseEvent) => { e.stopPropagation(); openEditDialog(row.original) },
+            }, [h(Pencil, { size: 13 })]),
+            h('button', {
+              class: 'p-1 rounded text-muted-foreground hover:text-danger hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              onClick: (e: MouseEvent) => { e.stopPropagation(); handleDelete(row.original.customerId) },
+            }, [h(Trash2, { size: 13 })]),
+          ]
+        : []),
   }),
 ])
 
@@ -204,6 +211,7 @@ async function handleDelete(id: number) {
     <PageHeader title="客户管理" :sub="`共 ${total} 个客户`">
       <template #actions>
         <button
+          v-if="perms.hasPerm('crm:customer:manage')"
           class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium hover:brightness-105 transition-all cursor-pointer border-0"
           @click="openCreateDialog"
         >
@@ -381,7 +389,7 @@ async function handleDelete(id: number) {
         </div>
         <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-border">
           <button class="h-8 px-4 text-[13px] border border-border rounded-[var(--radius)] text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer bg-transparent" @click="closeDialog">取消</button>
-          <button class="h-8 px-4 text-[13px] bg-primary text-primary-foreground rounded-[var(--radius)] hover:brightness-105 transition-all cursor-pointer border-0" @click="handleSubmit">{{ editingId ? '保存' : '创建' }}</button>
+          <button v-if="perms.hasPerm('crm:customer:manage')" class="h-8 px-4 text-[13px] bg-primary text-primary-foreground rounded-[var(--radius)] hover:brightness-105 transition-all cursor-pointer border-0" @click="handleSubmit">{{ editingId ? '保存' : '创建' }}</button>
         </div>
       </div>
     </div>
