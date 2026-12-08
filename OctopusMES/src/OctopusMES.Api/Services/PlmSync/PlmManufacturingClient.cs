@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text;
 
 namespace OctopusMES.Api.Services.PlmSync;
 
@@ -14,11 +15,24 @@ public sealed class PlmManufacturingClient(IHttpClientFactory httpFactory, IConf
         var client = httpFactory.CreateClient();
         client.Timeout = TimeSpan.FromSeconds(10);
         var baseUrl = config["Plm:BaseUrl"] ?? "http://localhost:5003";
-        var response = await client.GetFromJsonAsync<ApiWrapper<ManufacturingPayload>>(
-            $"{baseUrl}/api/manufacturing/products/{productId}/versions/{manufacturingVersionId}", ct);
-        if (response?.Code != 200 || response.Data is null)
-            throw new PlmSyncException("PLM_PAYLOAD_UNAVAILABLE", response?.Msg ?? "PLM 已发布制造版本读取失败", true);
-        return response.Data;
+        var path = $"/api/manufacturing/products/{productId}/versions/{manufacturingVersionId}";
+
+        // PLM 侧该端点已改为 HMAC 内部通道（不再匿名开放），签名与 PLM 验签保持一致：
+        // sha256 = HMAC("GET\n{path}", Plm:SharedSecret ?? Webhooks:PlmSecret)
+        var secret = config["Plm:SharedSecret"] ?? config["Webhooks:PlmSecret"] ?? "plm-shared-secret-dev";
+        var canonical = $"GET\n{path}";
+        var signature = Convert.ToHexString(
+            System.Security.Cryptography.HMACSHA256.HashData(
+                Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(canonical)));
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl.TrimEnd('/') + path);
+        request.Headers.Add("X-Plm-Signature", "sha256=" + signature.ToLowerInvariant());
+
+        using var response = await client.SendAsync(request, ct);
+        var payload = await response.Content.ReadFromJsonAsync<ApiWrapper<ManufacturingPayload>>(ct);
+        if (payload?.Code != 200 || payload.Data is null)
+            throw new PlmSyncException("PLM_PAYLOAD_UNAVAILABLE", payload?.Msg ?? "PLM 已发布制造版本读取失败", true);
+        return payload.Data;
     }
 
     private sealed record ApiWrapper<T>(int Code, string? Msg, T? Data);

@@ -15,7 +15,7 @@ namespace OctopusPLM.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/manufacturing")]
-public sealed class ManufacturingController(PlmDbContext db, ManufacturingBomService bomService, IHttpClientFactory httpFactory, IConfiguration config, ILogger<ManufacturingController> logger) : ControllerBase
+public sealed class ManufacturingController(PlmDbContext db, ManufacturingBomService bomService, IHttpClientFactory httpFactory, IConfiguration config, IHostEnvironment env, ILogger<ManufacturingController> logger) : ControllerBase
 {
     public sealed record BomItemRequest(int LineNo, long? MaterialId, string? MaterialCode, string? MaterialName, decimal Quantity, decimal LossRate);
     public sealed record OperationRequest(int Sequence, string OperationCode, string OperationName, string RequiredCapability, int StandardCycleSec, int SetupMinutes, bool IsSplittable = true);
@@ -180,13 +180,54 @@ public sealed class ManufacturingController(PlmDbContext db, ManufacturingBomSer
 
     private sealed record MesAck(int Code, string? Msg);
 
-    [AllowAnonymous]
+    /// <summary>
+    /// 已发布制造版本快照（供 MES 服务端拉取）。
+    ///
+    /// 此前是 <c>[AllowAnonymous]</c>：BOM 与工艺路线是核心制造资料，
+    /// 未登录即可拿到完整 bomItems + operations。现改为与 PLM→MES 同构的 HMAC 内部通道：
+    /// <c>X-Plm-Signature: sha256=HMAC("GET\n{path}", Webhooks:PlmSecret)</c>，
+    /// 密钥漏配且非开发环境时 503（fail-closed）。
+    /// </summary>
+    [AllowAnonymous] // 身份由下面的内部验签完成（服务端↔服务端，无用户令牌）
     [HttpGet("products/{productId:long}/versions/{versionId:long}")]
     public async Task<IActionResult> GetReleased(long productId, long versionId, CancellationToken ct)
     {
+        if (VerifyInternalSignature(productId, versionId) is { } authError) return authError;
+
         var version = await db.ManufacturingVersions.AsNoTracking().Include(x => x.Product).Include(x => x.BomItems).Include(x => x.Operations)
             .FirstOrDefaultAsync(x => x.ProductId == productId && x.ManufacturingVersionId == versionId && x.Status == "released", ct);
         if (version is null) return Ok(new { code = 404, msg = "已发布制造版本不存在", data = (object?)null });
         return Ok(new { code = 200, msg = "ok", data = new { product = new { version.ProductId, productCode = version.Product!.SourceId ?? version.ProductId.ToString(), version.Product.ProductName, version = version.Version }, manufacturingVersionId = version.ManufacturingVersionId, version.BomVersion, version.RoutingVersion, version.PayloadHash, version.ReleasedAt, bomItems = version.BomItems.OrderBy(x => x.LineNo), operations = version.Operations.OrderBy(x => x.Sequence) } });
+    }
+
+    /// <summary>内部拉取验签；返回 null 表示通过。</summary>
+    private IActionResult? VerifyInternalSignature(long productId, long versionId)
+    {
+        const string DevelopmentDefaultSecret = "plm-shared-secret-dev";
+        var configured = config["Webhooks:PlmSecret"];
+        var secret = !string.IsNullOrWhiteSpace(configured)
+            ? configured
+            : env.IsDevelopment() || env.IsEnvironment("Test") ? DevelopmentDefaultSecret : null;
+        if (secret is null)
+            return StatusCode(503, new { code = 503, msg = "内部接口密钥未配置" });
+
+        var signature = Request.Headers["X-Plm-Signature"].FirstOrDefault();
+        if (string.IsNullOrEmpty(signature) || !signature.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
+            return Unauthorized(new { code = 401, msg = "缺少签名" });
+
+        // GET 没有请求体，用「方法 + 路径」作 canonical，与拉取方保持一致
+        var canonical = $"GET\n/api/manufacturing/products/{productId}/versions/{versionId}";
+        var expected = Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(canonical)));
+        var provided = signature["sha256=".Length..];
+
+        // 十六进制统一按小写比较：PLM 内部既有实现有大写有小写，不能依赖调用方习惯
+        var expectedBytes = Encoding.UTF8.GetBytes(expected.ToLowerInvariant());
+        var providedBytes = Encoding.UTF8.GetBytes(provided.ToLowerInvariant());
+        if (expectedBytes.Length != providedBytes.Length ||
+            !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes))
+            return Unauthorized(new { code = 401, msg = "签名验证失败" });
+
+        return null;
     }
 }

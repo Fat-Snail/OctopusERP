@@ -8,7 +8,7 @@ namespace OctopusPLM.Api.Controllers;
 
 [ApiController]
 [Route("api/vector/scan")]
-[AllowAnonymous]
+[Authorize]
 public class VectorScanController(VectorScanService scan) : ControllerBase
 {
     private static readonly JsonSerializerOptions _jsonOpts = new()
@@ -17,6 +17,11 @@ public class VectorScanController(VectorScanService scan) : ControllerBase
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
+    /// <summary>
+    /// 扫描进度。<c>EventSource</c> 无法携带 Bearer 令牌，因此进度读取保持开放；
+    /// 它只暴露任务百分比，不包含商品数据。
+    /// </summary>
+    [AllowAnonymous]
     [HttpGet("status")]
     public IActionResult GetStatus()
     {
@@ -24,6 +29,8 @@ public class VectorScanController(VectorScanService scan) : ControllerBase
         return Content(json, "application/json");
     }
 
+    /// <summary>触发全量向量重建（后台写操作，成本高）：仅管理员。</summary>
+    [Authorize(Policy = "VectorAdmin")]
     [HttpPost("start")]
     public IActionResult Start()
     {
@@ -32,6 +39,7 @@ public class VectorScanController(VectorScanService scan) : ControllerBase
         return Ok(new { code = 200, msg = "扫描已启动" });
     }
 
+    [AllowAnonymous] // 同 status：EventSource 不能带令牌
     [HttpGet("stream")]
     public async Task Stream(CancellationToken ct)
     {

@@ -10,6 +10,7 @@ import {
   FlexRender
 } from "@tanstack/vue-table";
 import type { ColumnVisibilityState } from "@tanstack/vue-table";
+import { oidcService } from "@/services/oidcService";
 
 import {
   Plus,
@@ -813,7 +814,12 @@ async function handleScanAll() {
   }
 
   try {
-    const res = await fetch("/api/vector/scan/start", { method: "POST" });
+    // 后端已收紧为仅管理员可触发，需要带 Bearer 令牌
+    const token = oidcService.getAccessToken();
+    const res = await fetch("/api/vector/scan/start", {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     const body = (await res.json()) as {
       code?: number;
       Code?: number;

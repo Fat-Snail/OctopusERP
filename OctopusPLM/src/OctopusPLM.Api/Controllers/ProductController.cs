@@ -165,7 +165,6 @@ public class ProductController : ControllerBase
     /// <summary>从 1688 JSON 文件批量导入商品</summary>
     [Authorize(Policy = "ProductManage")]
     [HttpPost("import/1688")]
-    [AllowAnonymous]
     public async Task<IActionResult> ImportFrom1688([FromBody] Import1688BatchRequest req)
     {
         if (req.ProductJsonList == null || req.ProductJsonList.Count == 0)
@@ -179,7 +178,7 @@ public class ProductController : ControllerBase
 
     /// <summary>商品各状态统计</summary>
     [HttpGet("stats")]
-    [AllowAnonymous]
+    [Authorize]
     public async Task<IActionResult> GetStats()
     {
         var stats = await _service.GetStatsAsync();
@@ -188,7 +187,7 @@ public class ProductController : ControllerBase
 
     /// <summary>审核历史</summary>
     [HttpGet("{id:long}/reviews")]
-    [AllowAnonymous]
+    [Authorize]
     public async Task<IActionResult> GetReviews(long id)
     {
         var history = await _service.GetReviewHistoryAsync(id);
