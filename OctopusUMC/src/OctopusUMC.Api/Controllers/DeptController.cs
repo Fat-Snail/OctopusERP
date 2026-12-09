@@ -15,11 +15,13 @@ public class DeptController : ControllerBase
     private readonly ApplicationDbContext _context;
     private readonly DeptSyncService _syncService;
     private readonly DataScopeService _dataScope;
-    public DeptController(ApplicationDbContext context, DeptSyncService syncService, DataScopeService dataScope)
+    private readonly KeycloakDeptSyncDispatcher _keycloakDepts;
+    public DeptController(ApplicationDbContext context, DeptSyncService syncService, DataScopeService dataScope, KeycloakDeptSyncDispatcher keycloakDepts)
     {
         _context = context;
         _syncService = syncService;
         _dataScope = dataScope;
+        _keycloakDepts = keycloakDepts;
     }
 
     /// <summary>按数据权限裁剪部门集合（保留祖先，避免树断链）。</summary>
@@ -134,6 +136,8 @@ public class DeptController : ControllerBase
         _context.Depts.Add(dept);
         _context.SaveChanges();
         PushSync(dept);
+        // M2 欠债补齐：部门变更同步到 Keycloak 组织组（/depts/d{DeptId}）
+        _ = _keycloakDepts.SyncDeptAsync(dept.DeptId);
         return ApiResponse<DeptResponse>.Success(MapDept(dept), "新增成功");
     }
 
@@ -151,6 +155,7 @@ public class DeptController : ControllerBase
         d.Status = req.Status;
         _context.SaveChanges();
         PushSync(d);
+        _ = _keycloakDepts.SyncDeptAsync(d.DeptId);
         return ApiResponse<DeptResponse>.Success(MapDept(d), "修改成功");
     }
 
@@ -170,6 +175,7 @@ public class DeptController : ControllerBase
         _context.Depts.Remove(dept);
         _context.SaveChanges();
         PushSync(dept, "delete");
+        _ = _keycloakDepts.DeleteDeptAsync(dept.DeptId);
         return ApiResponse<object?>.Success(null, "删除成功");
     }
 }

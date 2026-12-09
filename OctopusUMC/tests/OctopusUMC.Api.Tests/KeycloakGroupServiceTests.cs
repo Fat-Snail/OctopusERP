@@ -23,6 +23,7 @@ namespace OctopusUMC.Api.Tests;
 /// - reconcile 同步：只增删「受管前缀」内的组，不动前缀外的组（安全边界）
 /// - SyncEnabled=false 时静默 skip
 /// </summary>
+[Collection("KeycloakStaticTokenCache")]
 public class KeycloakGroupServiceTests
 {
     // ── 测试基建 ─────────────────────────────────────────

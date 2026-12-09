@@ -20,6 +20,7 @@ public class UserController : ControllerBase
     private readonly RetailProfileSyncService _retailProfile;
     private readonly IDistributedCache _cache;
     private readonly MenuCacheInvalidator _menuCache;
+    private readonly KeycloakDeptSyncDispatcher _keycloakDepts;
     private readonly DataScopeService _dataScope;
 
     public UserController(
@@ -29,7 +30,8 @@ public class UserController : ControllerBase
         RetailProfileSyncService retailProfile,
         IDistributedCache cache,
         MenuCacheInvalidator menuCache,
-        DataScopeService dataScope)
+        DataScopeService dataScope,
+        KeycloakDeptSyncDispatcher keycloakDepts)
     {
         _context = context;
         _syncService = syncService;
@@ -38,6 +40,7 @@ public class UserController : ControllerBase
         _cache = cache;
         _menuCache = menuCache;
         _dataScope = dataScope;
+        _keycloakDepts = keycloakDepts;
     }
 
     private async Task SyncUserToOAAsync(User user)
@@ -229,6 +232,8 @@ public class UserController : ControllerBase
 
         _ = SyncUserToOAAsync(user);
         _ = _keycloakSync.SyncUserAsync(user, req.Password);
+        // 部门→Keycloak 组织组（新建时通常已有 DeptIds）
+        _ = _keycloakDepts.SyncUserDeptsAsync(user.UserId);
         return ApiResponse<UserResponse>.Success(MapUser(user), "新增成功");
     }
 
@@ -272,6 +277,8 @@ public class UserController : ControllerBase
         AccountController.InvalidateUserPermsCache(_cache, u.UserId);
         _ = SyncUserToOAAsync(u);
         _ = _keycloakSync.SyncUserAsync(u);
+        // 任职部门可能在本次被重建：reconcile 用户的 /depts/* 组成员关系
+        _ = _keycloakDepts.SyncUserDeptsAsync(u.UserId);
         // 客户的手机号/姓名可能被改过：回推零售域，避免成员列表长期显示旧值
         _ = _retailProfile.NotifyProfileChangedAsync(u.KcSub, u.UserName, u.NickName, u.PhoneNumber);
         return ApiResponse<UserResponse>.Success(MapUser(u), "修改成功");
@@ -495,6 +502,8 @@ public class UserController : ControllerBase
 
         var successCount = 0;
         var failMessages = new List<string>();
+        // 导入成功的行（实体 + 明文密码），SaveChanges 后用于同步 Keycloak/OA
+        var created = new List<(User Entity, string Password)>();
 
         using var stream = file.OpenReadStream();
         using var wb = new XLWorkbook(stream);
@@ -523,7 +532,7 @@ public class UserController : ControllerBase
                 continue;
             }
 
-            _context.Users.Add(new User
+            var user = new User
             {
                 UserName = userName,
                 NickName = nickName,
@@ -533,17 +542,41 @@ public class UserController : ControllerBase
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
                 Status = 1,
                 CreateTime = DateTime.UtcNow,
-            });
+            };
+            _context.Users.Add(user);
+            created.Add((user, password));
             successCount++;
         }
 
-        if (successCount > 0)
+        if (created.Count > 0)
         {
             _context.SaveChanges();
+
+            // 在请求作用域内把需要的字段拷成游离快照：后台任务不得引用已释放的
+            // DbContext 实体（历史上的「UMC 成功、Keycloak 没同步」就是这么来的）。
+            var snapshots = created
+                .Select(c => (User: new User
+                {
+                    UserId = c.Entity.UserId,
+                    UserName = c.Entity.UserName,
+                    NickName = c.Entity.NickName,
+                    Email = c.Entity.Email,
+                    PhoneNumber = c.Entity.PhoneNumber,
+                    Status = c.Entity.Status,
+                    UserType = c.Entity.UserType,
+                }, c.Password))
+                .ToList();
+
+            // 批量导入的用户此前从不进 Keycloak（占位 Task.CompletedTask），
+            // 导致「导入的员工登不进任何 OIDC 子系统」——现在补齐：
+            // 逐个 upsert + 写初始密码；串行执行，避免瞬时打爆 Keycloak Admin API。
             _ = Task.Run(async () =>
             {
-                // fire-and-forget sync for each new user would be complex here; skip
-                await Task.CompletedTask;
+                foreach (var (u, password) in snapshots)
+                {
+                    await _keycloakSync.SyncUserAsync(u, password);
+                    await SyncUserToOAAsync(u);
+                }
             });
         }
 

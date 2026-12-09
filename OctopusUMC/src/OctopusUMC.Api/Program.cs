@@ -181,6 +181,8 @@ builder.Services.AddScoped<OctopusUMC.Api.Services.NoticeSyncService>();
 builder.Services.AddScoped<OctopusUMC.Api.Services.KeycloakSyncService>();
 // P9-补: 独立作用域同步调度器（单例，只持有 IServiceScopeFactory）
 builder.Services.AddSingleton<OctopusUMC.Api.Services.KeycloakUserSyncDispatcher>();
+// 部门 → Keycloak 组织组调度器（同样单例 + 独立作用域）
+builder.Services.AddSingleton<OctopusUMC.Api.Services.KeycloakDeptSyncDispatcher>();
 // ADR-010：客户资料（手机号/姓名）变更后回推零售域快照
 builder.Services.AddScoped<OctopusUMC.Api.Services.RetailProfileSyncService>();
 // 存量用户回填：仅开开关不会同步已有用户，启动后补一次全量 upsert

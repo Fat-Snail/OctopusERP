@@ -76,6 +76,34 @@ public class KeycloakGroupService
         }
     }
 
+    /// <summary>
+    /// 删除组（按路径解析 id）。组不存在时视为成功（已达目标状态）。
+    /// 用于部门删除/改名后清理，避免 Keycloak 里残留孤儿组织组。
+    /// </summary>
+    public async Task<bool> DeleteGroupAsync(string groupPath, CancellationToken ct = default)
+    {
+        if (!Enabled) return false;
+        try
+        {
+            var http = await AuthedClientAsync(ct);
+            var groupId = await FindGroupIdAsync(http, groupPath, ct);
+            if (groupId is null) return true;
+
+            var resp = await http.DeleteAsync($"{BaseUrl}/admin/realms/{Realm}/groups/{groupId}", ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Keycloak 删除组失败 Path={Path} Status={Status}", groupPath, resp.StatusCode);
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Keycloak 删除组异常 Path={Path}", groupPath);
+            return false;
+        }
+    }
+
     /// <summary>把用户加入已有组；组或用户不存在时返回 false（不隐式创建）</summary>
     public async Task<bool> AddUserToGroupAsync(string userName, string groupPath, CancellationToken ct = default)
     {
