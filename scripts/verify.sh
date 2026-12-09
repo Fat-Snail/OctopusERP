@@ -71,6 +71,35 @@ for sln in "${BACKEND_SOLUTIONS[@]}"; do
 done
 
 echo "━━━ 2/2 前端 npm ci + tsc（lock 同步门禁，14 项目）━━━━"
+# ── 已知漂移 lock 自愈（根治「改坏 lock → 下次 pre-push 失败」循环）──────
+# 背景：下列 8 个 package-lock.json 历史被错误改写，会丢失 @emnapi/core、
+# @emnapi/runtime 等 optional 依赖条目，导致 npm ci 报
+#   EUSAGE: Missing @emnapi/* from lock file
+# 这些 lock 按项目约定永不提交（不在版本库里保留修复），因此工作区出现的任何
+# 改动都是 npm install / vite build 等工具副作用，不是有效变更。
+# npm ci 门禁要求以 git 中的同步版本为准，故验证前统一恢复到 HEAD 版本：
+#   - 已实测 npm ci 本身不改写 lock（hash 前后一致），恢复一次即可稳定通过；
+#   - 恢复仅限这 8 个约定永不提交的 lock，不触碰其他合法 lock 改动。
+DRIFT_LOCKS=(
+  "OctopusCRM/web/OctopusCRM.Web/package-lock.json"
+  "OctopusMES/web/OctopusMES.Web/package-lock.json"
+  "OctopusOA/web/OctopusOA.H5/package-lock.json"
+  "OctopusOA/web/OctopusOA.Web/package-lock.json"
+  "OctopusRetail/web/OctopusRetail.Web/package-lock.json"
+  "OctopusUMC/web/OctopusUMC.H5/package-lock.json"
+  "OctopusUMC/web/OctopusUMC.Web/package-lock.json"
+  "OctopusWMS/web/OctopusWMS.Web/package-lock.json"
+)
+_drift=0
+for lock in "${DRIFT_LOCKS[@]}"; do
+  if [ -f "$lock" ] && ! git diff --quiet -- "$lock"; then
+    git checkout -- "$lock"
+    _drift=$((_drift + 1))
+  fi
+done
+if [ "$_drift" -gt 0 ]; then
+  echo "🔧 已自动恢复 $_drift 个已知漂移 lock（约定永不提交）至 git 版本"
+fi
 # HUSKY=0：husky 的 prepare 脚本在仓库子目录找不到 .git 会退出（CI 上靠 CI=true
 # 自动跳过，本地验证须显式禁用），git hooks 已由 core.hooksPath=.githooks 统一管理
 export HUSKY=0
