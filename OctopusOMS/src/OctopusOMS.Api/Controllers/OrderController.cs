@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusCommon.Linking;
 using OctopusOMS.Api.Filters;
 using OctopusOMS.Api.Services;
@@ -63,6 +64,7 @@ public class OrderController(OrderService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(OmsPermissions.OrderManage)]
     [OperationLog("创建订单")]
     public async Task<IActionResult> Create([FromBody] CreateOrderInput req)
     {
@@ -72,6 +74,7 @@ public class OrderController(OrderService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/pay")]
+    [RequirePermission(OmsPermissions.OrderManage)]
     [OperationLog("订单支付")]
     public async Task<IActionResult> Pay(long id, [FromBody] PayRequest req)
     {
@@ -81,6 +84,7 @@ public class OrderController(OrderService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/push-wms")]
+    [RequirePermission(OmsPermissions.OrderManage)]
     [OperationLog("下推 WMS")]
     public async Task<IActionResult> PushWms(long id)
     {
@@ -90,6 +94,7 @@ public class OrderController(OrderService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/activate-presale")]
+    [RequirePermission(OmsPermissions.OrderManage)]
     [OperationLog("预售转正式")]
     public async Task<IActionResult> ActivatePresale(long id)
     {
@@ -99,6 +104,7 @@ public class OrderController(OrderService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/cancel")]
+    [RequirePermission(OmsPermissions.OrderManage)]
     [OperationLog("取消订单")]
     public async Task<IActionResult> Cancel(long id, [FromBody] CancelRequest req)
     {

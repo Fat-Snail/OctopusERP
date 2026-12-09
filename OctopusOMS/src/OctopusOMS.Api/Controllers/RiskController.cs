@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusOMS.Api.Filters;
 using OctopusOMS.Api.Services;
 
@@ -22,6 +23,7 @@ public class RiskController(RiskService svc) : ControllerBase
     }
 
     [HttpPost("blacklist")]
+    [RequirePermission(OmsPermissions.RiskManage)]
     [OperationLog("新增风控黑名单")]
     public async Task<IActionResult> AddBlacklist([FromBody] AddBlacklistRequest req)
     {
@@ -31,6 +33,7 @@ public class RiskController(RiskService svc) : ControllerBase
     }
 
     [HttpDelete("blacklist/{id:long}")]
+    [RequirePermission(OmsPermissions.RiskManage)]
     [OperationLog("删除风控黑名单")]
     public async Task<IActionResult> RemoveBlacklist(long id)
     {
@@ -47,6 +50,7 @@ public class RiskController(RiskService svc) : ControllerBase
     }
 
     [HttpPost("rules")]
+    [RequirePermission(OmsPermissions.RiskManage)]
     [OperationLog("创建风控规则")]
     public async Task<IActionResult> CreateRule([FromBody] RiskRuleInput req)
     {
@@ -56,6 +60,7 @@ public class RiskController(RiskService svc) : ControllerBase
     }
 
     [HttpPut("rules/{id:long}")]
+    [RequirePermission(OmsPermissions.RiskManage)]
     [OperationLog("更新风控规则")]
     public async Task<IActionResult> UpdateRule(long id, [FromBody] RiskRuleInput req)
     {
@@ -65,6 +70,7 @@ public class RiskController(RiskService svc) : ControllerBase
     }
 
     [HttpDelete("rules/{id:long}")]
+    [RequirePermission(OmsPermissions.RiskManage)]
     [OperationLog("删除风控规则")]
     public async Task<IActionResult> DeleteRule(long id)
     {
@@ -81,6 +87,7 @@ public class RiskController(RiskService svc) : ControllerBase
     }
 
     [HttpPost("reviews/{id:long}/approve")]
+    [RequirePermission(OmsPermissions.RiskManage)]
     [OperationLog("风控复核通过")]
     public async Task<IActionResult> Approve(long id, [FromBody] ReviewRequest? req)
     {
@@ -90,6 +97,7 @@ public class RiskController(RiskService svc) : ControllerBase
     }
 
     [HttpPost("reviews/{id:long}/reject")]
+    [RequirePermission(OmsPermissions.RiskManage)]
     [OperationLog("风控复核驳回")]
     public async Task<IActionResult> Reject(long id, [FromBody] ReviewRequest? req)
     {

@@ -57,6 +57,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 
+// OMS 本地 RBAC：权限解析读 JWT role claim，依赖 HttpContext。
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<OctopusOMS.Api.Services.OmsPermissionService>();
+builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
+    sp.GetRequiredService<OctopusOMS.Api.Services.OmsPermissionService>());
+
 builder.Services.AddHttpClient();
 // V2 P1：操作人展示统一从 UMC 读取（只读、3s 超时、失败降级为「未知用户」）
 builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(

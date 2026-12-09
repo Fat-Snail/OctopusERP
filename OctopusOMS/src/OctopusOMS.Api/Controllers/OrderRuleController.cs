@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusOMS.Api.Filters;
 using OctopusOMS.Api.Services;
 
@@ -28,6 +29,7 @@ public class OrderRuleController(OrderRuleService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(OmsPermissions.RuleManage)]
     [OperationLog("创建订单规则")]
     public async Task<IActionResult> Create([FromBody] OrderRuleInput req)
     {
@@ -37,6 +39,7 @@ public class OrderRuleController(OrderRuleService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [RequirePermission(OmsPermissions.RuleManage)]
     [OperationLog("更新订单规则")]
     public async Task<IActionResult> Update(long id, [FromBody] OrderRuleInput req)
     {
@@ -46,6 +49,7 @@ public class OrderRuleController(OrderRuleService svc) : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [RequirePermission(OmsPermissions.RuleManage)]
     [OperationLog("删除订单规则")]
     public async Task<IActionResult> Delete(long id)
     {

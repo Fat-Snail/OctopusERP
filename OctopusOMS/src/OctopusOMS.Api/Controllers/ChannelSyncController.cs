@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
+using OctopusOMS.Api.Services;
 using OctopusOMS.Api.Channels;
 
 namespace OctopusOMS.Api.Controllers;
@@ -12,6 +14,7 @@ public class ChannelSyncController(ChannelSyncService syncService, ChannelAdapte
 {
     /// <summary>从渠道拉单并幂等入库（重复拉取自动跳过）</summary>
     [HttpPost("sync/{shopId:long}")]
+    [RequirePermission(OmsPermissions.ChannelManage)]
     public async Task<IActionResult> SyncOrders(long shopId, [FromQuery] DateTime? since)
     {
         try
@@ -36,6 +39,7 @@ public class ChannelSyncController(ChannelSyncService syncService, ChannelAdapte
 
     /// <summary>发货回传（渠道平台确认后本地置 shipped）</summary>
     [HttpPost("shipment/{orderId:long}")]
+    [RequirePermission(OmsPermissions.ChannelManage)]
     public async Task<IActionResult> PushShipment(long orderId, [FromBody] PushShipmentRequest req)
     {
         var (order, error) = await syncService.PushShipmentAsync(orderId, req.TrackingNo, req.Carrier);
@@ -50,6 +54,7 @@ public class ChannelSyncController(ChannelSyncService syncService, ChannelAdapte
 
     /// <summary>库存回写（渠道可售数量同步）</summary>
     [HttpPost("stock/{shopId:long}")]
+    [RequirePermission(OmsPermissions.ChannelManage)]
     public async Task<IActionResult> PushStock(long shopId, [FromBody] PushStockRequest req)
     {
         try

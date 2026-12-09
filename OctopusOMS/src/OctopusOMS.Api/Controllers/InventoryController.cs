@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using Microsoft.EntityFrameworkCore;
 using OctopusOMS.Api.Filters;
 using OctopusOMS.Api.Persistence;
@@ -38,6 +39,7 @@ public class InventoryController(
     }
 
     [HttpPost("rules")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("创建库存规则")]
     public async Task<IActionResult> CreateRule([FromBody] InventoryRuleInput req)
     {
@@ -47,6 +49,7 @@ public class InventoryController(
     }
 
     [HttpPut("rules/{id:long}")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("更新库存规则")]
     public async Task<IActionResult> UpdateRule(long id, [FromBody] InventoryRuleInput req)
     {
@@ -56,6 +59,7 @@ public class InventoryController(
     }
 
     [HttpDelete("rules/{id:long}")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("删除库存规则")]
     public async Task<IActionResult> DeleteRule(long id)
     {
@@ -80,6 +84,7 @@ public class InventoryController(
     }
 
     [HttpPost("stocks")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("更新库存账")]
     public async Task<IActionResult> UpsertStock([FromBody] InventoryStockInput req)
     {
@@ -89,6 +94,7 @@ public class InventoryController(
 
     // ── WMS 反向同步 / 渠道回写 ────────────────────────────────────────
     [HttpPost("wms/apply")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("WMS 库存回写")]
     public async Task<IActionResult> ApplyWms([FromBody] WmsStockInput req)
     {
@@ -99,6 +105,7 @@ public class InventoryController(
 
     /// <summary>CB-17：WMS 按 PLM 商品 + 仓推送可售库存，OMS 展开到全部渠道 SKU 覆盖更新（防超卖）。</summary>
     [HttpPost("wms/apply-plm")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("WMS 多渠道库存共享")]
     public async Task<IActionResult> ApplyWmsByPlm([FromBody] WmsPlmStockInput req)
     {
@@ -109,6 +116,7 @@ public class InventoryController(
     }
 
     [HttpPost("push/{shopId:long}")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("渠道库存回写")]
     public async Task<IActionResult> PushToChannel(long shopId, [FromBody] PushChannelStockInput? req)
     {
@@ -140,6 +148,7 @@ public class InventoryController(
     }
 
     [HttpPost("sync-events/{id:long}/retry")]
+    [RequirePermission(OmsPermissions.InventoryManage)]
     [OperationLog("手动重试库存回写")]
     public async Task<IActionResult> RetrySyncEvent(long id)
     {

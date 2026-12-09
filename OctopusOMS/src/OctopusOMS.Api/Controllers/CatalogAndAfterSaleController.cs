@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusOMS.Api.Filters;
 using OctopusOMS.Api.Services;
 
@@ -32,6 +33,7 @@ public class CatalogController(CatalogService svc) : ControllerBase
     }
 
     [HttpPost("sku-mappings")]
+    [RequirePermission(OmsPermissions.CatalogManage)]
     [OperationLog("创建 SKU 映射")]
     public async Task<IActionResult> CreateMapping([FromBody] CreateMappingRequest req)
     {
@@ -71,6 +73,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
     }
 
     [HttpPost]
+    [RequirePermission(OmsPermissions.AfterSaleManage)]
     [OperationLog("发起售后")]
     public async Task<IActionResult> Create([FromBody] CreateAfterSaleRequest req)
     {
@@ -81,6 +84,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
     }
 
     [HttpPut("{id:long}/approve")]
+    [RequirePermission(OmsPermissions.RefundApprove)]
     [OperationLog("批准售后")]
     public async Task<IActionResult> Approve(long id, [FromBody] ApproveAfterSaleRequest req)
     {
@@ -90,6 +94,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
     }
 
     [HttpPut("{id:long}/reject")]
+    [RequirePermission(OmsPermissions.RefundApprove)]
     [OperationLog("驳回售后")]
     public async Task<IActionResult> Reject(long id, [FromBody] ApproveAfterSaleRequest req)
     {
@@ -99,6 +104,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
     }
 
     [HttpPut("{id:long}/process")]
+    [RequirePermission(OmsPermissions.AfterSaleManage)]
     [OperationLog("开始处理售后")]
     public async Task<IActionResult> Process(long id, [FromBody] ApproveAfterSaleRequest? req)
     {
@@ -108,6 +114,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
     }
 
     [HttpPut("{id:long}/cancel")]
+    [RequirePermission(OmsPermissions.AfterSaleManage)]
     [OperationLog("取消售后")]
     public async Task<IActionResult> Cancel(long id, [FromBody] ApproveAfterSaleRequest? req)
     {
@@ -118,6 +125,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
 
     /// <summary>CB-29：退货入库后进入 receiving，登记 WMS RMA 单号。</summary>
     [HttpPut("{id:long}/receiving")]
+    [RequirePermission(OmsPermissions.AfterSaleManage)]
     [OperationLog("退货已入库")]
     public async Task<IActionResult> Receiving(long id, [FromBody] ReceivingAfterSaleRequest? req)
     {
@@ -128,6 +136,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
 
     /// <summary>CB-29：换货换出后进入 replaced，登记 WMS 出库单号。</summary>
     [HttpPut("{id:long}/replaced")]
+    [RequirePermission(OmsPermissions.AfterSaleManage)]
     [OperationLog("换货已换出")]
     public async Task<IActionResult> Replaced(long id, [FromBody] CompleteAfterSaleRequest? req)
     {
@@ -137,6 +146,7 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
     }
 
     [HttpPut("{id:long}/complete")]
+    [RequirePermission(OmsPermissions.AfterSaleManage)]
     [OperationLog("完成售后")]
     public async Task<IActionResult> Complete(long id, [FromBody] CompleteAfterSaleRequest? req)
     {
