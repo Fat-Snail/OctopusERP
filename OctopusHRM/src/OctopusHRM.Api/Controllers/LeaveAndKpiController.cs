@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusHRM.Api.Filters;
 using OctopusHRM.Api.Persistence;
 using OctopusHRM.Api.Services;
@@ -19,6 +20,7 @@ public class LeaveController(LeaveBalanceService svc) : ControllerBase
     }
 
     [HttpPut("balance")]
+    [RequirePermission(HrmPermissions.LeaveAdjust)]
     [OperationLog("调整假期余额")]
     public async Task<IActionResult> Adjust([FromBody] AdjustBalanceRequest req)
     {
@@ -52,6 +54,7 @@ public class KpiController(KpiService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(HrmPermissions.KpiManage)]
     [OperationLog("创建 KPI")]
     public async Task<IActionResult> Create([FromBody] HrmKpi req)
     {

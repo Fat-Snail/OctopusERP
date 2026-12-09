@@ -53,6 +53,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 
+// HRM 本地 RBAC：权限解析读 JWT role claim，依赖 HttpContext。
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<OctopusHRM.Api.Services.HrmPermissionService>();
+builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
+    sp.GetRequiredService<OctopusHRM.Api.Services.HrmPermissionService>());
+
 builder.Services.AddHttpClient();
 builder.Services.AddRateLimiter(o =>
 {

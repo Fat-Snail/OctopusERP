@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusHRM.Api.Filters;
 using OctopusHRM.Api.Persistence;
 using OctopusHRM.Api.Services;
@@ -27,6 +28,7 @@ public class EmployeeController(EmployeeService svc) : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission(HrmPermissions.EmployeeManage)]
     [OperationLog("新增员工")]
     public async Task<IActionResult> Create([FromBody] HrmEmployee req)
     {
@@ -36,6 +38,7 @@ public class EmployeeController(EmployeeService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/resign")]
+    [RequirePermission(HrmPermissions.EmployeeManage)]
     [OperationLog("员工离职")]
     public async Task<IActionResult> Resign(long id, [FromBody] ResignRequest req)
     {

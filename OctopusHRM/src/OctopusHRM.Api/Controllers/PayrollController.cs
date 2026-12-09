@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusHRM.Api.Filters;
 using OctopusHRM.Api.Services;
 
@@ -28,6 +29,7 @@ public class PayrollController(PayrollService svc) : ControllerBase
     }
 
     [HttpPost("start")]
+    [RequirePermission(HrmPermissions.PayrollManage)]
     [OperationLog("启动算薪")]
     public async Task<IActionResult> Start([FromBody] StartPayrollRequest req)
     {
@@ -37,6 +39,7 @@ public class PayrollController(PayrollService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/calculate")]
+    [RequirePermission(HrmPermissions.PayrollManage)]
     [OperationLog("计算薪资")]
     public async Task<IActionResult> Calculate(long id)
     {
@@ -46,6 +49,7 @@ public class PayrollController(PayrollService svc) : ControllerBase
     }
 
     [HttpPut("{id:long}/approve-pay")]
+    [RequirePermission(HrmPermissions.PayrollManage)]
     [OperationLog("核准发薪")]
     public async Task<IActionResult> ApprovePay(long id)
     {
