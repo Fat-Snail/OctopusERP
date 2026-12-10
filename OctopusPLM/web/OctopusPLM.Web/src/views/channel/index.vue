@@ -15,6 +15,11 @@ import { getAttributeList } from '@/api/category'
 import type { ChannelDef, ChannelCategoryMappingItem, ChannelAttrMappingItem } from '@/api/channel/types'
 import type { PlmAttribute } from '@/api/category/types'
 
+import { usePlmPermsStore } from '@/store/modules/plmPerms'
+
+// 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
+const perms = usePlmPermsStore()
+
 // ── Channels ──────────────────────────────────────────────────────────────────
 const channels = ref<ChannelDef[]>([])
 const selectedChannel = ref<ChannelDef | null>(null)
@@ -269,7 +274,7 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
           <Globe :size="14" class="text-muted-foreground" />
           渠道列表
         </span>
-        <ButtonVue variant="ghost" size="sm" title="新建渠道" @click="openCreateChannel">
+        <ButtonVue v-if="perms.hasPerm('plm:channel:manage')" variant="ghost" size="sm" title="新建渠道" @click="openCreateChannel">
           <Plus :size="13" />
         </ButtonVue>
       </div>
@@ -300,14 +305,14 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
               class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
               @click.stop
             >
-              <button
+              <button v-if="perms.hasPerm('plm:channel:manage')"
                 class="p-0.5 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary cursor-pointer border-0 bg-transparent"
                 title="编辑"
                 @click="openEditChannel(ch)"
               >
                 <Pencil :size="11" />
               </button>
-              <button
+              <button v-if="perms.hasPerm('plm:channel:manage')"
                 class="p-0.5 rounded hover:bg-danger/10 text-muted-foreground hover:text-danger cursor-pointer border-0 bg-transparent"
                 title="删除"
                 @click="handleDeleteChannel(ch)"
@@ -332,7 +337,7 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
         </span>
         <div class="flex-1" />
         <ButtonVue
-          v-if="selectedChannel"
+          v-if="(selectedChannel) && perms.hasPerm('plm:channel:manage')"
           variant="ghost"
           size="sm"
           title="新建类目映射"
@@ -380,11 +385,11 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
                 class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
                 @click.stop
               >
-                <button
+                <button v-if="perms.hasPerm('plm:channel:manage')"
                   class="p-0.5 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary cursor-pointer border-0 bg-transparent"
                   @click="openEditMapping(m)"
                 ><Pencil :size="12" /></button>
-                <button
+                <button v-if="perms.hasPerm('plm:channel:manage')"
                   class="p-0.5 rounded hover:bg-danger/10 text-muted-foreground hover:text-danger cursor-pointer border-0 bg-transparent"
                   @click="handleDeleteMapping(m)"
                 ><Trash2 :size="12" /></button>
@@ -404,7 +409,7 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
         </span>
         <div class="flex-1" />
         <ButtonVue
-          v-if="selectedMapping"
+          v-if="(selectedMapping) && perms.hasPerm('plm:channel:manage')"
           size="sm"
           @click="openCreateAttrMapping"
         >
@@ -450,11 +455,11 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
                 </td>
                 <td class="px-4 py-2">
                   <div class="flex items-center gap-2">
-                    <button
+                    <button v-if="perms.hasPerm('plm:channel:manage')"
                       class="text-primary text-[11px] hover:underline cursor-pointer border-0 bg-transparent p-0"
                       @click="openEditAttrMapping(am)"
                     ><Pencil :size="12" class="inline mr-0.5" />编辑</button>
-                    <button
+                    <button v-if="perms.hasPerm('plm:channel:manage')"
                       class="text-danger text-[11px] hover:underline cursor-pointer border-0 bg-transparent p-0"
                       @click="handleDeleteAttrMapping(am)"
                     ><Trash2 :size="12" class="inline mr-0.5" />删除</button>
@@ -500,7 +505,7 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
         </div>
         <div class="flex justify-end gap-2">
           <ButtonVue variant="outline" size="sm" @click="channelDialog.visible = false">取消</ButtonVue>
-          <ButtonVue size="sm" :disabled="channelDialog.loading" @click="saveChannel">
+          <ButtonVue v-if="perms.hasPerm('plm:channel:manage')" size="sm" :disabled="channelDialog.loading" @click="saveChannel">
             {{ channelDialog.loading ? '保存中...' : '保存' }}
           </ButtonVue>
         </div>
@@ -552,7 +557,7 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
         </div>
         <div class="flex justify-end gap-2">
           <ButtonVue variant="outline" size="sm" @click="mappingDialog.visible = false">取消</ButtonVue>
-          <ButtonVue size="sm" :disabled="mappingDialog.loading" @click="saveMapping">
+          <ButtonVue v-if="perms.hasPerm('plm:channel:manage')" size="sm" :disabled="mappingDialog.loading" @click="saveMapping">
             {{ mappingDialog.loading ? '保存中...' : '保存' }}
           </ButtonVue>
         </div>
@@ -598,7 +603,7 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
         </div>
         <div class="flex justify-end gap-2">
           <ButtonVue variant="outline" size="sm" @click="attrMappingDialog.visible = false">取消</ButtonVue>
-          <ButtonVue size="sm" :disabled="attrMappingDialog.loading" @click="saveAttrMapping">
+          <ButtonVue v-if="perms.hasPerm('plm:channel:manage')" size="sm" :disabled="attrMappingDialog.loading" @click="saveAttrMapping">
             {{ attrMappingDialog.loading ? '保存中...' : '保存' }}
           </ButtonVue>
         </div>

@@ -53,6 +53,11 @@ import type {
   Import1688Result
 } from "@/api/product/types";
 
+import { usePlmPermsStore } from '@/store/modules/plmPerms'
+
+// 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
+const perms = usePlmPermsStore()
+
 const features = {
   ...coreFeatures,
   columnVisibilityFeature,
@@ -934,6 +939,7 @@ onUnmounted(() => {
         <ButtonVue variant="outline" size="sm" @click="search">搜索</ButtonVue>
         <ButtonVue variant="ghost" size="sm" @click="reset">重置</ButtonVue>
         <button
+          v-if="perms.hasPerm('plm:vector:admin')"
           class="ml-auto flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer border-0 bg-transparent p-0"
           @click="advancedOpen = !advancedOpen"
         >
@@ -996,7 +1002,7 @@ onUnmounted(() => {
         <ScanSearch :size="13" />
         以图搜商品
       </ButtonVue>
-      <ButtonVue variant="outline" size="sm" @click="handleScanAll">
+      <ButtonVue v-if="perms.hasPerm('plm:vector:admin')" variant="outline" size="sm" @click="handleScanAll">
         <Database :size="13" />
         一键向量化
       </ButtonVue>
@@ -1035,6 +1041,7 @@ onUnmounted(() => {
           </label>
           <div class="border-t border-border mt-1 pt-1">
             <button
+              v-if="perms.hasPerm('plm:product:manage')"
               class="w-full text-left px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer border-0 bg-transparent"
               @click="resetCols"
             >
@@ -1044,7 +1051,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <ButtonVue variant="outline" size="sm" @click="openImportDialog">
+      <ButtonVue v-if="perms.hasPerm('plm:product:manage')" variant="outline" size="sm" @click="openImportDialog">
         <FileText :size="13" />
         1688导入
       </ButtonVue>
@@ -1348,7 +1355,7 @@ onUnmounted(() => {
             class="px-6 py-4 border-t border-border shrink-0 flex justify-between items-center"
           >
             <button
-              v-if="importResult"
+              v-if="importResult && perms.hasPerm('plm:product:manage')"
               class="text-[12px] text-muted-foreground hover:text-foreground cursor-pointer border-0 bg-transparent p-0 underline"
               @click="
                 importResult = null;
@@ -1373,7 +1380,7 @@ onUnmounted(() => {
                 >{{ importResult ? "关闭" : "取消" }}</ButtonVue
               >
               <ButtonVue
-                v-if="!importResult"
+                v-if="(!importResult) && perms.hasPerm('plm:product:manage')"
                 size="sm"
                 :disabled="importLoading"
                 @click="doImport"
@@ -1418,13 +1425,14 @@ onUnmounted(() => {
             />
           </div>
           <div class="flex justify-end gap-2">
-            <ButtonVue
+            <ButtonVue v-if="perms.hasPerm('plm:product:review')"
               variant="outline"
               size="sm"
               @click="reviewDialog.visible = false"
               >取消</ButtonVue
             >
             <ButtonVue
+              v-if="perms.hasPerm('plm:product:review')"
               size="sm"
               :disabled="
                 reviewDialog.loading ||

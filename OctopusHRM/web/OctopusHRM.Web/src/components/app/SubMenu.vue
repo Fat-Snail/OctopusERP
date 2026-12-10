@@ -1,9 +1,17 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
+import { useHrmPermsStore } from '@/store/modules/hrmPerms'
 
 const route = useRoute()
 const router = useRouter()
+const permsStore = useHrmPermsStore()
+
+// 权限清单在此拉一次：侧边栏在所有内页都渲染，store 是全局的。
+// HRM 的薪资/员工/KPI 写操作已全部收紧为 admin，按钮必须同源隐藏，
+// 否则普通员工会看到一堆点了才 403 的入口。
+onMounted(() => { permsStore.fetchPerms() })
 
 interface NavItem { label: string; path: string }
 interface NavGroup { group: string; items: NavItem[] }

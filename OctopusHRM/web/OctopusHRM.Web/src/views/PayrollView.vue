@@ -5,6 +5,11 @@ import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getPayrollRuns, getPayrollRun, startPayroll, calculatePayroll, approvePayroll, type PayrollRun, type PayrollRunDetail } from '@/api'
+import { useHrmPermsStore } from '@/store/modules/hrmPerms'
+
+// 启动/计算/核准发薪全部需要 hrm:payroll:manage；核准发薪会直接产生资金事实，
+// 因此前端隐藏不等于安全，后端 [RequirePermission] 才是边界。
+const perms = useHrmPermsStore()
 
 const rows = ref<PayrollRun[]>([])
 const loading = ref(false)
@@ -38,7 +43,7 @@ onMounted(load)
   <div>
     <PageHeader title="薪资核算" sub="月度算薪批次的计算、核准与发薪">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="startOpen = true"><Play :size="14" /> 启动算薪</button>
+        <button v-if="perms.hasPerm('hrm:payroll:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="startOpen = true"><Play :size="14" /> 启动算薪</button>
       </template>
     </PageHeader>
     <div class="p-5">
@@ -64,8 +69,8 @@ onMounted(load)
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
                   <button title="查看明细" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="openDetail(r.payrollRunId)"><Eye :size="14" /></button>
-                  <button v-if="r.status === 'draft'" title="计算薪资" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doCalculate(r)"><Calculator :size="12" /> 计算</button>
-                  <button v-if="r.status === 'calculated'" title="核准发薪" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-primary text-primary-foreground rounded border-0 cursor-pointer" @click="doApprove(r)"><BadgeCheck :size="12" /> 核准发薪</button>
+                  <button v-if="r.status === 'draft' && perms.hasPerm('hrm:payroll:manage')" title="计算薪资" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doCalculate(r)"><Calculator :size="12" /> 计算</button>
+                  <button v-if="r.status === 'calculated' && perms.hasPerm('hrm:payroll:manage')" title="核准发薪" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-primary text-primary-foreground rounded border-0 cursor-pointer" @click="doApprove(r)"><BadgeCheck :size="12" /> 核准发薪</button>
                 </div>
               </td>
             </tr>

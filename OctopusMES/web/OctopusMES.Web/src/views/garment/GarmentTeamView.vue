@@ -11,6 +11,11 @@ import {
 import type { GarmentTeam, CandidateLeader, UpsertGarmentTeamRequest } from '@/api/garment/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 
+import { useMesPermsStore } from '@/store/modules/mesPerms'
+
+// 排产 / 班组 / 供应商 / 工单等写操作在 MES 后端按模块权限码强制，
+// 前端同源隐藏按钮，避免用户点了才收到 403。
+const perms = useMesPermsStore()
 const teams = ref<GarmentTeam[]>([])
 const loading = ref(false)
 const includeInactive = ref(false)
@@ -125,6 +130,7 @@ onMounted(() => loadTeams())
   <PageHeader title="车间组管理" :sub="`共 ${teams.length} 个组`">
     <template #actions>
       <button
+        v-if="perms.hasPerm('mes:team:manage')"
         class="inline-flex items-center gap-1.5 px-3 h-8 rounded-[var(--radius)] text-[12px] bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
         @click="openCreate"
       >
@@ -194,10 +200,12 @@ onMounted(() => loadTeams())
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               <button
+                v-if="perms.hasPerm('mes:team:manage')"
                 class="inline-flex items-center gap-1 px-2 h-7 rounded-[var(--radius)] text-[11.5px] border border-border hover:bg-muted transition-colors cursor-pointer mr-1"
                 @click="openEdit(t)"
               ><Pencil class="size-3" /> 编辑</button>
               <button
+                v-if="perms.hasPerm('mes:team:manage')"
                 :class="[
                   'inline-flex items-center gap-1 px-2 h-7 rounded-[var(--radius)] text-[11.5px] border transition-colors cursor-pointer',
                   t.status === 'active'
@@ -298,6 +306,7 @@ onMounted(() => loadTeams())
             @click="editorOpen = false"
           >取消</button>
           <button
+            v-if="perms.hasPerm('mes:team:manage')"
             class="px-3 h-8 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] hover:opacity-90 cursor-pointer"
             @click="save"
           >保存</button>

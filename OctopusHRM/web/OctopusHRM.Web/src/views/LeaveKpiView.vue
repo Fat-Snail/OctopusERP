@@ -5,6 +5,10 @@ import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getEmployees, getLeaveBalance, adjustLeaveBalance, getKpis, createKpi, submitKpi, type Employee, type LeaveBalance, type Kpi } from '@/api'
+import { useHrmPermsStore } from '@/store/modules/hrmPerms'
+
+// 假期余额调整与 KPI 评分是两个独立权限码，不能合并成一个按钮条件。
+const perms = useHrmPermsStore()
 
 const tab = ref<'leave' | 'kpi'>('leave')
 const employees = ref<Employee[]>([])
@@ -80,8 +84,8 @@ onMounted(async () => { await loadEmployees(); await Promise.all([loadLeave(), l
           <option :value="null">选择员工</option>
           <option v-for="e in filteredEmployees" :key="e.employeeId" :value="e.employeeId">{{ e.fullName }}（{{ e.employeeNo }}）</option>
         </select>
-        <button v-if="tab === 'leave'" class="ml-auto inline-flex items-center gap-1 h-8 px-3 bg-primary text-primary-foreground rounded text-[12px] border-0 cursor-pointer" @click="adjustForm.employeeId = selectedEmp ?? 0; adjustOpen = true"><Plus :size="13" /> 调整余额</button>
-        <button v-else class="ml-auto inline-flex items-center gap-1 h-8 px-3 bg-primary text-primary-foreground rounded text-[12px] border-0 cursor-pointer" @click="kpiForm.employeeId = selectedEmp ?? 0; kpiOpen = true"><Plus :size="13" /> 新建 KPI</button>
+        <button v-if="tab === 'leave' && perms.hasPerm('hrm:leave:adjust')" class="ml-auto inline-flex items-center gap-1 h-8 px-3 bg-primary text-primary-foreground rounded text-[12px] border-0 cursor-pointer" @click="adjustForm.employeeId = selectedEmp ?? 0; adjustOpen = true"><Plus :size="13" /> 调整余额</button>
+        <button v-else-if="tab === 'kpi' && perms.hasPerm('hrm:kpi:manage')" class="ml-auto inline-flex items-center gap-1 h-8 px-3 bg-primary text-primary-foreground rounded text-[12px] border-0 cursor-pointer" @click="kpiForm.employeeId = selectedEmp ?? 0; kpiOpen = true"><Plus :size="13" /> 新建 KPI</button>
       </div>
 
       <div v-if="!selectedEmp" class="bg-card border border-border rounded-[var(--radius-lg)] p-8 text-center text-[12px] text-muted-foreground">请先选择一名员工</div>
@@ -119,7 +123,7 @@ onMounted(async () => { await loadEmployees(); await Promise.all([loadLeave(), l
               <td class="px-4 py-2.5 font-mono-tnum">{{ k.period }}</td><td class="px-4 py-2.5">{{ k.title }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ k.score ?? '—' }}</td><td class="px-4 py-2.5">{{ k.grade ?? '—' }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="k.status" :labels="kpiStatus" /></td>
-              <td class="px-4 py-2.5 text-right"><button class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="openSubmit(k)"><ClipboardCheck :size="12" /> 评分</button></td>
+              <td class="px-4 py-2.5 text-right"><button v-if="perms.hasPerm('hrm:kpi:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="openSubmit(k)"><ClipboardCheck :size="12" /> 评分</button><span v-else class="text-muted-foreground">—</span></td>
             </tr>
           </tbody>
         </table>

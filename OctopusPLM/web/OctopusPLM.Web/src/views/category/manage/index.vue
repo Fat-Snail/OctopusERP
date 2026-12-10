@@ -35,6 +35,11 @@ import type {
   CategoryAttributeResponse
 } from "@/api/category/types";
 
+import { usePlmPermsStore } from '@/store/modules/plmPerms'
+
+// 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
+const perms = usePlmPermsStore()
+
 // ── Category tree ─────────────────────────────────────────────────────────────
 const categoryTree = ref<CategoryTreeNode[]>([]);
 const expandedIds = ref<Set<number>>(new Set());
@@ -468,7 +473,7 @@ onMounted(() => {
         class="px-3 py-2.5 border-b border-border flex items-center justify-between"
       >
         <span class="text-[13px] font-semibold">类目树</span>
-        <ButtonVue
+        <ButtonVue v-if="perms.hasPerm('plm:category:manage')"
           variant="ghost"
           size="sm"
           title="新增根类目"
@@ -582,6 +587,7 @@ onMounted(() => {
                   </div>
                 </div>
                 <button
+                  v-if="perms.hasPerm('plm:category:manage')"
                   class="opacity-0 group-hover/row:opacity-100 transition-opacity p-1 rounded hover:bg-danger/10 text-muted-foreground hover:text-danger cursor-pointer border-0 bg-transparent shrink-0"
                   title="解绑"
                   @click="handleUnbind(attr.id)"
@@ -607,7 +613,7 @@ onMounted(() => {
           placeholder="搜索属性..."
           class="w-[180px]"
         />
-        <ButtonVue size="sm" @click="openCreateAttr">
+        <ButtonVue v-if="perms.hasPerm('plm:category:manage')" size="sm" @click="openCreateAttr">
           <Plus :size="13" />
           新增属性
         </ButtonVue>
@@ -692,6 +698,7 @@ onMounted(() => {
                   >
                     <span>{{ v.label }}</span>
                     <button
+                      v-if="perms.hasPerm('plm:category:manage')"
                       class="text-muted-foreground hover:text-danger cursor-pointer border-0 bg-transparent p-0 leading-none ml-0.5"
                       title="删除枚举值"
                       @click="handleDeleteValue(attr.attributeId, v.valueId)"
@@ -700,6 +707,7 @@ onMounted(() => {
                     </button>
                   </div>
                   <button
+                    v-if="perms.hasPerm('plm:category:manage')"
                     class="text-primary text-[11px] hover:underline cursor-pointer border-0 bg-transparent p-0"
                     @click="openAddValue(attr)"
                   >
@@ -712,7 +720,7 @@ onMounted(() => {
                 <div class="flex items-center gap-2 flex-wrap">
                   <button
                     v-if="
-                      selectedId && !boundAttributeIds.has(attr.attributeId)
+                      selectedId && !boundAttributeIds.has(attr.attributeId) && perms.hasPerm('plm:category:manage')
                     "
                     class="text-success text-[11px] hover:underline cursor-pointer border-0 bg-transparent p-0"
                     title="绑定到选中类目"
@@ -735,6 +743,7 @@ onMounted(() => {
                     <Pencil :size="12" class="inline mr-0.5" />编辑
                   </button>
                   <button
+                    v-if="perms.hasPerm('plm:category:manage')"
                     class="text-danger text-[11px] hover:underline cursor-pointer border-0 bg-transparent p-0"
                     @click="handleDeleteAttr(attr.attributeId)"
                   >
@@ -787,6 +796,7 @@ onMounted(() => {
               >取消</ButtonVue
             >
             <ButtonVue
+              v-if="perms.hasPerm('plm:category:manage')"
               size="sm"
               :disabled="catDialog.loading || !catDialog.name.trim()"
               @click="saveCat"
@@ -887,6 +897,7 @@ onMounted(() => {
               >取消</ButtonVue
             >
             <ButtonVue
+              v-if="perms.hasPerm('plm:category:manage')"
               size="sm"
               :disabled="bindDialog.loading"
               @click="saveBind"
@@ -954,6 +965,7 @@ onMounted(() => {
               >取消</ButtonVue
             >
             <ButtonVue
+              v-if="perms.hasPerm('plm:category:manage')"
               size="sm"
               :disabled="attrDialog.loading || !attrDialog.name.trim()"
               @click="saveAttr"
@@ -1010,6 +1022,7 @@ onMounted(() => {
               >取消</ButtonVue
             >
             <ButtonVue
+              v-if="perms.hasPerm('plm:category:manage')"
               size="sm"
               :disabled="
                 valueDialog.loading ||

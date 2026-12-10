@@ -5,6 +5,11 @@ import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getEmployees, createEmployee, resignEmployee, type Employee } from '@/api'
+import { useHrmPermsStore } from '@/store/modules/hrmPerms'
+
+// 后端已将员工档案写操作收紧为 hrm:employee:manage（当前仅 admin），
+// 按钮同源隐藏，避免普通员工看到点了才 403 的入口。
+const perms = useHrmPermsStore()
 
 const rows = ref<Employee[]>([])
 const loading = ref(false)
@@ -57,7 +62,7 @@ onMounted(load)
   <div>
     <PageHeader title="员工档案" sub="员工基本信息、入离职与岗位管理">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增员工</button>
+        <button v-if="perms.hasPerm('hrm:employee:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增员工</button>
       </template>
     </PageHeader>
     <div class="p-5">
@@ -90,7 +95,7 @@ onMounted(load)
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.baseSalary) }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.hiredAt?.slice(0, 10) || '—' }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
-              <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'resigned'" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doResign(r)"><UserMinus :size="12" /> 离职</button><span v-else class="text-muted-foreground">—</span></td>
+              <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'resigned' && perms.hasPerm('hrm:employee:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doResign(r)"><UserMinus :size="12" /> 离职</button><span v-else class="text-muted-foreground">—</span></td>
             </tr>
           </tbody>
         </table>

@@ -4,6 +4,11 @@ import { Download, Cpu, CheckCircle, XCircle, Loader2, RefreshCw, AlertTriangle 
 import ButtonVue from '@/components/ui/button.vue'
 import BadgeVue from '@/components/ui/badge.vue'
 
+import { usePlmPermsStore } from '@/store/modules/plmPerms'
+
+// 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
+const perms = usePlmPermsStore()
+
 interface ModelStatus {
   state: 'idle' | 'downloading' | 'done' | 'error'
   progressPct: number
@@ -93,6 +98,7 @@ onUnmounted(() => {
       <div class="flex items-center justify-between">
         <span class="text-[13px] font-medium">模型状态</span>
         <button
+          v-if="perms.hasPerm('plm:vector:admin')"
           class="text-[11px] text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer border-0 bg-transparent p-0 transition-colors"
           @click="fetchStatus"
         >

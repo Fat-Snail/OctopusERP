@@ -1,9 +1,16 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
+import { useMesPermsStore } from '@/store/modules/mesPerms'
 
 const route = useRoute()
 const router = useRouter()
+const permsStore = useMesPermsStore()
+
+// 权限清单在此拉一次：侧边栏在所有内页都渲染，store 是全局的。
+// MES 的菜单不按权限隐藏（读端点对全员开放），只有写动作受控。
+onMounted(() => { permsStore.fetchPerms() })
 
 interface NavItem {
   label: string

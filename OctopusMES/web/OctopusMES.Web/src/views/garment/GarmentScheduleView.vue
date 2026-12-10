@@ -12,7 +12,13 @@ import {
 import type { GarmentCalendar, GarmentScheduleCell, GarmentMonthlySummaryRow, GarmentArchiveSummary } from '@/api/garment/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 
+import { useMesPermsStore } from '@/store/modules/mesPerms'
+
+// 排产 / 班组 / 供应商 / 工单等写操作在 MES 后端按模块权限码强制，
+// 前端同源隐藏按钮，避免用户点了才收到 403。
+const perms = useMesPermsStore()
 // 默认显示当前月。年度表/归档可单独跳转到历史月份。
+
 const _today = new Date()
 const currentYear = ref(_today.getFullYear())
 const currentMonth = ref(_today.getMonth() + 1)
@@ -589,7 +595,7 @@ onMounted(async () => {
       </div>
 
       <button
-        v-if="multiSelectMode && selectedCells.size > 0"
+        v-if="multiSelectMode && selectedCells.size > 0 && perms.hasPerm('mes:schedule:manage')"
         class="inline-flex items-center gap-1.5 px-3 h-8 rounded-[var(--radius)] text-[12px] bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
         @click="openBatchDrawer"
       >
@@ -848,10 +854,12 @@ onMounted(async () => {
             </div>
             <div v-else class="pt-3 border-t border-border flex gap-2">
               <button
+                v-if="perms.hasPerm('mes:schedule:manage')"
                 class="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-[var(--radius)] bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
                 @click="enterEditMode"
               ><Pencil class="size-3.5" /> 编辑</button>
               <button
+                v-if="perms.hasPerm('mes:schedule:manage')"
                 class="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-[var(--radius)] border border-border text-[var(--danger)] hover:bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] transition-colors cursor-pointer"
                 @click="removeCell"
               >
@@ -922,6 +930,7 @@ onMounted(async () => {
             </div>
             <div class="pt-3 border-t border-border flex gap-2">
               <button
+                v-if="perms.hasPerm('mes:schedule:manage')"
                 :disabled="saving"
                 class="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-[var(--radius)] bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
                 @click="saveCell"
@@ -1093,6 +1102,7 @@ onMounted(async () => {
 
           <div class="pt-3 border-t border-border flex gap-2">
             <button
+              v-if="perms.hasPerm('mes:schedule:manage')"
               :disabled="batchSaving || selectedCells.size === 0"
               class="flex-1 inline-flex items-center justify-center gap-1.5 h-9 rounded-[var(--radius)] bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
               @click="submitBatchCreate"

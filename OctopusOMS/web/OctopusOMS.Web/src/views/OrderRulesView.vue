@@ -3,6 +3,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { Plus, Pencil, Trash2 } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useOmsPermsStore } from '@/store/modules/omsPerms'
+
+// 订单规则/风控/渠道配置属于「改变所有人如何被对待」的策略层，
+// 统一由 oms:rule:manage 等控制，当前仅 admin。
+const perms = useOmsPermsStore()
 import {
   getOrderRules, createOrderRule, updateOrderRule, deleteOrderRule, getShops,
   type OrderRule, type OrderRuleInput, type Shop,
@@ -103,7 +108,7 @@ onMounted(async () => {
   <div>
     <PageHeader title="订单规则" sub="合单 / 拆单 / 预售 / 赠品规则配置，按优先级依次执行">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate"><Plus :size="14" /> 新增规则</button>
+        <button v-if="perms.hasPerm('oms:rule:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate"><Plus :size="14" /> 新增规则</button>
       </template>
     </PageHeader>
 
@@ -127,13 +132,13 @@ onMounted(async () => {
               <td class="px-4 py-2.5 text-muted-foreground">{{ shopName(r.shopId) }}</td>
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.priority }}</td>
               <td class="px-4 py-2.5">
-                <button class="px-2 py-0.5 rounded text-[11px] border-0 cursor-pointer" :class="r.isActive ? 'bg-muted text-success' : 'bg-muted text-muted-foreground'" @click="toggle(r)">
+                <button v-if="perms.hasPerm('oms:rule:manage')" class="px-2 py-0.5 rounded text-[11px] border-0 cursor-pointer" :class="r.isActive ? 'bg-muted text-success' : 'bg-muted text-muted-foreground'" @click="toggle(r)">
                   {{ r.isActive ? '已启用' : '已停用' }}
                 </button>
               </td>
               <td class="px-4 py-2.5 text-right">
-                <button class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground" title="编辑" @click="openEdit(r)"><Pencil :size="14" /></button>
-                <button class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-danger" title="删除" @click="remove(r)"><Trash2 :size="14" /></button>
+                <button v-if="perms.hasPerm('oms:rule:manage')" class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground" title="编辑" @click="openEdit(r)"><Pencil :size="14" /></button>
+                <button v-if="perms.hasPerm('oms:rule:manage')" class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-danger" title="删除" @click="remove(r)"><Trash2 :size="14" /></button>
               </td>
             </tr>
           </tbody>

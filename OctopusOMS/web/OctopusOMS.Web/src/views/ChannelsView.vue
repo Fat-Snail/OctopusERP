@@ -4,6 +4,10 @@ import { RefreshCw, Truck, Package, Activity } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useOmsPermsStore } from '@/store/modules/omsPerms'
+
+// 拉单 / 库存回写 / 发货回传都是渠道侧写操作，统一 oms:channel:manage。
+const perms = useOmsPermsStore()
 import {
   getChannels, getShops, getAdapters, syncOrders, pushShipment, pushStock,
   type Channel, type Shop, type AdapterInfo, type SyncOutcome,
@@ -117,10 +121,10 @@ onMounted(load)
               <td class="px-4 py-2.5 text-muted-foreground">{{ s.currency }}</td><td class="px-4 py-2.5"><StatusBadge :value="s.status" /></td>
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
-                  <button class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer disabled:opacity-40" :disabled="busyShop === s.shopId" @click="doSync(s)">
+                  <button v-if="perms.hasPerm('oms:channel:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer disabled:opacity-40" :disabled="busyShop === s.shopId" @click="doSync(s)">
                     <RefreshCw :size="12" :class="busyShop === s.shopId ? 'animate-spin' : ''" /> 拉单
                   </button>
-                  <button title="库存回写" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="stockForm.shopId = s.shopId; stockOpen = true"><Package :size="14" /></button>
+                  <button v-if="perms.hasPerm('oms:channel:manage')" title="库存回写" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="stockForm.shopId = s.shopId; stockOpen = true"><Package :size="14" /></button>
                 </div>
               </td>
             </tr>
@@ -129,7 +133,7 @@ onMounted(load)
       </div>
 
       <div class="flex gap-3">
-        <button class="inline-flex items-center gap-1 px-3 py-2 bg-card border border-border rounded text-[12px] cursor-pointer" @click="shipmentForm.orderId = 0; shipmentOpen = true"><Truck :size="13" /> 发货回传</button>
+        <button v-if="perms.hasPerm('oms:channel:manage')" class="inline-flex items-center gap-1 px-3 py-2 bg-card border border-border rounded text-[12px] cursor-pointer" @click="shipmentForm.orderId = 0; shipmentOpen = true"><Truck :size="13" /> 发货回传</button>
       </div>
     </div>
 

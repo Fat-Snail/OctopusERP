@@ -3,6 +3,10 @@ import { onMounted, reactive, ref } from 'vue'
 import { Plus, Trash2, CheckCircle, XCircle } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useOmsPermsStore } from '@/store/modules/omsPerms'
+
+// 黑名单 / 风控规则 / 复核放行全部是 oms:risk:manage（策略层，当前仅 admin）。
+const perms = useOmsPermsStore()
 import {
   getBlacklist, addBlacklist, deleteBlacklist, getRiskRules, createRiskRule, deleteRiskRule,
   getRiskReviews, approveRiskReview, rejectRiskReview,
@@ -89,7 +93,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
   <div>
     <PageHeader title="风控与复核" sub="黑名单拦截、异常订单检测与人工复核队列">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate"><Plus :size="14" /> {{ tab === 'rules' ? '新增规则' : '新增黑名单' }}</button>
+        <button v-if="perms.hasPerm('oms:risk:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate"><Plus :size="14" /> {{ tab === 'rules' ? '新增规则' : '新增黑名单' }}</button>
       </template>
     </PageHeader>
     <div class="p-5 space-y-4">
@@ -117,7 +121,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
               <td class="px-4 py-2.5 text-muted-foreground">{{ b.reason || '—' }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ b.expiresAt?.slice(0, 16) || '永久' }}</td>
               <td class="px-4 py-2.5 text-right">
-                <button class="p-1 border-0 bg-transparent text-muted-foreground hover:text-danger cursor-pointer" title="删除" @click="removeBlacklist(b.blacklistId)"><Trash2 :size="14" /></button>
+                <button v-if="perms.hasPerm('oms:risk:manage')" class="p-1 border-0 bg-transparent text-muted-foreground hover:text-danger cursor-pointer" title="删除" @click="removeBlacklist(b.blacklistId)"><Trash2 :size="14" /></button>
               </td>
             </tr>
           </tbody>
@@ -141,7 +145,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.priority }}</td>
               <td class="px-4 py-2.5 text-muted-foreground max-w-[220px] truncate font-mono">{{ r.conditionsJson }}</td>
               <td class="px-4 py-2.5 text-right">
-                <button class="p-1 border-0 bg-transparent text-muted-foreground hover:text-danger cursor-pointer" title="删除" @click="removeRule(r.ruleId)"><Trash2 :size="14" /></button>
+                <button v-if="perms.hasPerm('oms:risk:manage')" class="p-1 border-0 bg-transparent text-muted-foreground hover:text-danger cursor-pointer" title="删除" @click="removeRule(r.ruleId)"><Trash2 :size="14" /></button>
               </td>
             </tr>
           </tbody>
@@ -166,8 +170,8 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
               <td class="px-4 py-2.5">{{ v.status }}</td>
               <td class="px-4 py-2.5 text-right whitespace-nowrap">
                 <template v-if="v.status === 'pending'">
-                  <button class="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-primary text-primary-foreground rounded border-0 cursor-pointer" @click="review(v, true)"><CheckCircle :size="12" /> 放行</button>
-                  <button class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="review(v, false)"><XCircle :size="12" /> 驳回</button>
+                  <button v-if="perms.hasPerm('oms:risk:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-primary text-primary-foreground rounded border-0 cursor-pointer" @click="review(v, true)"><CheckCircle :size="12" /> 放行</button>
+                  <button v-if="perms.hasPerm('oms:risk:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="review(v, false)"><XCircle :size="12" /> 驳回</button>
                 </template>
                 <span v-else class="text-muted-foreground">{{ v.operator || '—' }}</span>
               </td>

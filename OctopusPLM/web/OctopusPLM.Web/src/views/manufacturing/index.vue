@@ -12,6 +12,11 @@ import {
   validateDraft
 } from "./validation";
 
+import { usePlmPermsStore } from '@/store/modules/plmPerms'
+
+// 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
+const perms = usePlmPermsStore()
+
 type Product = { productId: number; productName: string; status: string; categoryId: number; categoryName?: string };
 type VersionRow = {
   manufacturingVersionId: number;
@@ -445,15 +450,15 @@ onMounted(load);
             </div>
           </div>
           <div class="flex flex-wrap gap-3 text-sm">
-            <button class="text-primary" @click="initializeTemplates">初始化全部叶子类目</button>
-            <button class="text-primary" @click="createTemplateVersion">新建模板版本</button>
-            <button class="text-primary" @click="saveBomAsTemplate">将当前 BOM 保存为模板草稿</button>
-            <button class="text-primary" @click="publishTemplate">发布模板草稿</button>
+            <button v-if="perms.hasPerm('plm:bom-template:manage')" class="text-primary" @click="initializeTemplates">初始化全部叶子类目</button>
+            <button v-if="perms.hasPerm('plm:bom-template:manage')" class="text-primary" @click="createTemplateVersion">新建模板版本</button>
+            <button v-if="perms.hasPerm('plm:bom-template:manage')" class="text-primary" @click="saveBomAsTemplate">将当前 BOM 保存为模板草稿</button>
+            <button v-if="perms.hasPerm('plm:bom-template:manage')" class="text-primary" @click="publishTemplate">发布模板草稿</button>
           </div>
         </div>
         <div class="flex justify-between mb-2">
           <div><strong>BOM 明细</strong><span class="ml-3 text-xs text-muted-foreground">编码和名称来自 PLM 物料库</span></div>
-          <div class="flex gap-4"><button class="text-primary text-sm" @click="applyCurrentTemplate">套用当前类目模板</button><button class="text-primary text-sm" @click="normalizeBomLines">整理行号</button><button class="text-primary text-sm" @click="addBom">+ 添加物料</button></div>
+          <div class="flex gap-4"><button v-if="perms.hasPerm('plm:bom-template:apply')" class="text-primary text-sm" @click="applyCurrentTemplate">套用当前类目模板</button><button class="text-primary text-sm" @click="normalizeBomLines">整理行号</button><button class="text-primary text-sm" @click="addBom">+ 添加物料</button></div>
         </div>
         <div class="grid grid-cols-[70px_260px_150px_1fr_70px_100px_100px_60px] gap-2 px-2 py-2 bg-muted text-xs font-medium text-muted-foreground rounded-t">
           <span>行号</span><span>选择物料</span><span>物料编码</span><span>物料名称 / 规格</span><span>单位</span><span>用量</span><span>损耗率</span><span>操作</span>

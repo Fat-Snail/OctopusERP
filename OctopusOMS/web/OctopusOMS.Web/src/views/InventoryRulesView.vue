@@ -3,6 +3,10 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { Plus, Pencil, Trash2, RefreshCw, Send, History } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useOmsPermsStore } from '@/store/modules/omsPerms'
+
+// 库存分配规则、库存账写入、WMS 库存应用全部走 oms:inventory:manage。
+const perms = useOmsPermsStore()
 import {
   getInventoryRules, createInventoryRule, updateInventoryRule, deleteInventoryRule,
   getInventoryAudit, getInventoryStocks, upsertInventoryStock, applyWmsStock, pushChannelStock,
@@ -171,7 +175,7 @@ onMounted(async () => {
     <PageHeader title="库存规则与库存账" sub="FR-05 库存分配、超卖拦截、WMS 反向同步与渠道库存回写">
       <template #actions>
         <div class="flex gap-2">
-          <button v-if="tab === 'rules'" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate"><Plus :size="14" /> 新增规则</button>
+          <button v-if="tab === 'rules' && perms.hasPerm('oms:inventory:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate"><Plus :size="14" /> 新增规则</button>
         </div>
       </template>
     </PageHeader>
@@ -207,14 +211,14 @@ onMounted(async () => {
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.priority }}</td>
               <td class="px-4 py-2.5 font-mono-tnum">v{{ r.version }}</td>
               <td class="px-4 py-2.5">
-                <button class="px-2 py-0.5 rounded text-[11px] border-0 cursor-pointer" :class="r.isActive ? 'bg-muted text-success' : 'bg-muted text-muted-foreground'" @click="toggle(r)">
+                <button v-if="perms.hasPerm('oms:inventory:manage')" class="px-2 py-0.5 rounded text-[11px] border-0 cursor-pointer" :class="r.isActive ? 'bg-muted text-success' : 'bg-muted text-muted-foreground'" @click="toggle(r)">
                   {{ r.isActive ? '已启用' : '已停用' }}
                 </button>
               </td>
               <td class="px-4 py-2.5 text-right whitespace-nowrap">
                 <button class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground" title="审计记录" @click="showAudit(r)"><History :size="14" /></button>
-                <button class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground" title="编辑" @click="openEdit(r)"><Pencil :size="14" /></button>
-                <button class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-danger" title="删除" @click="remove(r)"><Trash2 :size="14" /></button>
+                <button v-if="perms.hasPerm('oms:inventory:manage')" class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-foreground" title="编辑" @click="openEdit(r)"><Pencil :size="14" /></button>
+                <button v-if="perms.hasPerm('oms:inventory:manage')" class="p-1 border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-danger" title="删除" @click="remove(r)"><Trash2 :size="14" /></button>
               </td>
             </tr>
           </tbody>
@@ -232,14 +236,14 @@ onMounted(async () => {
               <input v-model.number="stockForm.availableQty" type="number" placeholder="可售" class="w-full h-8 px-2 border border-border rounded bg-card text-[12px]" />
               <input v-model.number="stockForm.lockedQty" type="number" placeholder="锁定" class="w-full h-8 px-2 border border-border rounded bg-card text-[12px]" />
             </div>
-            <button class="px-3 py-1.5 bg-primary text-primary-foreground rounded text-[12px] border-0 cursor-pointer" @click="saveStock">保存库存</button>
+            <button v-if="perms.hasPerm('oms:inventory:manage')" class="px-3 py-1.5 bg-primary text-primary-foreground rounded text-[12px] border-0 cursor-pointer" @click="saveStock">保存库存</button>
           </div>
           <div class="space-y-2">
             <p class="text-[12px] font-medium">WMS 库存回写</p>
             <input v-model="wmsForm.channelSkuCode" placeholder="SKU" class="w-full h-8 px-2 border border-border rounded bg-card text-[12px]" />
             <input v-model="wmsForm.warehouseCode" placeholder="仓库编码" class="w-full h-8 px-2 border border-border rounded bg-card text-[12px]" />
             <input v-model.number="wmsForm.availableQty" type="number" placeholder="WMS 可售数量" class="w-full h-8 px-2 border border-border rounded bg-card text-[12px]" />
-            <button class="px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="applyWms"><RefreshCw :size="12" class="inline" /> 应用 WMS 库存</button>
+            <button v-if="perms.hasPerm('oms:inventory:manage')" class="px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="applyWms"><RefreshCw :size="12" class="inline" /> 应用 WMS 库存</button>
           </div>
           <div class="space-y-2">
             <p class="text-[12px] font-medium">渠道库存回写</p>

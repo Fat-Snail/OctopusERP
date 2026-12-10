@@ -3,6 +3,10 @@ import { ref, onMounted } from 'vue'
 import { Plus } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useOmsPermsStore } from '@/store/modules/omsPerms'
+
+// SKU 映射是渠道目录配置，走 oms:catalog:manage。
+const perms = useOmsPermsStore()
 import { getMappings, getChannels, createMapping, type SkuMapping, type Channel } from '@/api'
 
 const rows = ref<SkuMapping[]>([])
@@ -40,7 +44,7 @@ onMounted(async () => {
   <div>
     <PageHeader title="SKU 映射" sub="渠道 SKU 编码与 PLM 商品 ID 的对应关系">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增映射</button>
+        <button v-if="perms.hasPerm('oms:catalog:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增映射</button>
       </template>
     </PageHeader>
     <div class="p-5">

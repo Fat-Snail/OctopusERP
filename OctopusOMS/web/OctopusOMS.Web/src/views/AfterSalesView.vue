@@ -6,6 +6,11 @@ import StatusBadge from '@/components/ui/StatusBadge.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useOmsPermsStore } from '@/store/modules/omsPerms'
+
+// 售后审批（批准/驳回）会直接触发退款与财务凭证，单独一档 oms:refund:approve；
+// 其余流转（发起/处理/取消/完成）是 oms:aftersale:manage。
+const perms = useOmsPermsStore()
 import {
   getAfterSales, getAfterSale, getAfterSaleAudit, createAfterSale, approveAfterSale,
   rejectAfterSale, processAfterSale, cancelAfterSale, completeAfterSale,
@@ -101,7 +106,7 @@ onMounted(load)
   <div>
     <PageHeader title="售后管理" sub="退款 / 退货 / 换货 / 补发的完整状态机与订单、库存、财务联动">
       <template #actions>
-        <button class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 发起售后</button>
+        <button v-if="perms.hasPerm('oms:aftersale:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 发起售后</button>
       </template>
     </PageHeader>
     <div class="p-5 space-y-3">
@@ -141,11 +146,11 @@ onMounted(load)
               <td class="px-4 py-2.5 text-muted-foreground max-w-[140px] truncate">{{ r.financeVoucherNo || (r.wmsOutboundOrderId ? `WMS#${r.wmsOutboundOrderId}` : '—') }}</td>
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1 whitespace-nowrap">
-                  <button v-if="r.status === 'pending'" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doApprove(r)"><CheckCircle :size="12" /> 批准</button>
-                  <button v-if="r.status === 'pending'" class="px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doReject(r)">驳回</button>
-                  <button v-if="r.status === 'approved'" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doProcess(r)"><Play :size="12" /> 处理</button>
-                  <button v-if="r.status === 'approved'" class="px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doCancel(r)">取消</button>
-                  <button v-if="r.status === 'processing'" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-primary text-primary-foreground rounded border-0 cursor-pointer" @click="doComplete(r)"><CircleCheck :size="12" /> 完成</button>
+                  <button v-if="r.status === 'pending' && perms.hasPerm('oms:refund:approve')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doApprove(r)"><CheckCircle :size="12" /> 批准</button>
+                  <button v-if="r.status === 'pending' && perms.hasPerm('oms:refund:approve')" class="px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doReject(r)">驳回</button>
+                  <button v-if="r.status === 'approved' && perms.hasPerm('oms:aftersale:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doProcess(r)"><Play :size="12" /> 处理</button>
+                  <button v-if="r.status === 'approved' && perms.hasPerm('oms:aftersale:manage')" class="px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doCancel(r)">取消</button>
+                  <button v-if="r.status === 'processing' && perms.hasPerm('oms:aftersale:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-primary text-primary-foreground rounded border-0 cursor-pointer" @click="doComplete(r)"><CircleCheck :size="12" /> 完成</button>
                   <button class="p-1 border-0 bg-transparent text-muted-foreground hover:text-foreground cursor-pointer" title="详情" @click="openDetail(r)"><Eye :size="13" /></button>
                   <button class="p-1 border-0 bg-transparent text-muted-foreground hover:text-foreground cursor-pointer" title="审计" @click="openAudit(r)"><History :size="13" /></button>
                 </div>

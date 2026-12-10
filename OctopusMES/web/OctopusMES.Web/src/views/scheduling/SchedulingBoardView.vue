@@ -11,6 +11,12 @@ import {
   localDateValue,
 } from "./schedulingTime";
 
+import { useMesPermsStore } from '@/store/modules/mesPerms'
+
+// 排产 / 班组 / 供应商 / 工单等写操作在 MES 后端按模块权限码强制，
+// 前端同源隐藏按钮，避免用户点了才收到 403。
+const perms = useMesPermsStore()
+
 type ScheduleSlot = {
   scheduleSlotId?: number;
   taskId: number;
@@ -39,6 +45,7 @@ type PlanPayload = {
   unscheduled?: UnscheduledTask[];
   conflicts?: Conflict[];
 };
+
 
 const hours = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}:00`);
 const colors = ["bg-blue-500", "bg-indigo-500", "bg-emerald-500", "bg-cyan-500", "bg-violet-500"];
@@ -452,12 +459,14 @@ onMounted(async () => {
         >
           {{ planLoading ? "处理中…" : "模拟排程" }}</button
         ><button
+          v-if="perms.hasPerm('mes:schedule:manage')"
           class="px-3 py-1.5 rounded border border-border text-sm disabled:opacity-40"
           :disabled="planLoading || !!currentPlan || !currentOrder || slots.length === 0"
           @click="publishPlan"
         >
           发布计划</button
         ><button
+          v-if="perms.hasPerm('mes:schedule:manage')"
           class="px-3 py-1.5 rounded border border-border text-sm disabled:opacity-40"
           :disabled="planStatus !== 'published'"
           @click="freezePlan"

@@ -9,12 +9,18 @@ import {
 } from '@tanstack/vue-table'
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
+
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
 import { getSupplierList, createSupplier, deleteSupplier } from '@/api/supplier'
 import type { SupplierListRow, CreateSupplierRequest, SupplierLevel, SupplierStatus } from '@/api/supplier/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 
+import { useMesPermsStore } from '@/store/modules/mesPerms'
+
+// 排产 / 班组 / 供应商 / 工单等写操作在 MES 后端按模块权限码强制，
+// 前端同源隐藏按钮，避免用户点了才收到 403。
+const perms = useMesPermsStore()
 const rows = ref<SupplierListRow[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -139,16 +145,21 @@ const columns = columnHelper.columns([
     id: 'actions',
     header: '操作',
     enableHiding: false,
-    cell: ({ row }) => h('div', { class: 'flex items-center gap-2' }, [
-      h('button', {
-        class: 'p-1 rounded text-muted-foreground hover:text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
-        onClick: (e: MouseEvent) => { e.stopPropagation(); openEditDialog(row.original) },
-      }, [h(Pencil, { size: 13 })]),
-      h('button', {
-        class: 'p-1 rounded text-muted-foreground hover:text-danger hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
-        onClick: (e: MouseEvent) => { e.stopPropagation(); handleDelete(row.original.supplierId) },
-      }, [h(Trash2, { size: 13 })]),
-    ]),
+    cell: ({ row }) => h('div', { class: 'flex items-center gap-2' },
+      // 无 mes:supplier:manage 时整个操作列置空（而不是渲染了再禁用），
+      // 与后端 [RequirePermission] 保持同一口径。
+      perms.hasPerm('mes:supplier:manage')
+        ? [
+            h('button', {
+              class: 'p-1 rounded text-muted-foreground hover:text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              onClick: (e: MouseEvent) => { e.stopPropagation(); openEditDialog(row.original) },
+            }, [h(Pencil, { size: 13 })]),
+            h('button', {
+              class: 'p-1 rounded text-muted-foreground hover:text-danger hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              onClick: (e: MouseEvent) => { e.stopPropagation(); handleDelete(row.original.supplierId) },
+            }, [h(Trash2, { size: 13 })]),
+          ]
+        : []),
   }),
 ])
 
@@ -222,6 +233,7 @@ async function handleDelete(id: number) {
     <PageHeader title="供应商管理" :sub="`共 ${total} 个供应商`">
       <template #actions>
         <button
+          v-if="perms.hasPerm('mes:supplier:manage')"
           class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium hover:brightness-105 transition-all cursor-pointer border-0"
           @click="openCreateDialog"
         >
@@ -395,7 +407,7 @@ async function handleDelete(id: number) {
         </div>
         <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-border">
           <button class="h-8 px-4 text-[13px] border border-border rounded-[var(--radius)] text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer bg-transparent" @click="closeDialog">取消</button>
-          <button class="h-8 px-4 text-[13px] bg-primary text-primary-foreground rounded-[var(--radius)] hover:brightness-105 transition-all cursor-pointer border-0" @click="handleSubmit">{{ editingId ? '保存' : '创建' }}</button>
+          <button v-if="perms.hasPerm('mes:supplier:manage')" class="h-8 px-4 text-[13px] bg-primary text-primary-foreground rounded-[var(--radius)] hover:brightness-105 transition-all cursor-pointer border-0" @click="handleSubmit">{{ editingId ? '保存' : '创建' }}</button>
         </div>
       </div>
     </div>

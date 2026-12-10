@@ -8,6 +8,11 @@ import RelatedLinks from '@/components/app/RelatedLinks.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import { getOrders, getOrder, getOrderFulfillment, getShops, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type FulfillmentSummary, type RelatedLink as RelatedLinkType } from '@/api'
+import { useOmsPermsStore } from '@/store/modules/omsPerms'
+
+// 订单生命周期（支付/转正式/下推/取消）走 oms:order:manage；
+// 发货回传是渠道动作，走 oms:channel:manage，两者不能混用一个开关。
+const perms = useOmsPermsStore()
 
 const rows = ref<Order[]>([])
 const shops = ref<Shop[]>([])
@@ -118,11 +123,11 @@ onMounted(async () => {
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
                   <button title="详情" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="openDetail(r.orderId)"><Eye :size="14" /></button>
-                  <button v-if="r.status === 'created'" title="标记支付" class="p-1 rounded text-muted-foreground hover:text-[var(--success)] hover:bg-muted cursor-pointer border-0 bg-transparent" @click="payForm = { id: r.orderId, amount: Number(r.totalAmount) }; payOpen = true"><Wallet :size="14" /></button>
-                  <button v-if="r.status === 'presale'" title="预售转正式" class="h-6 px-2 rounded text-[11px] border border-border bg-card cursor-pointer hover:text-primary" @click="doActivatePresale(r.orderId)">转正式</button>
-                  <button v-if="r.status === 'paid'" title="下推 WMS" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doPushWms(r.orderId)"><Warehouse :size="14" /></button>
-                  <button v-if="r.status === 'processing'" title="发货回传" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="shipForm = { id: r.orderId, trackingNo: '', carrier: '顺丰速运' }; shipOpen = true"><Truck :size="14" /></button>
-                  <button v-if="['created', 'presale', 'paid', 'risk_hold'].includes(r.status)" title="取消" class="p-1 rounded text-muted-foreground hover:text-danger hover:bg-muted cursor-pointer border-0 bg-transparent" @click="cancelForm = { id: r.orderId, reason: '' }; cancelOpen = true"><Ban :size="14" /></button>
+                  <button v-if="r.status === 'created' && perms.hasPerm('oms:order:manage')" title="标记支付" class="p-1 rounded text-muted-foreground hover:text-[var(--success)] hover:bg-muted cursor-pointer border-0 bg-transparent" @click="payForm = { id: r.orderId, amount: Number(r.totalAmount) }; payOpen = true"><Wallet :size="14" /></button>
+                  <button v-if="r.status === 'presale' && perms.hasPerm('oms:order:manage')" title="预售转正式" class="h-6 px-2 rounded text-[11px] border border-border bg-card cursor-pointer hover:text-primary" @click="doActivatePresale(r.orderId)">转正式</button>
+                  <button v-if="r.status === 'paid' && perms.hasPerm('oms:order:manage')" title="下推 WMS" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doPushWms(r.orderId)"><Warehouse :size="14" /></button>
+                  <button v-if="r.status === 'processing' && perms.hasPerm('oms:channel:manage')" title="发货回传" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="shipForm = { id: r.orderId, trackingNo: '', carrier: '顺丰速运' }; shipOpen = true"><Truck :size="14" /></button>
+                  <button v-if="['created', 'presale', 'paid', 'risk_hold'].includes(r.status) && perms.hasPerm('oms:order:manage')" title="取消" class="p-1 rounded text-muted-foreground hover:text-danger hover:bg-muted cursor-pointer border-0 bg-transparent" @click="cancelForm = { id: r.orderId, reason: '' }; cancelOpen = true"><Ban :size="14" /></button>
                 </div>
               </td>
             </tr>
