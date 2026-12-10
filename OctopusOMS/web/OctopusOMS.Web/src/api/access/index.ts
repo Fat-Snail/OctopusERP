@@ -17,3 +17,12 @@ function unwrap<T>(res: { data: ApiResponse<T> }): T {
 export async function getMyPerms(): Promise<string[]> {
   return unwrap(await http.get<ApiResponse<string[]>>('/my-perms'))
 }
+
+export interface FieldAccess {
+  canViewSensitive: boolean
+}
+
+/** GET /api/oms/my-field-access — 敏感字段（客户资料/黑名单匹配值）是否可见。 */
+export async function getMyFieldAccess(): Promise<FieldAccess> {
+  return unwrap(await http.get<ApiResponse<FieldAccess>>('/my-field-access'))
+}

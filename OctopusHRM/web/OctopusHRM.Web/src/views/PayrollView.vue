@@ -6,6 +6,7 @@ import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getPayrollRuns, getPayrollRun, startPayroll, calculatePayroll, approvePayroll, type PayrollRun, type PayrollRunDetail } from '@/api'
 import { useHrmPermsStore } from '@/store/modules/hrmPerms'
+import { maskText } from '@/utils/sensitive'
 
 // 启动/计算/核准发薪全部需要 hrm:payroll:manage；核准发薪会直接产生资金事实，
 // 因此前端隐藏不等于安全，后端 [RequirePermission] 才是边界。
@@ -36,6 +37,8 @@ async function doApprove(r: PayrollRun) {
   try { await approvePayroll(r.payrollRunId); await load() } catch (e) { message.value = (e as Error).message }
 }
 function fmt(v: number) { return Number(v ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 }) }
+// 薪资属于敏感字段：无 system:user:sensitive:view 时只显示掩码。
+function money(v: number) { return maskText(fmt(v), perms.canViewSensitive) }
 onMounted(load)
 </script>
 
@@ -63,8 +66,8 @@ onMounted(load)
               <td class="px-4 py-2.5 font-mono-tnum font-medium">{{ r.periodCode }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ r.employeeCount }}</td>
-              <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.totalGrossPay) }}</td>
-              <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.totalNetPay) }}</td>
+              <td class="px-4 py-2.5 text-right font-mono-tnum">{{ money(r.totalGrossPay) }}</td>
+              <td class="px-4 py-2.5 text-right font-mono-tnum">{{ money(r.totalNetPay) }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.paidAt?.slice(0, 16) ?? '—' }}</td>
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
@@ -95,7 +98,7 @@ onMounted(load)
         <div class="grid grid-cols-3 gap-3 text-[12px]">
           <div><span class="text-muted-foreground">状态：</span><StatusBadge :value="detail.status" :labels="statusLabels" /></div>
           <div><span class="text-muted-foreground">人数：</span>{{ detail.employeeCount }}</div>
-          <div><span class="text-muted-foreground">实发：</span>¥ {{ fmt(detail.totalNetPay) }}</div>
+          <div><span class="text-muted-foreground">实发：</span>¥ {{ money(detail.totalNetPay) }}</div>
         </div>
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr><th class="text-left px-2 py-1.5">工号</th><th class="text-left px-2 py-1.5">姓名</th><th class="text-right px-2 py-1.5">出勤</th><th class="text-right px-2 py-1.5">请假</th><th class="text-right px-2 py-1.5">应发</th><th class="text-right px-2 py-1.5">扣除</th><th class="text-right px-2 py-1.5">实发</th></tr></thead>
@@ -103,8 +106,8 @@ onMounted(load)
             <tr v-for="d in detail.details ?? []" :key="d.detailId" class="border-t border-border">
               <td class="px-2 py-1.5 font-mono-tnum">{{ d.employeeNo }}</td><td class="px-2 py-1.5">{{ d.employeeName }}</td>
               <td class="px-2 py-1.5 text-right font-mono-tnum">{{ d.attendanceDays }}</td><td class="px-2 py-1.5 text-right font-mono-tnum">{{ d.leaveDays }}</td>
-              <td class="px-2 py-1.5 text-right font-mono-tnum">{{ fmt(d.grossPay) }}</td><td class="px-2 py-1.5 text-right font-mono-tnum">{{ fmt(d.deductions) }}</td>
-              <td class="px-2 py-1.5 text-right font-mono-tnum font-medium">{{ fmt(d.netPay) }}</td>
+              <td class="px-2 py-1.5 text-right font-mono-tnum">{{ money(d.grossPay) }}</td><td class="px-2 py-1.5 text-right font-mono-tnum">{{ money(d.deductions) }}</td>
+              <td class="px-2 py-1.5 text-right font-mono-tnum font-medium">{{ money(d.netPay) }}</td>
             </tr>
           </tbody>
         </table>

@@ -73,12 +73,15 @@ public class OmsTestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> opt
         var userIdStr = Request.Headers["X-Test-UserId"].FirstOrDefault() ?? "1";
         var role = Request.Headers["X-Test-Role"].FirstOrDefault()
                    ?? (userIdStr == "1" ? "admin" : "common");
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim("sub", userIdStr),
-            new Claim("name", userIdStr == "1" ? "admin" : $"user{userIdStr}"),
-            new Claim("role", role),
+            new("sub", userIdStr),
+            new("name", userIdStr == "1" ? "admin" : $"user{userIdStr}"),
+            new("role", role),
         };
+        // 字段级权限测试：模拟 UMC JWT 里的 permission claim。
+        foreach (var perm in Request.Headers["X-Test-Permission"])
+            if (!string.IsNullOrWhiteSpace(perm)) claims.Add(new Claim("permission", perm));
         var identity = new ClaimsIdentity(claims, "Test");
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, "Test");

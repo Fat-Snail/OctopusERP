@@ -90,13 +90,16 @@ public class MesTestAuthHandler(
 
         var role = Request.Headers["X-Test-Role"].FirstOrDefault()
                    ?? (userIdStr == "1" ? "admin" : "common");
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim("sub", userIdStr),
-            new Claim("name", name),
-            new Claim("email", email),
-            new Claim(ClaimTypes.Role, role),
+            new("sub", userIdStr),
+            new("name", name),
+            new("email", email),
+            new(ClaimTypes.Role, role),
         };
+        // 字段级权限测试：模拟 UMC JWT 里的 permission claim。
+        foreach (var perm in Request.Headers["X-Test-Permission"])
+            if (!string.IsNullOrWhiteSpace(perm)) claims.Add(new Claim("permission", perm));
         var identity = new ClaimsIdentity(claims, "Test");
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, "Test");

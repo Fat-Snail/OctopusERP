@@ -6,6 +6,7 @@ import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getEmployees, createEmployee, resignEmployee, type Employee } from '@/api'
 import { useHrmPermsStore } from '@/store/modules/hrmPerms'
+import { maskText } from '@/utils/sensitive'
 
 // 后端已将员工档案写操作收紧为 hrm:employee:manage（当前仅 admin），
 // 按钮同源隐藏，避免普通员工看到点了才 403 的入口。
@@ -92,7 +93,7 @@ onMounted(load)
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.department || '—' }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.position || '—' }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ typeLabels[r.employmentType] ?? r.employmentType }}</td>
-              <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.baseSalary) }}</td>
+              <td class="px-4 py-2.5 text-right font-mono-tnum">{{ maskText(fmt(r.baseSalary), perms.canViewSensitive) }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.hiredAt?.slice(0, 10) || '—' }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
               <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'resigned' && perms.hasPerm('hrm:employee:manage')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="doResign(r)"><UserMinus :size="12" /> 离职</button><span v-else class="text-muted-foreground">—</span></td>

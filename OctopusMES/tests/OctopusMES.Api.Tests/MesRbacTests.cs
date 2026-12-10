@@ -161,6 +161,24 @@ public class MesRbacTests : IClassFixture<MesTestFactory>
         svc.Resolve(new[] { "supplier" }, null).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task MyFieldAccess_FailsClosedWithoutSensitivePermission()
+    {
+        var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/mes/my-field-access", role: "common"));
+        var json = await resp.Content.ReadFromJsonAsync<JsonElement>(Json);
+        json.GetProperty("data").GetProperty("canViewSensitive").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task MyFieldAccess_HonorsUmcPermissionClaim()
+    {
+        var req = Req(HttpMethod.Get, "/api/mes/my-field-access", role: "common");
+        req.Headers.Add("X-Test-Permission", "system:user:sensitive:view");
+        var resp = await _client.SendAsync(req);
+        var json = await resp.Content.ReadFromJsonAsync<JsonElement>(Json);
+        json.GetProperty("data").GetProperty("canViewSensitive").GetBoolean().Should().BeTrue();
+    }
+
     private sealed class FakeAccessor : Microsoft.AspNetCore.Http.IHttpContextAccessor
     {
         public Microsoft.AspNetCore.Http.HttpContext? HttpContext { get; set; }

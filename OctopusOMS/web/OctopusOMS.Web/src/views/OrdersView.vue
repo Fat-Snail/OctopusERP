@@ -9,6 +9,7 @@ import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import { getOrders, getOrder, getOrderFulfillment, getShops, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type FulfillmentSummary, type RelatedLink as RelatedLinkType } from '@/api'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
+import { maskText } from '@/utils/sensitive'
 
 // 订单生命周期（支付/转正式/下推/取消）走 oms:order:manage；
 // 发货回传是渠道动作，走 oms:channel:manage，两者不能混用一个开关。
@@ -115,7 +116,7 @@ onMounted(async () => {
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.orderNo }}</td>
               <td class="px-4 py-2.5 font-mono-tnum text-muted-foreground">{{ r.externalOrderNo }}</td>
               <td class="px-4 py-2.5">{{ shopName(r.shopId) }}</td>
-              <td class="px-4 py-2.5">{{ r.customerName || '—' }}</td>
+              <td class="px-4 py-2.5">{{ maskText(r.customerName, perms.canViewSensitive) }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.totalAmount) }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
               <td class="px-4 py-2.5"><UserBadge :display="r.createdByDisplay" :name="r.createdByName" :dept="r.createdByDept" /></td>
@@ -151,7 +152,7 @@ onMounted(async () => {
           <div><span class="text-muted-foreground">状态：</span><StatusBadge :value="detail.status" :labels="statusLabels" /></div>
           <div><span class="text-muted-foreground">订单类型：</span>{{ detail.orderType || 'normal' }}</div>
           <div><span class="text-muted-foreground">分配仓库：</span>{{ detail.warehouseCode || '—' }}</div>
-          <div><span class="text-muted-foreground">客户：</span>{{ detail.customerName || '—' }}</div>
+          <div><span class="text-muted-foreground">客户：</span>{{ maskText(detail.customerName, perms.canViewSensitive) }}</div>
           <div><span class="text-muted-foreground">金额：</span>¥ {{ fmt(detail.totalAmount) }} / 已付 ¥ {{ fmt(detail.paidAmount) }}</div>
         </div>
         <table class="w-full text-[12px]">

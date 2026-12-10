@@ -17,6 +17,7 @@ import type { SupplierListRow, CreateSupplierRequest, SupplierLevel, SupplierSta
 import PageHeader from '@/components/app/PageHeader.vue'
 
 import { useMesPermsStore } from '@/store/modules/mesPerms'
+import { maskPhone } from '@/utils/sensitive'
 
 // 排产 / 班组 / 供应商 / 工单等写操作在 MES 后端按模块权限码强制，
 // 前端同源隐藏按钮，避免用户点了才收到 403。
@@ -121,7 +122,7 @@ const columns = columnHelper.columns([
   columnHelper.accessor('contactPhone', {
     id: 'contactPhone',
     header: '联系电话',
-    cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, info.getValue() ?? '—'),
+    cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, maskPhone(info.getValue() as string | null, perms.canViewSensitive)),
   }),
   columnHelper.accessor('level', {
     id: 'level',

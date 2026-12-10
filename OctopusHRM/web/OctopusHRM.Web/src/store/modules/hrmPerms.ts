@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getMyPerms } from '@/api/access'
+import { getMyPerms, getMyFieldAccess } from '@/api/access'
 
 /**
  * HRM 权限集合（事实源：后端 `GET /api/hrm/my-perms`）。
@@ -11,6 +11,8 @@ import { getMyPerms } from '@/api/access'
  */
 export const useHrmPermsStore = defineStore('hrmPerms', () => {
   const perms = ref<string[]>([])
+  // 敏感字段默认不可见；拉取失败也维持 false（fail-closed）。
+  const canViewSensitive = ref(false)
   const loaded = ref(false)
 
   function hasPerm(perm: string): boolean {
@@ -22,10 +24,15 @@ export const useHrmPermsStore = defineStore('hrmPerms', () => {
       perms.value = await getMyPerms()
     } catch {
       perms.value = []
+    }
+    try {
+      canViewSensitive.value = (await getMyFieldAccess()).canViewSensitive
+    } catch {
+      canViewSensitive.value = false
     } finally {
       loaded.value = true
     }
   }
 
-  return { perms, loaded, hasPerm, fetchPerms }
+  return { perms, canViewSensitive, loaded, hasPerm, fetchPerms }
 })

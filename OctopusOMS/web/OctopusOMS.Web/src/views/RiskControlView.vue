@@ -4,6 +4,7 @@ import { Plus, Trash2, CheckCircle, XCircle } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
+import { maskText } from '@/utils/sensitive'
 
 // 黑名单 / 风控规则 / 复核放行全部是 oms:risk:manage（策略层，当前仅 admin）。
 const perms = useOmsPermsStore()
@@ -117,7 +118,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
             <tr v-if="blacklist.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无黑名单项</td></tr>
             <tr v-for="b in blacklist" :key="b.blacklistId" class="border-t border-border">
               <td class="px-4 py-2.5">{{ matchLabels[b.matchType] || b.matchType }}</td>
-              <td class="px-4 py-2.5 font-mono">{{ b.matchValue }}</td>
+              <td class="px-4 py-2.5 font-mono">{{ maskText(b.matchValue, perms.canViewSensitive) }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ b.reason || '—' }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ b.expiresAt?.slice(0, 16) || '永久' }}</td>
               <td class="px-4 py-2.5 text-right">
@@ -143,7 +144,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
               <td class="px-4 py-2.5">{{ ruleLabels[r.ruleType] || r.ruleType }}</td>
               <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded text-[11px]" :class="r.action === 'block' ? 'bg-muted text-danger' : 'bg-muted text-primary'">{{ r.action === 'block' ? '直接拦截' : '人工复核' }}</span></td>
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.priority }}</td>
-              <td class="px-4 py-2.5 text-muted-foreground max-w-[220px] truncate font-mono">{{ r.conditionsJson }}</td>
+              <td class="px-4 py-2.5 text-muted-foreground max-w-[220px] truncate font-mono">{{ maskText(r.conditionsJson, perms.canViewSensitive) }}</td>
               <td class="px-4 py-2.5 text-right">
                 <button v-if="perms.hasPerm('oms:risk:manage')" class="p-1 border-0 bg-transparent text-muted-foreground hover:text-danger cursor-pointer" title="删除" @click="removeRule(r.ruleId)"><Trash2 :size="14" /></button>
               </td>
@@ -166,7 +167,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
               <td class="px-4 py-2.5 font-mono-tnum">#{{ v.reviewId }}</td>
               <td class="px-4 py-2.5 font-mono-tnum">{{ v.orderId }}</td>
               <td class="px-4 py-2.5 font-mono">{{ v.source }}</td>
-              <td class="px-4 py-2.5 text-muted-foreground max-w-[200px] truncate">{{ v.reason }}</td>
+              <td class="px-4 py-2.5 text-muted-foreground max-w-[200px] truncate">{{ maskText(v.reason, perms.canViewSensitive) }}</td>
               <td class="px-4 py-2.5">{{ v.status }}</td>
               <td class="px-4 py-2.5 text-right whitespace-nowrap">
                 <template v-if="v.status === 'pending'">

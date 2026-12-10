@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusHRM.Api.Services;
 
 namespace OctopusHRM.Api.Controllers;
@@ -22,4 +23,16 @@ public class HrmAccessController(HrmPermissionService perms) : ControllerBase
         var list = await perms.GetPermissionListAsync(ct);
         return Ok(new { code = 200, msg = "ok", data = list });
     }
+
+    /// <summary>
+    /// 当前用户的敏感字段可见性。UMC 签发 JWT 时写入 permission claim，
+    /// 这里与 UMC 的字段权限服务同源判定；前端据此遮蔽薪资等字段。
+    /// </summary>
+    [HttpGet("my-field-access")]
+    public IActionResult MyFieldAccess() => Ok(new
+    {
+        code = 200,
+        msg = "ok",
+        data = new { canViewSensitive = SensitiveFieldPolicy.CanViewSensitive(User) },
+    });
 }

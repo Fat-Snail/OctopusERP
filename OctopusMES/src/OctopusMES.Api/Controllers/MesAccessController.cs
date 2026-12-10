@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusMES.Api.Services;
 
 namespace OctopusMES.Api.Controllers;
@@ -22,4 +23,13 @@ public class MesAccessController(MesPermissionService perms) : ControllerBase
         var list = await perms.GetPermissionListAsync(ct);
         return Ok(new { code = 200, msg = "ok", data = list });
     }
+
+    /// <summary>当前用户的敏感字段可见性（UMC permission claim 同源判定）。</summary>
+    [HttpGet("my-field-access")]
+    public IActionResult MyFieldAccess() => Ok(new
+    {
+        code = 200,
+        msg = "ok",
+        data = new { canViewSensitive = SensitiveFieldPolicy.CanViewSensitive(User) },
+    });
 }
