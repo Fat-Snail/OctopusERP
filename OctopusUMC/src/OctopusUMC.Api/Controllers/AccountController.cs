@@ -64,30 +64,8 @@ public class AccountController : ControllerBase
         var roleIds = _context.UserRoles.Where(ur => ur.UserId == user.UserId).Select(ur => ur.RoleId).ToList();
         var userRoles = _context.Roles.Where(r => roleIds.Contains(r.RoleId)).ToList();
 
-        // 计算权限标识（通过 RoleMenu 关联表）
-        var permissions = new List<string>();
-        if (userRoles.Any(r => r.RoleKey == "admin"))
-        {
-            permissions.Add("*:*:*");
-        }
-        else
-        {
-            var roleIdList = userRoles.Select(r => r.RoleId).ToList();
-            var menuIds = _context.RoleMenus
-                .Where(rm => roleIdList.Contains(rm.RoleId))
-                .Select(rm => rm.MenuId)
-                .Distinct()
-                .ToList();
-            // C（菜单/页面）与 F（按钮）都可能携带权限串，例如页面的 system:user:list
-            // 与按钮的 system:user:add。两类都要收集，否则「能进页面但列表 403」。
-            permissions = _context.Menus
-                .Where(m => menuIds.Contains(m.MenuId)
-                            && m.MenuType != "M"
-                            && m.Permission != null && m.Permission != "")
-                .Select(m => m.Permission!)
-                .Distinct()
-                .ToList();
-        }
+        // 计算权限标识：与 OIDC token 共用同一解析器，避免登录与 token 两套口径
+        var permissions = UserPermissionResolver.Resolve(_context, user.UserId);
 
         // 将权限写入 Cookie Claims，供 HasPermissionAttribute 直接读取（零 DB 开销）
         var claims = new List<Claim>
@@ -205,23 +183,7 @@ public class AccountController : ControllerBase
         var roleIds = await _context.UserRoles.Where(ur => ur.UserId == user.UserId).Select(ur => ur.RoleId).ToListAsync();
         var userRoles = await _context.Roles.Where(r => roleIds.Contains(r.RoleId)).ToListAsync();
 
-        var permissions = new List<string>();
-        if (userRoles.Any(r => r.RoleKey == "admin"))
-        {
-            permissions.Add("*:*:*");
-        }
-        else
-        {
-            var roleIdList = userRoles.Select(r => r.RoleId).ToList();
-            var menuIds = await _context.RoleMenus
-                .Where(rm => roleIdList.Contains(rm.RoleId))
-                .Select(rm => rm.MenuId).Distinct().ToListAsync();
-            // 与 Login / TestAuthHandler 保持一致：C（页面）与 F（按钮）都携带权限串，
-            // 只取 F 会导致「能进页面但刷新后列表/按钮权限丢失」。
-            permissions = await _context.Menus
-                .Where(m => menuIds.Contains(m.MenuId) && m.MenuType != "M" && m.Permission != null && m.Permission != "")
-                .Select(m => m.Permission!).Distinct().ToListAsync();
-        }
+        var permissions = await UserPermissionResolver.ResolveAsync(_context, user.UserId);
 
         var response = new LoginResponse
         {

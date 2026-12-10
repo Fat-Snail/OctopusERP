@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 
 namespace OctopusCommon.Security;
@@ -48,6 +50,20 @@ public abstract class SystemPermissionService(IHttpContextAccessor http)
 
     private HashSet<string>? _cached;
 
+    /// <summary>
+    /// 权限来源开关：<c>local</c>（默认，完全沿用本地映射）/ <c>umc</c>（只用 JWT 的
+    /// permission claim）/ <c>union</c>（并集，灰度期推荐）。配置键 Octopus:PermissionSource。
+    /// 读不到配置（如单元测试直接 new）时按 local，保证既有行为零变化。
+    /// </summary>
+    public const string PermissionSourceConfigKey = "Octopus:PermissionSource";
+
+    private string ReadPermissionSource()
+    {
+        var config = http.HttpContext?.RequestServices?.GetService(typeof(IConfiguration)) as IConfiguration;
+        var raw = config?[PermissionSourceConfigKey];
+        return string.IsNullOrWhiteSpace(raw) ? "local" : raw.Trim().ToLowerInvariant();
+    }
+
     /// <summary>当前请求的权限集合（每请求解析一次）。</summary>
     public async Task<HashSet<string>> GetPermissionsAsync(CancellationToken ct = default)
     {
@@ -61,8 +77,38 @@ public abstract class SystemPermissionService(IHttpContextAccessor http)
         var userId = ReadUserId(principal);
         var localRoles = await GetLocalRolesAsync(userId, ct);
 
-        _cached = Resolve(platformRoles, localRoles);
-        return _cached;
+        var local = Resolve(platformRoles, localRoles);
+        var source = ReadPermissionSource();
+
+        // local：历史行为，一行不动
+        if (source == "local") return _cached = local;
+
+        // admin 恒为通配，不受来源切换影响（避免灰度期管理员失权）
+        if (platformRoles.Contains("admin", StringComparer.OrdinalIgnoreCase))
+            return _cached = new HashSet<string>([Wildcard], StringComparer.OrdinalIgnoreCase);
+
+        var claimPerms = principal.FindAll("permission").Select(c => c.Value)
+            .Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
+        var hasGlobalWildcard = claimPerms.Contains("*:*:*");
+
+        // umc：只用 UMC 下发的权限码；union：本地映射 ∪ UMC
+        if (source == "umc")
+        {
+            var umc = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (hasGlobalWildcard) umc.Add(Wildcard);
+            foreach (var p in claimPerms) umc.Add(p);
+            return _cached = umc;
+        }
+
+        if (source == "union")
+        {
+            if (hasGlobalWildcard) local.Add(Wildcard);
+            foreach (var p in claimPerms) local.Add(p);
+            return _cached = local;
+        }
+
+        // 未知值一律按 local（fail-safe，拼错配置不会锁死系统）
+        return _cached = local;
     }
 
     /// <summary>是否具备某项权限（含通配）。</summary>

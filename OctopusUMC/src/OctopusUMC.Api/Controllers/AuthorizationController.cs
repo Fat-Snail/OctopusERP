@@ -65,6 +65,11 @@ public class AuthorizationController : Controller
             var roles = _context.Roles.Where(r => roleIds.Contains(r.RoleId)).ToList();
             foreach (var role in roles)
                 claims.Add(new(OpenIddictConstants.Claims.Role, role.RoleKey));
+
+            // P3：把有效权限码下发到 OIDC access_token，供子系统在 JWT 里直接解析。
+            // 与 AccountController 登录 Cookie 共用 UserPermissionResolver，避免两套口径。
+            foreach (var perm in OctopusUMC.Api.Services.UserPermissionResolver.Resolve(_context, user.UserId))
+                claims.Add(new("permission", perm));
         }
 
         var identity = new ClaimsIdentity(claims, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
@@ -84,6 +89,9 @@ public class AuthorizationController : Controller
 
                 "picture" =>
                     new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
+
+                // permission 只在 access_token（API 用），不进 identity_token（前端 id_token 无需权限串）
+                "permission" => new[] { OpenIddictConstants.Destinations.AccessToken },
 
                 _ => new[] { OpenIddictConstants.Destinations.AccessToken },
             });
@@ -136,8 +144,25 @@ public class AuthorizationController : Controller
                     "picture" =>
                         new[] { OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken },
 
+                    "permission" => new[] { OpenIddictConstants.Destinations.AccessToken },
+
                     _ => new[] { OpenIddictConstants.Destinations.AccessToken },
                 });
+            }
+
+            // 刷新令牌时按当前 UMC 授权重算 permission：管理员撤销某个权限码后，
+            // 下一次刷新即生效；旧 token 未带该 claim 时也能补齐（升级过渡）。
+            if (userId != null && long.TryParse(userId, out var uid))
+            {
+                var identity = (ClaimsIdentity)principal.Identity!;
+                foreach (var old in identity.FindAll("permission").ToList())
+                    identity.RemoveClaim(old);
+                foreach (var perm in OctopusUMC.Api.Services.UserPermissionResolver.Resolve(_context, uid))
+                {
+                    var claim = new Claim("permission", perm);
+                    claim.SetDestinations(new[] { OpenIddictConstants.Destinations.AccessToken });
+                    identity.AddClaim(claim);
+                }
             }
 
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

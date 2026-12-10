@@ -92,14 +92,19 @@ public class WmsTestAuthHandler(
 
         var role = Request.Headers["X-Test-Role"].FirstOrDefault()
                    ?? (userIdStr == "1" ? "admin" : "common");
-        var claims = new[]
+        var claimList = new List<Claim>
         {
-            new Claim("sub", userIdStr),
-            new Claim("name", name),
-            new Claim("email", email),
-            new Claim("role", role),
+            new("sub", userIdStr),
+            new("name", name),
+            new("email", email),
+            new("role", role),
         };
-        var identity = new ClaimsIdentity(claims, "Test");
+        // P3：模拟 UMC token 下发的 permission claim（逗号分隔）
+        var permsHeader = Request.Headers["X-Test-Permissions"].FirstOrDefault();
+        if (!string.IsNullOrEmpty(permsHeader))
+            foreach (var p in permsHeader.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                claimList.Add(new Claim("permission", p));
+        var identity = new ClaimsIdentity(claimList, "Test");
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, "Test");
         return Task.FromResult(AuthenticateResult.Success(ticket));

@@ -260,20 +260,37 @@ P0 与 P1 之间可停顿验证；P2 每批独立提交；P3 需单独评审。
 - UMC 303 / WMS 265 / FIN 75 / OA 160 / HRM 41 / CRM 73 / MES 159 / OMS 100 / PLM 68 测试全绿。
 - 9 个前端 `vue-tsc` 0 错误；所有 API 编译 0 错误；lock、P18/MySQL 未触碰。
 
-### P3 未实施 — 前置缺口与风险（需评审后单独做）
-1. **Token 未下发 permission claim**。`AuthorizationController` 只签发了
-   `sub/name/email/nickname/picture/role`，没有把 `Menu.Permission` 写进 access_token。
-   而 `SensitiveFieldPolicy` 依赖 `permission` claim——目前它之所以工作，是因为
-   `internal` 下发的 policy 走了另一条路，普通子系统 JWT 里其实读不到业务权限码。
-   P3 第一步必须是：授权端点与令牌端点都补 `permission` claim 并设置 AccessToken destination。
-2. **现有角色语义会变**。P0 种子只给 admin 授权业务权限码，其它角色为空；
-   若直接改成 `permission` claim 优先，editor/common 会立刻失去现有
-   `PlatformRoleMap` 赋予的作业权限（WMS editor 13 项、FIN editor 11 项等）。
-   必须先做一次「本地映射 → UMC 授权」的迁移种子，把现有角色映射写进 RoleMenu。
-3. **回退开关**。建议在配置里加 `Octopus:PermissionSource=local|umc|union`，
-   默认 `local`，验证稳定后切 `umc`；不要一次硬切。
+### P3 已完成（收口第一阶段）：权限码可经 UMC 配置，默认仍走本地
+三个前置缺口已全部补齐，且**默认行为不变**（各系统仍是 local 模式）：
 
-P3 建议单独排期实施，不随 P0–P2 提交。
+1. **Token 下发 permission claim**：新增 `UserPermissionResolver`，让
+   AccountController（登录/刷新）与 AuthorizationController（OIDC 授权/令牌）
+   共用一套权限解析。授权端点把 `permission` 写进 access_token（不进 identity_token），
+   令牌端点刷新时按当前 UMC 授权重算。`SensitiveFieldPolicy` 从此拿到真实 claim。
+2. **权限迁移**：新增 SQL 迁移 `20261210_001_business_editor_permissions.sql`，
+   把 6 个系统 editor 的现有 `PlatformRoleMap`（WMS 13 / FIN 11 / MES 4 / OMS 4 /
+   CRM 4 / PLM 8，共 44 项）授权给平台 editor。用 RoleKey + SystemCode + Permission
+   匹配（不依赖动态 MenuId），`NOT EXISTS` 幂等，不删除 20261207 建立的 UMC 菜单授权。
+3. **回退开关**：`OctopusCommon/Security/SystemPermissionService` 读取
+   `Octopus:PermissionSource`：`local`（默认）/ `umc` / `union`。
+   - `local`：完全沿用本地 `PlatformRoleMap`，与 P2 行为一致；
+   - `union`：本地映射 ∪ UMC claim（灰度推荐）；
+   - `umc`：只用 UMC claim。
+   - admin 恒通配，未知值一律 fail-safe 回 local。读不到配置（单测直接 new）也按 local。
+
+**如何启用**（默认关闭，需显式配置）：
+```json
+{ "Octopus": { "PermissionSource": "union" } }
+```
+先在所有系统切 `union` 观察一个版本——此时 UMC 角色界面勾选的业务权限码
+会并入现有权限，撤销则只影响 UMC 部分（本地映射仍在，不会失权）。
+确认稳定后再逐个切 `umc`，最后才能删除各系统本地 `PlatformRoleMap`。
+
+**仍未做**：删除本地映射表（`XxxPermissions.PlatformRoleMap`）。这是 P3 第二阶段，
+必须等 `umc` 模式在生产稳定运行一个版本后再动，且与本阶段可独立回退。
+
+**回归修复**：`2f71741` —— P0 新增 `SystemCode` 时 SQLite 自愈把历史菜单填成
+空串，导致超管侧边栏全空；已回填 + 查询层兼容 + 启动清缓存。
 
 ---
 
