@@ -119,6 +119,13 @@ builder.Services.AddScoped<OctopusPLM.Api.Services.PlmPermissionService>();
 
 // 向量搜索服务（Singleton：CLIP ONNX Session + Qdrant 客户端复用，IDisposable 由 DI 托管）
 builder.Services.AddHttpClient();
+// MENU_UPGRADE_PLAN P2：UMC 下发菜单（失败回退本地，不锁死用户）
+builder.Services.AddSingleton<OctopusCommon.Services.UmcMenuCache>();
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcMenuService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcMenuService>>(),
+    "PLM"));
 builder.Services.AddSingleton<OctopusPLM.Api.Services.VectorService>();
 builder.Services.AddSingleton<OctopusPLM.Api.Services.ModelDownloadService>();
 builder.Services.AddSingleton<OctopusPLM.Api.Services.VectorScanService>();

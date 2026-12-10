@@ -64,6 +64,13 @@ builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
     sp.GetRequiredService<OctopusOMS.Api.Services.OmsPermissionService>());
 
 builder.Services.AddHttpClient();
+// MENU_UPGRADE_PLAN P2：UMC 下发菜单（失败回退本地，不锁死用户）
+builder.Services.AddSingleton<OctopusCommon.Services.UmcMenuCache>();
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcMenuService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcMenuService>>(),
+    "OMS"));
 // V2 P1：操作人展示统一从 UMC 读取（只读、3s 超时、失败降级为「未知用户」）
 builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
     sp.GetRequiredService<IHttpClientFactory>(),

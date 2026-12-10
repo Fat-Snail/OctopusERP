@@ -26,3 +26,25 @@ export interface FieldAccess {
 export async function getMyFieldAccess(): Promise<FieldAccess> {
   return unwrap(await http.get<ApiResponse<FieldAccess>>('/my-field-access'))
 }
+
+
+/** UMC 下发的菜单节点（扁平，前端按 parentId 构树） */
+export interface MenuNode {
+  menuId: number
+  parentId: number
+  menuName: string
+  menuType: 'M' | 'C' | 'F'
+  path: string
+  orderNum: number
+}
+
+export interface MyMenus {
+  /** umc=来自 UMC 配置；local=UMC 不可达时的本地兜底 */
+  source: 'umc' | 'local' | 'anonymous'
+  menus: MenuNode[]
+}
+
+/** GET /api/{sys}/my-menus — 侧边栏菜单事实源，失败时返回本地清单 */
+export async function getMyMenus(): Promise<MyMenus> {
+  return unwrap(await http.get<ApiResponse<MyMenus>>('/my-menus'))
+}

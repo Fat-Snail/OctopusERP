@@ -60,6 +60,13 @@ builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
     sp.GetRequiredService<OctopusHRM.Api.Services.HrmPermissionService>());
 
 builder.Services.AddHttpClient();
+// MENU_UPGRADE_PLAN P2：UMC 下发菜单（失败回退本地，不锁死用户）
+builder.Services.AddSingleton<OctopusCommon.Services.UmcMenuCache>();
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcMenuService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcMenuService>>(),
+    "HRM"));
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;

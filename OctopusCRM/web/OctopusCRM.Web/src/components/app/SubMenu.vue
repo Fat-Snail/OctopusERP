@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
 import { useCrmPermsStore } from '@/store/modules/crmPerms'
+import { getMyMenus, type MenuNode } from '@/api/access'
 
 const route = useRoute()
 const router = useRouter()
@@ -10,7 +11,17 @@ const permsStore = useCrmPermsStore()
 
 // 权限清单在此拉一次：侧边栏在所有内页都渲染，store 是全局的。
 // CRM 的菜单不按权限隐藏（读端点对全员开放），只有写动作受控。
-onMounted(() => { permsStore.fetchPerms() })
+onMounted(async () => {
+  permsStore.fetchPerms()
+  try {
+    const result = await getMyMenus()
+    remoteNodes.value = result.menus
+    menuSource.value = result.source
+  } catch {
+    remoteNodes.value = []
+    menuSource.value = 'local'
+  }
+})
 
 interface NavItem {
   label: string
@@ -21,7 +32,26 @@ interface NavGroup {
   items: NavItem[]
 }
 
-const groups: NavGroup[] = [
+// UMC 下发的扁平节点；为空时退回本地 groups
+const remoteNodes = ref<MenuNode[]>([])
+const menuSource = ref<'umc' | 'local' | 'anonymous' | 'unknown'>('unknown')
+
+function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
+  const rootIds = new Set(nodes.filter(n => n.parentId === 0 && n.menuType === 'M').map(n => n.menuId))
+  const groupNodes = nodes.filter(n => rootIds.has(n.parentId) && n.menuType === 'M')
+  return groupNodes.map(g => ({
+    group: g.menuName,
+    items: nodes
+      .filter(n => n.parentId === g.menuId && n.menuType === 'C')
+      .sort((a, b) => a.orderNum - b.orderNum)
+      .map(n => ({ label: n.menuName, path: n.path })),
+  })).filter(g => g.items.length > 0)
+}
+
+const groups = computed<NavGroup[]>(() =>
+  remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
+
+const localGroups: NavGroup[] = [
   {
     group: '工作',
     items: [

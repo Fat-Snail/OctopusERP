@@ -62,6 +62,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 builder.Services.AddHttpClient();
+// MENU_UPGRADE_PLAN P2：UMC 下发菜单（失败回退本地，不锁死用户）
+builder.Services.AddSingleton<OctopusCommon.Services.UmcMenuCache>();
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcMenuService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcMenuService>>(),
+    "FIN"));
 
 // FIN 本地 RBAC：权限解析依赖 HttpContext（读 JWT role claim）
 // 注册顺序约定：具体服务 + 以基类暴露同一实例，供 OctopusCommon 的

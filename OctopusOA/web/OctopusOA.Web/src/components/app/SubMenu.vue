@@ -2,7 +2,8 @@
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
 import { useOaUserStore } from '@/store/modules/oaUser'
-import { computed } from 'vue'
+import { getMyMenus, type MenuNode } from '@/api/oa/user'
+import { ref, computed, onMounted } from 'vue'
 
 const props = defineProps<{
   pendingCount?: number
@@ -25,8 +26,36 @@ interface NavGroup {
   items: NavItem[]
 }
 
+const remoteNodes = ref<MenuNode[]>([])
+
+onMounted(async () => {
+  try {
+    remoteNodes.value = (await getMyMenus()).menus
+  } catch {
+    remoteNodes.value = []
+  }
+})
+
+/** 把 UMC 扁平节点转成侧边栏分组；badge 与 perm 从本地清单按路径回填 */
+function groupsFromRemote(nodes: MenuNode[], local: NavGroup[]): NavGroup[] {
+  const rootIds = new Set(nodes.filter(n => n.parentId === 0 && n.menuType === 'M').map(n => n.menuId))
+  const groupNodes = nodes.filter(n => rootIds.has(n.parentId) && n.menuType === 'M')
+  const localByPath = new Map(local.flatMap(g => g.items).map(i => [i.path, i]))
+  return groupNodes.map(g => ({
+    group: g.menuName,
+    items: nodes
+      .filter(n => n.parentId === g.menuId && n.menuType === 'C')
+      .sort((a, b) => a.orderNum - b.orderNum)
+      .map(n => {
+        const extra = localByPath.get(n.path)
+        return { label: n.menuName, path: n.path, ...(extra?.perm ? { perm: extra.perm } : {}),
+                 ...(extra?.badge !== undefined ? { badge: extra.badge } : {}) }
+      }),
+  })).filter(g => g.items.length > 0)
+}
+
 const groups = computed<NavGroup[]>(() => {
-  const raw: NavGroup[] = [
+  const localGroups: NavGroup[] = [
   {
     group: '工作',
     items: [
@@ -75,6 +104,10 @@ const groups = computed<NavGroup[]>(() => {
       ],
     },
   ]
+
+  const raw: NavGroup[] = remoteNodes.value.length
+    ? groupsFromRemote(remoteNodes.value, localGroups)
+    : localGroups
 
   // 逐项按后端下发的权限过滤；整组为空则不显示。
   // 权限码与后端 [HasOaPermission] 一一对应，避免「前端藏了、后端没拦」。

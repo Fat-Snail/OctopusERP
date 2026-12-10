@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
 import { useFinPermsStore } from '@/store/modules/finPerms'
+import { getMyMenus, type MenuNode } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
 const permsStore = useFinPermsStore()
 
-onMounted(() => { permsStore.fetchPerms() })
+const remoteNodes = ref<MenuNode[]>([])
+
+onMounted(async () => {
+  permsStore.fetchPerms()
+  try {
+    remoteNodes.value = (await getMyMenus()).menus
+  } catch {
+    remoteNodes.value = []
+  }
+})
 
 interface NavItem {
   label: string
@@ -21,7 +31,7 @@ interface NavGroup {
   items: NavItem[]
 }
 
-const rawGroups: NavGroup[] = [
+const localGroups: NavGroup[] = [
   {
     group: '总览',
     items: [{ label: '财务概览', path: '/home' }],
@@ -48,8 +58,23 @@ const rawGroups: NavGroup[] = [
 
 // 逐项按后端下发的权限过滤；整组为空则不显示。
 // 权限码与控制器 [RequirePermission] 一一对应，避免「前端藏了、后端没拦」。
+/** 把 UMC 扁平节点转成侧边栏分组；权限码仍由后端 my-perms 二次门禁 */
+function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
+  const rootIds = new Set(nodes.filter(n => n.parentId === 0 && n.menuType === 'M').map(n => n.menuId))
+  const groupNodes = nodes.filter(n => rootIds.has(n.parentId) && n.menuType === 'M')
+  return groupNodes.map(g => ({
+    group: g.menuName,
+    items: nodes
+      .filter(n => n.parentId === g.menuId && n.menuType === 'C')
+      .sort((a, b) => a.orderNum - b.orderNum)
+      .map(n => ({ label: n.menuName, path: n.path })),
+  })).filter(g => g.items.length > 0)
+}
+
+// 逐项按后端下发的权限过滤；整组为空则不显示。
+// 权限码与控制器 [RequirePermission] 一一对应，避免「前端藏了、后端没拦」。
 const groups = computed(() =>
-  rawGroups
+  (remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
     .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
     .filter(g => g.items.length > 0),
 )
