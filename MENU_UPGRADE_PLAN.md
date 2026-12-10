@@ -236,7 +236,48 @@ P0 与 P1 之间可停顿验证；P2 每批独立提交；P3 需单独评审。
 
 ---
 
-## 9. 验收标准
+## 9. 实施记录（2026-12-10）
+
+### P0 已完成：`0485d6e`（与 P1 合并提交）
+- `Menu.SystemCode` 落库，ADR-007 自愈补列；`my-routes` / `tree` / `list` 支持 `?system=`，未传时保持历史缓存键。
+- 新增 `MenuScopeService`：浏览器 `my-routes` 与内部端点共用裁剪逻辑。
+- `BusinessMenuSeeder` 幂等登记 8 个系统菜单与权限码；admin 获得全部授权，其它角色留空待配。
+- 角色绑定改为按 `systemCode` 局部替换，并拒绝跨系统菜单 ID——这是关键修复，
+  否则管理员配完 WMS 会把 UMC 自己的菜单授权清掉。
+- 菜单管理页、角色授权弹窗增加系统切换；勾选状态用全量 ID 保留。
+
+### P1 已完成：`0485d6e`
+- `OctopusCommon` 新增 `UmcMenuService`（X-Internal-Secret、3s 超时、失败登记状态）
+  与 `UmcMenuCache`（5 分钟、失败不缓存）。
+- UMC 新增 `POST /api/internal/menus/my-menus`。
+- WMS `GET /api/wms/my-menus`：UMC 优先，失败回退本地；前端 SubMenu 动态渲染 + 本地兜底。
+
+### P2 已完成：`a3b4016`
+- 其余 7 个系统同样接入；FIN/OA 保留原有 perm 二次门禁（OA 还回填 badge）。
+- 各系统本地 `groups` 全部保留为降级兜底。
+
+### 验证
+- UMC 303 / WMS 265 / FIN 75 / OA 160 / HRM 41 / CRM 73 / MES 159 / OMS 100 / PLM 68 测试全绿。
+- 9 个前端 `vue-tsc` 0 错误；所有 API 编译 0 错误；lock、P18/MySQL 未触碰。
+
+### P3 未实施 — 前置缺口与风险（需评审后单独做）
+1. **Token 未下发 permission claim**。`AuthorizationController` 只签发了
+   `sub/name/email/nickname/picture/role`，没有把 `Menu.Permission` 写进 access_token。
+   而 `SensitiveFieldPolicy` 依赖 `permission` claim——目前它之所以工作，是因为
+   `internal` 下发的 policy 走了另一条路，普通子系统 JWT 里其实读不到业务权限码。
+   P3 第一步必须是：授权端点与令牌端点都补 `permission` claim 并设置 AccessToken destination。
+2. **现有角色语义会变**。P0 种子只给 admin 授权业务权限码，其它角色为空；
+   若直接改成 `permission` claim 优先，editor/common 会立刻失去现有
+   `PlatformRoleMap` 赋予的作业权限（WMS editor 13 项、FIN editor 11 项等）。
+   必须先做一次「本地映射 → UMC 授权」的迁移种子，把现有角色映射写进 RoleMenu。
+3. **回退开关**。建议在配置里加 `Octopus:PermissionSource=local|umc|union`，
+   默认 `local`，验证稳定后切 `umc`；不要一次硬切。
+
+P3 建议单独排期实施，不随 P0–P2 提交。
+
+---
+
+## 10. 验收标准
 
 - 在 UMC 菜单管理界面能看到 8 个系统的菜单，且可按系统筛选；
 - 给某角色勾选/取消某个业务菜单后，对应系统侧边栏立即变化，无需发版；
