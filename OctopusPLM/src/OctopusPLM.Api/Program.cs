@@ -66,22 +66,19 @@ builder.Services.AddAuthentication("Bearer")
 
 builder.Services.AddAuthorization(options =>
 {
+    // 只读策略：登录即可
     options.AddPolicy("MaterialView", policy => policy.RequireAuthenticatedUser());
-    options.AddPolicy("MaterialManage", policy => policy.RequireRole("admin", "editor"));
     options.AddPolicy("BomTemplateView", policy => policy.RequireAuthenticatedUser());
-    options.AddPolicy("BomTemplateManage", policy => policy.RequireRole("admin", "editor"));
-    options.AddPolicy("BomTemplateApply", policy => policy.RequireRole("admin", "editor"));
-    options.AddPolicy("BomTemplateExtract", policy => policy.RequireRole("admin", "editor"));
 
-    // ── RBAC 补齐：商品/类目/渠道/模型管理此前只有类级 [Authorize]，
-    // 任何登录用户（含 common）都能写主数据、发布商品、改渠道映射。
-    // 沿用已有的「命名策略 + 平台角色」方式，不另造权限体系。
-    options.AddPolicy("ProductManage", policy => policy.RequireRole("admin", "editor"));
-    options.AddPolicy("ProductReview", policy => policy.RequireRole("admin", "editor"));
-    options.AddPolicy("CategoryManage", policy => policy.RequireRole("admin", "editor"));
-    options.AddPolicy("ChannelManage", policy => policy.RequireRole("admin", "editor"));
-    // 模型下载属于运维动作，只给 admin
-    options.AddPolicy("VectorAdmin", policy => policy.RequireRole("admin"));
+    // ── RBAC：写策略全部从 PlmPolicies.Rules 派生。
+    // 以前这里逐行硬编码 RequireRole，前端想知道「我能干什么」只能再猜一遍角色名，
+    // 两处规则一旦漂移就会出现「按钮显示了但点了 403」。现在策略注册与
+    // GET /api/plm/my-perms 共用同一张表，加一条写权限只需在 Rules 里加一行。
+    foreach (var rule in OctopusPLM.Api.Services.PlmPolicies.Rules)
+    {
+        var roles = rule.Roles;
+        options.AddPolicy(rule.Policy, policy => policy.RequireRole(roles));
+    }
 });
 
 // FR-11 限流：固定窗口，参数可由配置覆盖；与其它子系统一致的 100 次/分钟/IP 默认口径
@@ -116,6 +113,9 @@ builder.Services.AddScoped<OctopusPLM.Api.Services.WmsStockService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.MaterialService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.CategoryBomTemplateService>();
 builder.Services.AddScoped<OctopusPLM.Api.Services.ManufacturingBomService>();
+// RBAC：权限解析依赖 IHttpContextAccessor 读平台角色 claim
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<OctopusPLM.Api.Services.PlmPermissionService>();
 
 // 向量搜索服务（Singleton：CLIP ONNX Session + Qdrant 客户端复用，IDisposable 由 DI 托管）
 builder.Services.AddHttpClient();
