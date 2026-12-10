@@ -108,6 +108,9 @@ public class ApplicationDbContext : DbContext
             e.ToTable("sys_menu");
             e.HasKey(m => m.MenuId);
             e.Property(m => m.MenuId).ValueGeneratedOnAdd();
+            // SchemaUpgrader 读这个值生成 ALTER TABLE 的默认值；不声明的话
+            // 历史行会被兜底成 ''，导致 my-routes 按 SystemCode='umc' 过滤时菜单全空。
+            e.Property(m => m.SystemCode).HasDefaultValue("umc");
             e.Ignore(m => m.Children);
         });
 

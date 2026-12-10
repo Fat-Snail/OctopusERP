@@ -239,6 +239,9 @@ using (var scope = app.Services.CreateScope())
         db, msg => startupLogger.LogWarning("[startup][schema] {Msg}", msg));
     startupLogger.LogInformation("[startup] Schema 自愈完成 ({Ms}ms)", startupSw.ElapsedMilliseconds);
     DbSeeder.Seed(db);
+    // 每次启动推进一次菜单路由版本：菜单/角色数据可能在停机期间被外部改动，
+    // 特别是修复历史 SystemCode 后，Redis 里可能仍缓存着旧的空菜单树。
+    scope.ServiceProvider.GetRequiredService<OctopusUMC.Api.Services.MenuCacheInvalidator>().Invalidate();
     startupLogger.LogInformation("[startup] DbSeeder 完成 ({Ms}ms)", startupSw.ElapsedMilliseconds);
 
     // 存量数据订正（Seeder 只在空库插入，老库里的历史内容必须靠迁移清理）

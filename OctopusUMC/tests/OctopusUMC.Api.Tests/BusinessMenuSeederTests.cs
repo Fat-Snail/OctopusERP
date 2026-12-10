@@ -155,6 +155,39 @@ public class BusinessMenuSeederTests : IClassFixture<TestWebApplicationFactory>
             .Should().BeTrue();
     }
 
+    /// <summary>
+    /// 回归：P0 之前创建的 UMC 菜单在新增列时被回填成空串，
+    /// 不能被 SystemCode='umc' 过滤掉（否则超管侧边栏全空）。
+    /// </summary>
+    [Fact]
+    public async Task LegacyMenus_WithEmptySystemCode_AreVisibleAsUmc()
+    {
+        using var db = NewDb();
+        const long legacyId = 999001;
+        var legacy = new Menu
+        {
+            MenuId = legacyId, ParentId = 0, SystemCode = "", MenuName = "历史菜单-空SystemCode",
+            MenuType = "C", Path = "legacy-empty-code", OrderNum = 99, Status = 1, Visible = true,
+        };
+        db.Menus.Add(legacy);
+        db.SaveChanges();
+        try
+        {
+            var scope = new OctopusUMC.Api.Services.MenuScopeService(db);
+            var visible = await scope.ResolveAsync("umc", userId: 0, isAdmin: true);
+            visible.Should().Contain(m => m.MenuId == legacyId);
+
+            // 其它系统不能因为空串而误看到 UMC 历史菜单
+            var wms = await scope.ResolveAsync("wms", userId: 0, isAdmin: true);
+            wms.Should().NotContain(m => m.MenuId == legacyId);
+        }
+        finally
+        {
+            db.Menus.Remove(db.Menus.Find(legacyId)!);
+            db.SaveChanges();
+        }
+    }
+
     [Fact]
     public async Task BindMenu_CrossSystemMenuIds_AreRejected()
     {

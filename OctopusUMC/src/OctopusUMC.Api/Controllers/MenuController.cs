@@ -75,7 +75,10 @@ public class MenuController : ControllerBase
             var hit = JsonSerializer.Deserialize<List<MenuResponse>>(cached);
             if (hit != null) return ApiResponse<List<MenuResponse>>.Success(hit);
         }
-        var all = _context.Menus.Where(m => m.SystemCode == system).ToList().Select(MapMenu).ToList();
+        var isUmc = system == "umc";
+        var all = _context.Menus
+            .Where(m => m.SystemCode == system || (isUmc && (m.SystemCode == null || m.SystemCode == "")))
+            .ToList().Select(MapMenu).ToList();
         var tree = BuildTree(all, 0);
         await _cache.SetStringAsync(cacheKey, JsonSerializer.Serialize(tree), _treeCacheOpt);
         return ApiResponse<List<MenuResponse>>.Success(tree);
@@ -138,7 +141,9 @@ public class MenuController : ControllerBase
         if (system is not null)
         {
             var code = NormalizeSystem(system);
-            query = query.Where(m => m.SystemCode == code);
+            query = code == "umc"
+                ? query.Where(m => m.SystemCode == "umc" || m.SystemCode == null || m.SystemCode == "")
+                : query.Where(m => m.SystemCode == code);
         }
         if (!string.IsNullOrEmpty(menuName))
             query = query.Where(m => m.MenuName.Contains(menuName));

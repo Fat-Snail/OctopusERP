@@ -15,9 +15,23 @@ public static class DbSeeder
         // 服装行业身份种子：幂等(以 DeptId=100 为 marker)，每次启动都尝试补齐
         SeedGarmentIdentity(context);
 
+        // 历史库修复：SystemCode 列是 P0 新增的，旧行在自愈时被填成 ''（空串），
+        // 而 my-routes 按 SystemCode='umc' 过滤，会导致超管菜单全部消失。
+        // 必须在 BusinessMenuSeeder 之前回填，避免误伤已明确归属的业务菜单。
+        BackfillLegacyMenuSystemCodes(context);
+
         // 业务系统菜单登记（MENU_UPGRADE_PLAN P0）：8 个系统的菜单与权限码，
         // 按 SystemCode 隔离，每个系统以根节点 MenuId 为 marker，幂等补齐
         BusinessMenuSeeder.Seed(context);
+    }
+
+    /// <summary>把历史菜单的空 SystemCode 回填为 umc（幂等）。</summary>
+    private static void BackfillLegacyMenuSystemCodes(ApplicationDbContext context)
+    {
+        var legacy = context.Menus.Where(m => m.SystemCode == null || m.SystemCode == "").ToList();
+        if (legacy.Count == 0) return;
+        foreach (var menu in legacy) menu.SystemCode = "umc";
+        context.SaveChanges();
     }
 
     private static void SeedMainData(ApplicationDbContext context)

@@ -29,8 +29,12 @@ public sealed class MenuScopeService(ApplicationDbContext db)
     public async Task<List<Menu>> ResolveAsync(
         string systemCode, long userId, bool isAdmin, CancellationToken ct = default)
     {
+        // 空 SystemCode 是 P0 之前的旧 UMC 菜单（新增列时回填成 ''），
+        // 仍按 umc 处理，避免升级后历史库侧边栏全空。
+        var isUmc = systemCode == "umc";
         var pages = await db.Menus.AsNoTracking()
-            .Where(m => m.Status == 1 && m.Visible && m.MenuType != "F" && m.SystemCode == systemCode)
+            .Where(m => m.Status == 1 && m.Visible && m.MenuType != "F"
+                && (m.SystemCode == systemCode || (isUmc && (m.SystemCode == null || m.SystemCode == ""))))
             .OrderBy(m => m.OrderNum)
             .ToListAsync(ct);
 
