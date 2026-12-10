@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { Search, RefreshCw, Plus, Edit, Trash2 } from '@lucide/vue'
 import { get, post, put, del } from '@/utils/http'
 import type { MenuResponse } from '@/api/system/types'
@@ -103,6 +103,23 @@ function flattenMenus(nodes: MenuResponse[], depth = 0): Array<MenuResponse & { 
   return result
 }
 
+// 按菜单名称/权限标识过滤，保留命中节点及其祖先链（否则子菜单会丢失层级）
+function filterTree(nodes: MenuResponse[], keyword: string): MenuResponse[] {
+  if (!keyword) return nodes
+  const kw = keyword.trim().toLowerCase()
+  const result: MenuResponse[] = []
+  for (const n of nodes) {
+    const children = filterTree(n.children ?? [], keyword)
+    const selfMatch = n.menuName.toLowerCase().includes(kw)
+      || (n.permission ?? '').toLowerCase().includes(kw)
+    if (selfMatch || children.length) result.push({ ...n, children })
+  }
+  return result
+}
+
+const visibleTree = computed(() => filterTree(menuTree.value, query.menuName))
+const visibleFlat = computed(() => flattenMenus(visibleTree.value))
+
 function flattenForSelect(nodes: MenuResponse[], prefix = ''): Array<{ menuId: number; label: string }> {
   const result: Array<{ menuId: number; label: string }> = []
   for (const n of nodes) {
@@ -134,7 +151,7 @@ onMounted(loadMenus)
       </div>
       <div class="flex items-center gap-1.5">
         <span class="text-[12px] text-muted-foreground">菜单名称</span>
-        <input v-model="query.menuName" placeholder="菜单名称" class="h-7 w-[160px] px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring" />
+        <input v-model="query.menuName" placeholder="菜单名称/权限标识" @keyup.enter="loadMenus" class="h-7 w-[160px] px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring" />
       </div>
       <button class="h-7 px-3 bg-primary text-primary-foreground text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:opacity-90 cursor-pointer border-0" @click="loadMenus"><Search :size="12" /> 搜索</button>
       <button class="h-7 px-3 bg-muted text-foreground text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:bg-muted/80 cursor-pointer border border-border" @click="resetQuery"><RefreshCw :size="12" /> 重置</button>
@@ -157,7 +174,8 @@ onMounted(loadMenus)
         </thead>
         <tbody>
           <tr v-if="loading"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">加载中...</td></tr>
-          <tr v-else v-for="node in flattenMenus(menuTree)" :key="node.menuId" class="border-b border-border last:border-0 hover:bg-subtle">
+          <tr v-else-if="!visibleFlat.length"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">{{ query.menuName ? '没有匹配的菜单' : '暂无菜单' }}</td></tr>
+          <tr v-else v-for="node in visibleFlat" :key="node.menuId" class="border-b border-border last:border-0 hover:bg-subtle">
             <td class="px-4 py-2 text-[12px] text-foreground" :style="{ paddingLeft: `${16 + node.depth * 16}px` }">
               <span v-if="node.depth > 0" class="text-muted-foreground mr-1">└</span>{{ node.menuName }}
             </td>
