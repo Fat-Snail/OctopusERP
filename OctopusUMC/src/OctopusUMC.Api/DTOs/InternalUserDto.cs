@@ -12,6 +12,29 @@ public sealed class InternalEffectivePolicyRequest
     public long UserId { get; set; }
 }
 
+/// <summary>内部菜单查询请求：传真实终端用户 ID 与目标系统代码。</summary>
+public sealed class InternalMenuRequest
+{
+    public long UserId { get; set; }
+    public string SystemCode { get; set; } = string.Empty;
+}
+
+/// <summary>内部菜单节点：只含渲染侧边栏所需字段。</summary>
+public sealed class InternalMenuDto
+{
+    public long MenuId { get; set; }
+    public long ParentId { get; set; }
+    public string SystemCode { get; set; } = string.Empty;
+    public string MenuName { get; set; } = string.Empty;
+    public string MenuType { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public string? Component { get; set; }
+    public string? Permission { get; set; }
+    public string? Icon { get; set; }
+    public int OrderNum { get; set; }
+    public bool Visible { get; set; }
+}
+
 /// <summary>
 /// 内部权限策略：让下游系统直接消费 UMC 的行级范围与字段级权限，
 /// 不再各自用本地配置推断「当前用户能看到什么」。

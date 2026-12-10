@@ -193,6 +193,8 @@ builder.Services.AddScoped<OctopusUMC.Api.Services.KeycloakGroupService>();
 builder.Services.AddScoped<OctopusUMC.Api.Services.MenuCacheInvalidator>();
 // 数据权限（Role.DataScope → 行级过滤）
 builder.Services.AddScoped<OctopusUMC.Api.Services.DataScopeService>();
+// 菜单裁剪：浏览器 my-routes 与内部菜单端点共用，避免两套口径漂移
+builder.Services.AddScoped<OctopusUMC.Api.Services.MenuScopeService>();
 // 字段级权限（敏感字段按 permission claim 脱敏）
 builder.Services.AddSingleton<OctopusUMC.Api.Services.SensitiveFieldService>();
 

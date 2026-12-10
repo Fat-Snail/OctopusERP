@@ -19,6 +19,7 @@ public class MenuController : ControllerBase
     private readonly ApplicationDbContext _context;
     private readonly IDistributedCache _cache;
     private readonly MenuCacheInvalidator _invalidator;
+    private readonly MenuScopeService _scope;
     private const string CacheKeyTree = "umc:menu:tree";
     private static readonly DistributedCacheEntryOptions _treeCacheOpt = new()
     {
@@ -26,17 +27,20 @@ public class MenuController : ControllerBase
         AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30),
     };
 
-    public MenuController(ApplicationDbContext context, IDistributedCache cache, MenuCacheInvalidator invalidator)
+    public MenuController(ApplicationDbContext context, IDistributedCache cache,
+        MenuCacheInvalidator invalidator, MenuScopeService scope)
     {
         _context = context;
         _cache = cache;
         _invalidator = invalidator;
+        _scope = scope;
     }
 
     private MenuResponse MapMenu(Menu m) => new()
     {
         MenuId = m.MenuId,
         ParentId = m.ParentId,
+        SystemCode = m.SystemCode,
         MenuName = m.MenuName,
         MenuType = m.MenuType,
         Path = m.Path,
@@ -59,17 +63,21 @@ public class MenuController : ControllerBase
     /// <summary>获取菜单树形结构（5min 分布式缓存）</summary>
     [HttpGet("tree")]
     [HasPermission("system:menu:list")]
-    public async Task<ApiResponse<List<MenuResponse>>> GetTree()
+    public async Task<ApiResponse<List<MenuResponse>>> GetTree([FromQuery] string? system = null)
     {
-        var cached = await _cache.GetStringAsync(CacheKeyTree);
+        // 未传 system 时沿用历史缓存键，保持既有测试与外部调用兼容
+        var explicitSystem = !string.IsNullOrWhiteSpace(system);
+        system = NormalizeSystem(system);
+        var cacheKey = explicitSystem ? $"{CacheKeyTree}:{system}" : CacheKeyTree;
+        var cached = await _cache.GetStringAsync(cacheKey);
         if (!string.IsNullOrEmpty(cached))
         {
             var hit = JsonSerializer.Deserialize<List<MenuResponse>>(cached);
             if (hit != null) return ApiResponse<List<MenuResponse>>.Success(hit);
         }
-        var all = _context.Menus.ToList().Select(MapMenu).ToList();
+        var all = _context.Menus.Where(m => m.SystemCode == system).ToList().Select(MapMenu).ToList();
         var tree = BuildTree(all, 0);
-        await _cache.SetStringAsync(CacheKeyTree, JsonSerializer.Serialize(tree), _treeCacheOpt);
+        await _cache.SetStringAsync(cacheKey, JsonSerializer.Serialize(tree), _treeCacheOpt);
         return ApiResponse<List<MenuResponse>>.Success(tree);
     }
 
@@ -83,11 +91,13 @@ public class MenuController : ControllerBase
     /// </summary>
     [HttpGet("my-routes")]
     [Authorize]
-    public async Task<ApiResponse<List<MenuResponse>>> GetMyRoutes()
+    public async Task<ApiResponse<List<MenuResponse>>> GetMyRoutes([FromQuery] string? system = null)
     {
+        system = NormalizeSystem(system);
         var userId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
         var isAdmin = User.IsInRole("admin");
-        var cacheKey = $"umc:menu:routes:{_invalidator.CurrentVersion()}:{userId}";
+        // 缓存键必须按系统隔离，否则业务系统拉到的是 UMC 的菜单树
+        var cacheKey = $"umc:menu:routes:{system}:{_invalidator.CurrentVersion()}:{userId}";
 
         var cached = await _cache.GetStringAsync(cacheKey);
         if (!string.IsNullOrEmpty(cached))
@@ -96,51 +106,24 @@ public class MenuController : ControllerBase
             if (hit != null) return ApiResponse<List<MenuResponse>>.Success(hit);
         }
 
-        var pages = _context.Menus
-            .Where(m => m.Status == 1 && m.Visible && m.MenuType != "F")
-            .OrderBy(m => m.OrderNum)
-            .ToList();
-
-        if (!isAdmin)
-        {
-            var roleIds = _context.UserRoles.Where(ur => ur.UserId == userId)
-                .Select(ur => ur.RoleId).Distinct().ToList();
-            var grantedIds = _context.RoleMenus.Where(rm => roleIds.Contains(rm.RoleId))
-                .Select(rm => rm.MenuId).Distinct().ToHashSet();
-
-            var byId = pages.ToDictionary(m => m.MenuId);
-            var keep = pages.Where(m => grantedIds.Contains(m.MenuId))
-                .Select(m => m.MenuId).ToHashSet();
-
-            // 补全父目录，否则子页面挂在一个看不见的父节点上
-            foreach (var id in keep.ToList())
-            {
-                var parentId = byId[id].ParentId;
-                while (parentId != 0 && byId.TryGetValue(parentId, out var pm) && keep.Add(parentId))
-                    parentId = pm.ParentId;
-            }
-
-            pages = pages.Where(m => keep.Contains(m.MenuId)).ToList();
-        }
-
+        // 与内部菜单端点共用同一裁剪逻辑，避免「UMC 界面看得见、业务系统拿不到」
+        var pages = await _scope.ResolveAsync(system, userId, isAdmin, HttpContext.RequestAborted);
         var tree = BuildTree(pages.Select(MapMenu).ToList(), 0);
-
-        // 剪掉没有任何可见子页面的空目录（如角色只授了父模块）：
-        // 否则侧边栏会出现「点进去什么都没有」的空菜单。
-        tree = PruneEmptyDirectories(tree);
 
         await _cache.SetStringAsync(cacheKey, JsonSerializer.Serialize(tree), _treeCacheOpt);
         return ApiResponse<List<MenuResponse>>.Success(tree);
     }
 
-    private static List<MenuResponse> PruneEmptyDirectories(List<MenuResponse> nodes)
-    {
-        foreach (var node in nodes)
-        {
-            node.Children = PruneEmptyDirectories(node.Children);
-        }
-        return nodes.Where(n => n.MenuType != "M" || n.Children.Count > 0).ToList();
-    }
+    /// <summary>
+    /// 系统代码白名单。未传或未知值一律回落 umc，避免拼出任意缓存键或越权读到别的系统菜单。
+    /// </summary>
+    private static readonly string[] KnownSystems =
+    ["umc", "wms", "mes", "oms", "plm", "fin", "crm", "hrm", "oa"];
+
+    private static string NormalizeSystem(string? system) =>
+        !string.IsNullOrWhiteSpace(system) && KnownSystems.Contains(system.Trim().ToLowerInvariant())
+            ? system.Trim().ToLowerInvariant()
+            : "umc";
 
     /// <summary>获取菜单平铺列表（支持条件筛选）</summary>
     [HttpGet("list")]
@@ -148,9 +131,15 @@ public class MenuController : ControllerBase
     public ApiResponse<List<MenuResponse>> GetList(
         [FromQuery] string? menuName,
         [FromQuery] int? status,
-        [FromQuery] string? menuType)
+        [FromQuery] string? menuType,
+        [FromQuery] string? system = null)
     {
         var query = _context.Menus.AsQueryable();
+        if (system is not null)
+        {
+            var code = NormalizeSystem(system);
+            query = query.Where(m => m.SystemCode == code);
+        }
         if (!string.IsNullOrEmpty(menuName))
             query = query.Where(m => m.MenuName.Contains(menuName));
         if (status.HasValue)
@@ -179,6 +168,7 @@ public class MenuController : ControllerBase
         var menu = new Menu
         {
             ParentId = req.ParentId,
+            SystemCode = NormalizeSystem(req.SystemCode),
             MenuName = req.MenuName,
             MenuType = req.MenuType,
             Path = req.Path,
@@ -205,6 +195,7 @@ public class MenuController : ControllerBase
         var m = _context.Menus.FirstOrDefault(m => m.MenuId == req.MenuId);
         if (m == null) return ApiResponse<MenuResponse>.Fail("菜单不存在", 404);
         m.ParentId = req.ParentId;
+        m.SystemCode = NormalizeSystem(req.SystemCode);
         m.MenuName = req.MenuName;
         m.MenuType = req.MenuType;
         m.Path = req.Path;

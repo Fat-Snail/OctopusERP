@@ -4,6 +4,13 @@ public class Menu
 {
     public long MenuId { get; set; }
     public long ParentId { get; set; }
+
+    /// <summary>
+    /// 所属系统：umc / wms / mes / oms / plm / fin / crm / hrm / oa。
+    /// 默认 umc 保证历史数据与 UMC 自身菜单行为不变。
+    /// </summary>
+    public string SystemCode { get; set; } = "umc";
+
     public string MenuName { get; set; } = string.Empty;
     public string MenuType { get; set; } = "C"; // M=目录 C=菜单 F=按钮
     public string Path { get; set; } = string.Empty;

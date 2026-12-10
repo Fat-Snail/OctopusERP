@@ -80,6 +80,13 @@ builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
     "WMS"));
 // V2：UMC 数据范围/字段策略短时缓存（诊断端点回源用，失败不缓存）
 builder.Services.AddSingleton<OctopusWMS.Api.Services.UmcPolicyCache>();
+// MENU_UPGRADE_PLAN P1：UMC 下发菜单（失败回退本地，不锁死用户）
+builder.Services.AddSingleton<OctopusCommon.Services.UmcMenuCache>();
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcMenuService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcMenuService>>(),
+    "WMS"));
 builder.Services.AddScoped<WebhookSender>();
 
 // 限流：固定窗口 100次/分钟/IP

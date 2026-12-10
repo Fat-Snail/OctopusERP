@@ -213,10 +213,33 @@ public class RoleController : ControllerBase
         var r = _context.Roles.FirstOrDefault(r => r.RoleId == req.RoleId);
         if (r == null) return ApiResponse<object?>.Fail("角色不存在", 404);
 
-        var old = _context.RoleMenus.Where(rm => rm.RoleId == req.RoleId).ToList();
-        _context.RoleMenus.RemoveRange(old);
+        // 按系统局部替换：前端角色弹窗切换系统时，只提交当前系统的菜单。
+        // 若把其它系统的授权一起清掉，用户配完 WMS 会发现 UMC 自己进不去了。
+        var menuIdsBySystem = _context.Menus.ToDictionary(m => m.MenuId, m => m.SystemCode);
+        if (string.IsNullOrWhiteSpace(req.SystemCode))
+        {
+            // 兼容旧调用：全量替换
+            var old = _context.RoleMenus.Where(rm => rm.RoleId == req.RoleId).ToList();
+            _context.RoleMenus.RemoveRange(old);
+        }
+        else
+        {
+            var code = req.SystemCode.Trim().ToLowerInvariant();
+            var idsInSystem = menuIdsBySystem.Where(kv => kv.Value == code)
+                .Select(kv => kv.Key).ToHashSet();
+            var old = _context.RoleMenus.Where(rm => rm.RoleId == req.RoleId
+                && idsInSystem.Contains(rm.MenuId)).ToList();
+            _context.RoleMenus.RemoveRange(old);
+        }
+
         foreach (var menuId in req.MenuIds.Distinct())
+        {
+            // 防跨系统注入：提交的菜单必须存在，且传了 system 时必须属于该系统
+            if (!menuIdsBySystem.TryGetValue(menuId, out var sc)) continue;
+            if (!string.IsNullOrWhiteSpace(req.SystemCode)
+                && sc != req.SystemCode.Trim().ToLowerInvariant()) continue;
             _context.RoleMenus.Add(new RoleMenu { RoleId = req.RoleId, MenuId = menuId });
+        }
         _context.SaveChanges();
         InvalidateRoleUsers(r.RoleId);
         _menuCache.Invalidate();

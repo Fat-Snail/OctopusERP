@@ -19,6 +19,29 @@ const submitError = ref('')
 const menuTree = ref<MenuResponse[]>([])
 const selectedMenuIds = ref<number[]>([])
 const bindingRoleId = ref(0)
+const menuSystem = ref('umc')
+// 各系统的树缓存：切换系统时勾选状态仍由 selectedMenuIds 全量保留
+const menuTreeCache = ref<Record<string, MenuResponse[]>>({})
+
+const systemOptions = [
+  { value: 'umc', label: 'UMC 用户中心' },
+  { value: 'wms', label: 'WMS 仓储' },
+  { value: 'oa', label: 'OA 办公' },
+  { value: 'mes', label: 'MES 制造' },
+  { value: 'oms', label: 'OMS 订单' },
+  { value: 'plm', label: 'PLM 产品' },
+  { value: 'fin', label: 'FIN 财务' },
+  { value: 'crm', label: 'CRM 客户' },
+  { value: 'hrm', label: 'HRM 人力' },
+]
+
+async function loadMenuTree() {
+  const code = menuSystem.value
+  if (!menuTreeCache.value[code]) {
+    menuTreeCache.value[code] = await get<MenuResponse[]>(`/system/menu/tree?system=${code}`)
+  }
+  menuTree.value = menuTreeCache.value[code]
+}
 
 interface RoleForm {
   roleId?: number
@@ -103,17 +126,21 @@ async function handleBatchDelete() {
 }
 
 async function openMenuDialog(row: RoleResponse) {
-  if (!menuTree.value.length) {
-    const data = await get<MenuResponse[]>('/system/menu/tree')
-    menuTree.value = data
-  }
   bindingRoleId.value = row.roleId
   selectedMenuIds.value = [...(row.menuIds ?? [])]
+  menuSystem.value = 'umc'
+  menuTreeCache.value = {}
+  await loadMenuTree()
   menuDialogOpen.value = true
 }
 
 async function handleBindMenus() {
-  await post('/system/role/menu', { roleId: bindingRoleId.value, menuIds: selectedMenuIds.value })
+  // 只提交当前系统的授权；后端按 systemCode 局部替换，其它系统不受影响
+  await post('/system/role/menu', {
+    roleId: bindingRoleId.value,
+    menuIds: selectedMenuIds.value,
+    systemCode: menuSystem.value,
+  })
   menuDialogOpen.value = false
   loadRoles()
 }
@@ -233,6 +260,13 @@ onMounted(loadRoles)
   <Dialog v-model:open="menuDialogOpen">
     <DialogContent class="w-[480px]">
       <DialogHeader><DialogTitle>分配菜单权限</DialogTitle></DialogHeader>
+      <div class="flex items-center gap-2 mb-2">
+        <span class="text-[12px] text-muted-foreground">所属系统</span>
+        <select v-model="menuSystem" class="h-7 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring" @change="loadMenuTree">
+          <option v-for="opt in systemOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+        </select>
+        <span class="text-[11px] text-muted-foreground ml-auto">切换系统不会清除其它系统的勾选</span>
+      </div>
       <div class="max-h-[400px] overflow-y-auto border border-border rounded-[var(--radius)] py-1">
         <label
           v-for="node in flattenMenus(menuTree)"

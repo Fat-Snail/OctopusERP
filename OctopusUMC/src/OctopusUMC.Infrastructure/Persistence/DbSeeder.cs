@@ -14,6 +14,10 @@ public static class DbSeeder
 
         // 服装行业身份种子：幂等(以 DeptId=100 为 marker)，每次启动都尝试补齐
         SeedGarmentIdentity(context);
+
+        // 业务系统菜单登记（MENU_UPGRADE_PLAN P0）：8 个系统的菜单与权限码，
+        // 按 SystemCode 隔离，每个系统以根节点 MenuId 为 marker，幂等补齐
+        BusinessMenuSeeder.Seed(context);
     }
 
     private static void SeedMainData(ApplicationDbContext context)

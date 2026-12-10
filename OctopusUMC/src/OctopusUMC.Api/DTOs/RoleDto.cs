@@ -45,6 +45,12 @@ public class RoleMenuRequest
 {
     public long RoleId { get; set; }
     public List<long> MenuIds { get; set; } = new();
+
+    /// <summary>
+    /// 要替换的系统。留空 = 全量替换（兼容旧调用）；
+    /// 传值时只替换该系统的授权，其它系统保持不变。
+    /// </summary>
+    public string? SystemCode { get; set; }
 }
 
 /// <summary>角色绑定数据权限请求</summary>

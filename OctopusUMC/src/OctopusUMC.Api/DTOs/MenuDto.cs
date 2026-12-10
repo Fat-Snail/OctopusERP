@@ -5,6 +5,8 @@ public class MenuResponse
 {
     public long MenuId { get; set; }
     public long ParentId { get; set; }
+    /// <summary>所属系统：umc/wms/mes/oms/plm/fin/crm/hrm/oa</summary>
+    public string SystemCode { get; set; } = "umc";
     public string MenuName { get; set; } = string.Empty;
     public string MenuType { get; set; } = "C";
     public string Path { get; set; } = string.Empty;
@@ -23,6 +25,7 @@ public class MenuResponse
 public class CreateMenuRequest
 {
     public long ParentId { get; set; }
+    public string SystemCode { get; set; } = "umc";
     public string MenuName { get; set; } = string.Empty;
     public string MenuType { get; set; } = "C";
     public string Path { get; set; } = string.Empty;
@@ -41,6 +44,7 @@ public class UpdateMenuRequest
 {
     public long MenuId { get; set; }
     public long ParentId { get; set; }
+    public string SystemCode { get; set; } = "umc";
     public string MenuName { get; set; } = string.Empty;
     public string MenuType { get; set; } = "C";
     public string Path { get; set; } = string.Empty;

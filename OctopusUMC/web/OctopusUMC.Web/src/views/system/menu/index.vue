@@ -13,11 +13,25 @@ const menuTreeForSelect = ref<MenuResponse[]>([])
 const dialogOpen = ref(false)
 const isEdit = ref(false)
 const submitError = ref('')
-const query = reactive({ menuName: '' })
+const query = reactive({ menuName: '', systemCode: 'umc' })
+
+// 与后端 MenuController.KnownSystems 保持一致
+const systemOptions = [
+  { value: 'umc', label: 'UMC 用户中心' },
+  { value: 'wms', label: 'WMS 仓储' },
+  { value: 'oa', label: 'OA 办公' },
+  { value: 'mes', label: 'MES 制造' },
+  { value: 'oms', label: 'OMS 订单' },
+  { value: 'plm', label: 'PLM 产品' },
+  { value: 'fin', label: 'FIN 财务' },
+  { value: 'crm', label: 'CRM 客户' },
+  { value: 'hrm', label: 'HRM 人力' },
+]
 
 interface MenuForm {
   menuId?: number
   parentId: number
+  systemCode: string
   menuName: string
   menuType: 'M' | 'C' | 'F'
   path: string
@@ -29,23 +43,23 @@ interface MenuForm {
 }
 
 const formData = reactive<MenuForm>({
-  parentId: 0, menuName: '', menuType: 'C', path: '', component: '', permission: '', icon: '', orderNum: 0, status: 1,
+  parentId: 0, systemCode: 'umc', menuName: '', menuType: 'C', path: '', component: '', permission: '', icon: '', orderNum: 0, status: 1,
 })
 
 async function loadMenus() {
   loading.value = true
   try {
-    const data = await get<MenuResponse[]>('/system/menu/tree')
+    const data = await get<MenuResponse[]>(`/system/menu/tree?system=${query.systemCode}`)
     menuTree.value = data
     menuTreeForSelect.value = data
   } finally { loading.value = false }
 }
 
-function resetQuery() { query.menuName = ''; loadMenus() }
+function resetQuery() { query.menuName = ''; query.systemCode = 'umc'; loadMenus() }
 
 function openAdd(parentId = 0) {
   isEdit.value = false
-  Object.assign(formData, { parentId, menuName: '', menuType: 'C', path: '', component: '', permission: '', icon: '', orderNum: 0, status: 1 })
+  Object.assign(formData, { parentId, systemCode: query.systemCode, menuName: '', menuType: 'C', path: '', component: '', permission: '', icon: '', orderNum: 0, status: 1 })
   delete formData.menuId
   submitError.value = ''
   dialogOpen.value = true
@@ -54,7 +68,7 @@ function openAdd(parentId = 0) {
 function openEdit(row: MenuResponse) {
   isEdit.value = true
   Object.assign(formData, {
-    menuId: row.menuId, parentId: row.parentId, menuName: row.menuName, menuType: row.menuType,
+    menuId: row.menuId, parentId: row.parentId, systemCode: row.systemCode, menuName: row.menuName, menuType: row.menuType,
     path: row.path ?? '', component: row.component ?? '', permission: row.permission ?? '',
     icon: row.icon ?? '', orderNum: row.orderNum, status: row.status,
   })
@@ -113,6 +127,12 @@ onMounted(loadMenus)
   <div class="bg-card border border-border rounded-lg overflow-hidden">
     <div class="flex items-center gap-2 px-4 py-3 border-b border-border">
       <div class="flex items-center gap-1.5">
+        <span class="text-[12px] text-muted-foreground">所属系统</span>
+        <select v-model="query.systemCode" class="h-7 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring" @change="loadMenus">
+          <option v-for="opt in systemOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+        </select>
+      </div>
+      <div class="flex items-center gap-1.5">
         <span class="text-[12px] text-muted-foreground">菜单名称</span>
         <input v-model="query.menuName" placeholder="菜单名称" class="h-7 w-[160px] px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring" />
       </div>
@@ -165,7 +185,13 @@ onMounted(loadMenus)
     <DialogContent class="w-[560px]">
       <DialogHeader><DialogTitle>{{ isEdit ? '编辑菜单' : '新增菜单' }}</DialogTitle></DialogHeader>
       <div class="grid grid-cols-2 gap-3 py-2">
-        <div class="col-span-2">
+        <div>
+          <label class="block text-[12px] font-medium text-foreground mb-1">所属系统</label>
+          <select v-model="formData.systemCode" :disabled="isEdit" class="w-full h-8 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60">
+            <option v-for="opt in systemOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </div>
+        <div>
           <label class="block text-[12px] font-medium text-foreground mb-1">上级菜单</label>
           <select v-model="formData.parentId" class="w-full h-8 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring">
             <option :value="0">顶级菜单</option>

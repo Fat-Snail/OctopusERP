@@ -117,6 +117,7 @@ export interface UpdateRoleRequest extends CreateRoleRequest {
 export interface MenuResponse {
   menuId: number
   parentId: number
+  systemCode?: string
   menuName: string
   menuType: MenuType
   path: string
@@ -133,6 +134,7 @@ export interface MenuResponse {
 
 export interface CreateMenuRequest {
   parentId: number
+  systemCode?: string
   menuName: string
   menuType: MenuType
   path: string
