@@ -16,6 +16,16 @@ public sealed record UmcUserSnapshot(
     int Status,
     string UserType);
 
+/// <summary>UMC 生效权限策略快照（行级范围 + 字段级权限）。</summary>
+public sealed record UmcEffectivePolicy(
+    long UserId,
+    int Scope,
+    bool All,
+    bool OnlySelf,
+    List<long> DeptIds,
+    bool CanViewSensitive,
+    string FieldsMode);
+
 /// <summary>
 /// 各子系统共用的 UMC 用户查询客户端（ADR-010：UMC 是唯一用户主数据源）。
 ///
@@ -121,6 +131,64 @@ public sealed class UmcUserService
             CrossSystemStatus.Record(_source, "UMC", ex.Message, DateTimeOffset.UtcNow);
             _logger.LogWarning(ex, "[CrossSystem] UMC 用户批量不可达，显示未知用户");
             return [];
+        }
+    }
+
+    /// <summary>
+    /// 查询指定 UMC 用户的生效权限策略（数据范围 + 字段权限）。
+    /// 失败一律返回 null 让调用方降级到「只读诊断」，绝不阻塞业务列表。
+    /// </summary>
+    public async Task<UmcEffectivePolicy?> GetEffectivePolicyAsync(long userId, CancellationToken ct = default)
+    {
+        if (userId <= 0) return null;
+
+        var secret = _config[InternalApiSecret.ConfigKey];
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            var error = $"未配置 {InternalApiSecret.ConfigKey}";
+            CrossSystemStatus.Record(_source, "UMC", error, DateTimeOffset.UtcNow);
+            _logger.LogWarning("[CrossSystem] {Source} → UMC 策略跳过：{Error}", _source, error);
+            return null;
+        }
+
+        try
+        {
+            var client = _factory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(3);
+            var body = JsonSerializer.Serialize(new { userId });
+            using var req = new HttpRequestMessage(HttpMethod.Post, BaseUrl + "/api/internal/users/effective-policy")
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            };
+            req.Headers.Add("X-Internal-Secret", secret);
+
+            using var resp = await client.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var error = $"HTTP {(int)resp.StatusCode}";
+                CrossSystemStatus.Record(_source, "UMC", error, DateTimeOffset.UtcNow);
+                _logger.LogWarning("[CrossSystem] UMC 策略返回 {Error}", error);
+                return null;
+            }
+
+            var json = await resp.Content.ReadAsStringAsync(ct);
+            var wrapper = JsonSerializer.Deserialize<Wrapper<UmcEffectivePolicy>>(json, JsonOpts);
+            if (wrapper is null || wrapper.Code != 200 || wrapper.Data is null)
+            {
+                var error = wrapper?.Msg ?? "响应格式无效";
+                CrossSystemStatus.Record(_source, "UMC", error, DateTimeOffset.UtcNow);
+                _logger.LogWarning("[CrossSystem] UMC 策略失败：{Error}", error);
+                return null;
+            }
+
+            CrossSystemStatus.Record(_source, "UMC", null, DateTimeOffset.UtcNow);
+            return wrapper.Data;
+        }
+        catch (Exception ex)
+        {
+            CrossSystemStatus.Record(_source, "UMC", ex.Message, DateTimeOffset.UtcNow);
+            _logger.LogWarning(ex, "[CrossSystem] UMC 策略不可达，降级为本地只读诊断");
+            return null;
         }
     }
 

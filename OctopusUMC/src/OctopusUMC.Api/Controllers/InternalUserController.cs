@@ -6,6 +6,7 @@ using OctopusUMC.Api.Services;
 using OctopusUMC.Core.Domain.Entities;
 using OctopusUMC.Infrastructure.Persistence;
 using OctopusCommon.Security;
+using System.Security.Claims;
 
 namespace OctopusUMC.Api.Controllers;
 
@@ -28,7 +29,9 @@ public class InternalUserController(
     KeycloakSyncService keycloak,
     IConfiguration config,
     IHostEnvironment env,
-    ILogger<InternalUserController> logger) : ControllerBase
+    ILogger<InternalUserController> logger,
+    DataScopeService dataScope,
+    SensitiveFieldService sensitive) : ControllerBase
 {
     /// <summary>
     /// 解析内部密钥。**fail-closed**：非 Development/Test 且未配置时返回 null，
@@ -93,6 +96,75 @@ public class InternalUserController(
         }
 
         return ApiResponse<List<InternalUserDto>>.Success(users, "ok");
+    }
+
+    /// <summary>
+    /// 查询指定 UMC 用户的生效权限策略（数据范围 + 字段权限）。
+    /// 供 WMS 等下游把「只读诊断」换成 UMC 的真实策略；仍用内部密钥鉴权，
+    /// 调用方必须传真实终端用户 ID，不能传服务账号，否则拿到的将是全量范围。
+    /// </summary>
+    [HttpPost("effective-policy")]
+    public async Task<ApiResponse<InternalEffectivePolicyDto>> GetEffectivePolicy(
+        [FromBody] InternalEffectivePolicyRequest req, CancellationToken ct)
+    {
+        if (SharedSecret is null)
+            return ApiResponse<InternalEffectivePolicyDto>.Fail(NotConfigured, 401);
+        if (!Authorized())
+            return ApiResponse<InternalEffectivePolicyDto>.Fail("无权访问", 401);
+        if (req is null || req.UserId <= 0)
+            return ApiResponse<InternalEffectivePolicyDto>.Fail("用户 ID 无效", 400);
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == req.UserId, ct);
+        if (user is null)
+            return ApiResponse<InternalEffectivePolicyDto>.Fail("用户不存在", 404);
+
+        var principal = await BuildPrincipalAsync(user, ct);
+        var scope = await dataScope.ResolveAsync(principal, ct);
+        return ApiResponse<InternalEffectivePolicyDto>.Success(new InternalEffectivePolicyDto
+        {
+            UserId = user.UserId,
+            Scope = scope.Scope,
+            All = scope.All,
+            OnlySelf = scope.OnlySelf,
+            DeptIds = scope.DeptIds.OrderBy(x => x).ToList(),
+            CanViewSensitive = sensitive.CanViewSensitive(principal),
+        });
+    }
+
+    /// <summary>按 UMC 现行规则重建用户 principal，权限 claim 与登录/Token 派生保持一致。</summary>
+    private async Task<ClaimsPrincipal> BuildPrincipalAsync(User user, CancellationToken ct)
+    {
+        var roles = await (from ur in db.UserRoles.AsNoTracking()
+                           join r in db.Roles.AsNoTracking() on ur.RoleId equals r.RoleId
+                           where ur.UserId == user.UserId
+                           select r).ToListAsync(ct);
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, user.UserId.ToString()),
+            new(ClaimTypes.Name, user.UserName),
+        };
+        foreach (var role in roles) claims.Add(new(ClaimTypes.Role, role.RoleKey));
+
+        List<string> permissions;
+        if (roles.Any(r => r.RoleKey == "admin"))
+        {
+            permissions = ["*:*:*"];
+        }
+        else
+        {
+            var roleIds = roles.Select(r => r.RoleId).ToList();
+            var menuIds = await db.RoleMenus.AsNoTracking()
+                .Where(rm => roleIds.Contains(rm.RoleId))
+                .Select(rm => rm.MenuId).Distinct().ToListAsync(ct);
+            permissions = await db.Menus.AsNoTracking()
+                .Where(m => menuIds.Contains(m.MenuId) && m.MenuType != "M"
+                            && m.Permission != null && m.Permission != "")
+                .Select(m => m.Permission!).Distinct().ToListAsync(ct);
+        }
+        foreach (var permission in permissions) claims.Add(new("permission", permission));
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "InternalPolicy"));
     }
 
     /// <summary>零售域邀请注册：在 UMC 建号并同步到 Keycloak</summary>

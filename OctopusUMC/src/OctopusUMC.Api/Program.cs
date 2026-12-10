@@ -193,6 +193,8 @@ builder.Services.AddScoped<OctopusUMC.Api.Services.KeycloakGroupService>();
 builder.Services.AddScoped<OctopusUMC.Api.Services.MenuCacheInvalidator>();
 // 数据权限（Role.DataScope → 行级过滤）
 builder.Services.AddScoped<OctopusUMC.Api.Services.DataScopeService>();
+// 字段级权限（敏感字段按 permission claim 脱敏）
+builder.Services.AddSingleton<OctopusUMC.Api.Services.SensitiveFieldService>();
 
 // SMTP 邮件服务
 builder.Services.Configure<OctopusUMC.Api.Services.EmailSettings>(

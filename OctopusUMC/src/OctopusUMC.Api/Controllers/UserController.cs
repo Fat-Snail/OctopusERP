@@ -22,6 +22,7 @@ public class UserController : ControllerBase
     private readonly MenuCacheInvalidator _menuCache;
     private readonly KeycloakDeptSyncDispatcher _keycloakDepts;
     private readonly DataScopeService _dataScope;
+    private readonly SensitiveFieldService _sensitive;
 
     public UserController(
         ApplicationDbContext context,
@@ -31,7 +32,8 @@ public class UserController : ControllerBase
         IDistributedCache cache,
         MenuCacheInvalidator menuCache,
         DataScopeService dataScope,
-        KeycloakDeptSyncDispatcher keycloakDepts)
+        KeycloakDeptSyncDispatcher keycloakDepts,
+        SensitiveFieldService sensitive)
     {
         _context = context;
         _syncService = syncService;
@@ -41,6 +43,7 @@ public class UserController : ControllerBase
         _menuCache = menuCache;
         _dataScope = dataScope;
         _keycloakDepts = keycloakDepts;
+        _sensitive = sensitive;
     }
 
     private async Task SyncUserToOAAsync(User user)
@@ -87,8 +90,8 @@ public class UserController : ControllerBase
             UserId = u.UserId,
             UserName = u.UserName,
             NickName = u.NickName,
-            Email = u.Email,
-            PhoneNumber = u.PhoneNumber,
+            Email = _sensitive.MaskEmail(u.Email, User),
+            PhoneNumber = _sensitive.MaskPhone(u.PhoneNumber, User),
             Sex = u.Sex,
             Avatar = u.Avatar,
             Status = u.Status,
@@ -103,8 +106,20 @@ public class UserController : ControllerBase
             Remark = u.Remark,
             UserType = u.UserType,
             Source = u.Source,
-            KcSub = u.KcSub,
+            KcSub = _sensitive.MaskKcSub(u.KcSub, User),
         };
+    }
+
+    /// <summary>按数据权限裁剪用户查询（列表与导出共用同一口径）。</summary>
+    private IQueryable<User> ApplyDataScope(IQueryable<User> query, DataScopeResult scope)
+    {
+        if (scope.All) return query;
+        if (scope.OnlySelf) return query.Where(u => u.UserId == scope.UserId);
+        var deptIds = scope.DeptIds;
+        var scopedUserIds = _context.UserDepts
+            .Where(ud => deptIds.Contains(ud.DeptId))
+            .Select(ud => ud.UserId);
+        return query.Where(u => scopedUserIds.Contains(u.UserId));
     }
 
     /// <summary>分页查询用户列表</summary>
@@ -123,22 +138,7 @@ public class UserController : ControllerBase
         var query = _context.Users.AsQueryable();
 
         // 数据权限（Role.DataScope）：非管理员只能看到授权范围内的用户
-        var scope = await _dataScope.ResolveAsync(User);
-        if (!scope.All)
-        {
-            if (scope.OnlySelf)
-            {
-                query = query.Where(u => u.UserId == scope.UserId);
-            }
-            else
-            {
-                var deptIds = scope.DeptIds;
-                var scopedUserIds = _context.UserDepts
-                    .Where(ud => deptIds.Contains(ud.DeptId))
-                    .Select(ud => ud.UserId);
-                query = query.Where(u => scopedUserIds.Contains(u.UserId));
-            }
-        }
+        query = ApplyDataScope(query, await _dataScope.ResolveAsync(User));
         // ADR-010：员工与零售客户在同一张表，必须能按类型/来源分开看
         if (!string.IsNullOrEmpty(userType))
             query = query.Where(u => u.UserType == userType);
@@ -174,13 +174,8 @@ public class UserController : ControllerBase
         if (u == null) return ApiResponse<UserResponse>.Fail("用户不存在", 404);
 
         // 数据权限：越权访问他人详情一律拒绝（不是仅隐藏列表）
-        var scope = await _dataScope.ResolveAsync(User);
-        if (!scope.All && !(scope.OnlySelf && u.UserId == scope.UserId))
-        {
-            if (scope.OnlySelf) return ApiResponse<UserResponse>.Fail("无权查看该用户", 403);
-            var inScope = _context.UserDepts.Any(ud => ud.UserId == u.UserId && scope.DeptIds.Contains(ud.DeptId));
-            if (!inScope) return ApiResponse<UserResponse>.Fail("无权查看该用户", 403);
-        }
+        if (!await _dataScope.CanAccessUserAsync(id, User))
+            return ApiResponse<UserResponse>.Fail("无权查看该用户", 403);
         return ApiResponse<UserResponse>.Success(MapUser(u));
     }
 
@@ -190,6 +185,15 @@ public class UserController : ControllerBase
     [HttpPost]
     public async Task<ApiResponse<UserResponse>> Create([FromBody] CreateUserRequest req)
     {
+        var scope = await _dataScope.ResolveAsync(User);
+        if (!scope.All)
+        {
+            if (req.DeptIds.Count == 0 || req.DeptIds.Any(id => !scope.DeptIds.Contains(id)))
+                return ApiResponse<UserResponse>.Fail("无权在指定部门下创建用户", 403);
+            if (!await _dataScope.CanAssignRolesAsync(req.RoleIds, User))
+                return ApiResponse<UserResponse>.Fail("只有超级管理员可以授予超级管理员角色", 403);
+        }
+
         if (_context.Users.Any(u => u.UserName == req.UserName))
             return ApiResponse<UserResponse>.Fail("用户名已存在");
 
@@ -243,6 +247,17 @@ public class UserController : ControllerBase
     [HttpPut]
     public async Task<ApiResponse<UserResponse>> Update([FromBody] UpdateUserRequest req)
     {
+        if (!await _dataScope.CanAccessUserAsync(req.UserId, User))
+            return ApiResponse<UserResponse>.Fail("无权修改该用户", 403);
+        var scope = await _dataScope.ResolveAsync(User);
+        if (!scope.All)
+        {
+            if (req.DeptIds.Any(id => !scope.DeptIds.Contains(id)))
+                return ApiResponse<UserResponse>.Fail("无权将用户放到指定部门", 403);
+            if (!await _dataScope.CanAssignRolesAsync(req.RoleIds, User))
+                return ApiResponse<UserResponse>.Fail("只有超级管理员可以授予超级管理员角色", 403);
+        }
+
         var u = _context.Users.FirstOrDefault(u => u.UserId == req.UserId);
         if (u == null) return ApiResponse<UserResponse>.Fail("用户不存在", 404);
 
@@ -288,9 +303,16 @@ public class UserController : ControllerBase
     [HasPermission("system:user:delete")]
     [Log("用户管理-删除")]
     [HttpDelete("{ids}")]
-    public ApiResponse<object?> Delete(string ids)
+    public async Task<ApiResponse<object?>> Delete(string ids)
     {
         var idList = ids.Split(',').Select(long.Parse).ToList();
+        var scope = await _dataScope.ResolveAsync(User);
+        if (!scope.All)
+        {
+            foreach (var id in idList)
+                if (!await _dataScope.CanAccessUserAsync(id, scope))
+                    return ApiResponse<object?>.Fail("无权删除指定用户", 403);
+        }
         var items = _context.Users.Where(u => idList.Contains(u.UserId)).ToList();
         if (items.Count == 0)
             return ApiResponse<object?>.Fail("未找到用户", 404);
@@ -314,6 +336,8 @@ public class UserController : ControllerBase
     [HttpPut("status")]
     public async Task<ApiResponse<object?>> UpdateStatus([FromBody] UpdateStatusRequest req)
     {
+        if (!await _dataScope.CanAccessUserAsync(req.UserId, User))
+            return ApiResponse<object?>.Fail("无权修改该用户", 403);
         var u = _context.Users.FirstOrDefault(u => u.UserId == req.UserId);
         if (u == null) return ApiResponse<object?>.Fail("用户不存在", 404);
         u.Status = req.Status;
@@ -326,12 +350,14 @@ public class UserController : ControllerBase
     /// <summary>重置用户密码</summary>
     [HasPermission("system:user:resetPwd")]
     [HttpPut("resetPwd")]
-    public ApiResponse<object?> ResetPassword([FromBody] ResetPasswordRequest req)
+    public async Task<ApiResponse<object?>> ResetPassword([FromBody] ResetPasswordRequest req)
     {
         // ⚠️ 必须校验：不校验会把 BCrypt("") 写进库，等于给该账号开了空密码登录后门
         if (string.IsNullOrWhiteSpace(req.NewPassword) || req.NewPassword.Length < 8)
             return ApiResponse<object?>.Fail("密码至少 8 位", 400);
 
+        if (!await _dataScope.CanAccessUserAsync(req.UserId, User))
+            return ApiResponse<object?>.Fail("无权重置该用户密码", 403);
         var u = _context.Users.FirstOrDefault(u => u.UserId == req.UserId);
         if (u == null) return ApiResponse<object?>.Fail("用户不存在", 404);
         u.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword);
@@ -344,8 +370,10 @@ public class UserController : ControllerBase
     /// <summary>查询用户已绑定角色</summary>
     [HttpGet("authRole/{userId:long}")]
     [HasPermission("system:user:list")]
-    public ApiResponse<object> GetAuthRole(long userId)
+    public async Task<ApiResponse<object>> GetAuthRole(long userId)
     {
+        if (!await _dataScope.CanAccessUserAsync(userId, User))
+            return ApiResponse<object>.Fail("无权查看该用户角色", 403);
         var u = _context.Users.FirstOrDefault(u => u.UserId == userId);
         if (u == null) return ApiResponse<object>.Fail("用户不存在", 404);
 
@@ -376,8 +404,10 @@ public class UserController : ControllerBase
     /// <summary>用户绑定角色</summary>
     [HasPermission("system:user:edit")]
     [HttpPut("authRole")]
-    public ApiResponse<object?> BindRoles([FromQuery] long userId, [FromQuery] string roleIds)
+    public async Task<ApiResponse<object?>> BindRoles([FromQuery] long userId, [FromQuery] string roleIds)
     {
+        if (!await _dataScope.CanAccessUserAsync(userId, User))
+            return ApiResponse<object?>.Fail("无权修改该用户角色", 403);
         var u = _context.Users.FirstOrDefault(u => u.UserId == userId);
         if (u == null) return ApiResponse<object?>.Fail("用户不存在", 404);
 
@@ -391,11 +421,9 @@ public class UserController : ControllerBase
         }
         idList = idList.Distinct().ToList();
 
-        // 安全：只有 admin 本人可授予 admin 角色；否则任何有 user:edit 的角色都能给自己提权
-        var adminRoleIds = _context.Roles.Where(r => r.RoleKey == "admin" || r.RoleId == 1)
-            .Select(r => r.RoleId).ToList();
-        if (idList.Any(id => adminRoleIds.Contains(id)) && !User.IsInRole("admin"))
-            return ApiResponse<object?>.Fail("只有超级管理员可以授予超级管理员角色");
+        // 安全：只有 admin 数据范围内的人才可授予 admin 角色
+        if (!await _dataScope.CanAssignRolesAsync(idList, User))
+            return ApiResponse<object?>.Fail("只有超级管理员可以授予超级管理员角色", 403);
 
         var validIds = _context.Roles.Where(r => idList.Contains(r.RoleId)).Select(r => r.RoleId).ToList();
         if (idList.Any(id => !validIds.Contains(id)))
@@ -415,13 +443,14 @@ public class UserController : ControllerBase
     /// <summary>导出用户列表为 Excel</summary>
     [HasPermission("system:user:export")]
     [HttpGet("export")]
-    public IActionResult Export(
+    public async Task<IActionResult> Export(
         [FromQuery] string? userName,
         [FromQuery] string? phoneNumber,
         [FromQuery] int? status,
         [FromQuery] long? deptId)
     {
-        var query = _context.Users.AsQueryable();
+        // 数据权限：导出必须与列表同口径，否则列表仅本人、导出却能带走全量通讯录
+        var query = ApplyDataScope(_context.Users.AsQueryable(), await _dataScope.ResolveAsync(User));
         if (!string.IsNullOrEmpty(userName))
             query = query.Where(u => u.UserName.Contains(userName));
         if (!string.IsNullOrEmpty(phoneNumber))
@@ -595,8 +624,10 @@ public class UserController : ControllerBase
     /// </remarks>
     [HttpGet("{userId:long}/depts")]
     [HasPermission("system:user:list")]
-    public ApiResponse<object> GetUserDepts(long userId)
+    public async Task<ApiResponse<object>> GetUserDepts(long userId)
     {
+        if (!await _dataScope.CanAccessUserAsync(userId, User))
+            return ApiResponse<object>.Fail("无权查看该用户任职信息", 403);
         var u = _context.Users.FirstOrDefault(u => u.UserId == userId);
         if (u == null) return ApiResponse<object>.Fail("用户不存在", 404);
 

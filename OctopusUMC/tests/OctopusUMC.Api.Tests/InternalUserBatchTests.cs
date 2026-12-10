@@ -169,6 +169,87 @@ public class InternalUserBatchTests : IClassFixture<InternalUserApiFactory>
         called.Should().BeFalse("没有内部密钥时不能带着默认值去调 UMC");
     }
 
+    // ── 权限策略对外暴露（WMS 等下游替换只读诊断） ──────────
+
+    private static async Task<(HttpStatusCode Status, string Body)> PostPolicyAsync(
+        HttpClient client, object body, string? secret)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/internal/users/effective-policy")
+        {
+            Content = JsonContent.Create(body),
+        };
+        if (secret is not null) req.Headers.Add("X-Internal-Secret", secret);
+        var resp = await client.SendAsync(req);
+        return (resp.StatusCode, await resp.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Policy_Admin_IsAll_WithSensitiveView()
+    {
+        var (status, json) = await PostPolicyAsync(_client, new { userId = 1L }, Secret);
+        status.Should().Be(HttpStatusCode.OK);
+        var response = JsonSerializer.Deserialize<ApiResponse<InternalEffectivePolicyDto>>(json, JsonOpts)!;
+        response.Code.Should().Be(200, response.Msg);
+        response.Data!.All.Should().BeTrue();
+        response.Data.CanViewSensitive.Should().BeTrue();
+        response.Data.FieldsMode.Should().Be("full");
+    }
+
+    [Fact]
+    public async Task Policy_Editor_IsDeptScope_WithoutSensitiveView()
+    {
+        var (_, json) = await PostPolicyAsync(_client, new { userId = 5L }, Secret);
+        var response = JsonSerializer.Deserialize<ApiResponse<InternalEffectivePolicyDto>>(json, JsonOpts)!;
+        response.Code.Should().Be(200, response.Msg);
+        response.Data!.Scope.Should().Be(3);
+        response.Data.All.Should().BeFalse();
+        response.Data.DeptIds.Should().Contain(5L);
+        response.Data.CanViewSensitive.Should().BeFalse();
+        response.Data.FieldsMode.Should().Be("masked");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-the-right-secret")]
+    public async Task Policy_WithoutValidSecret_IsRejected(string? secret)
+    {
+        var (status, json) = await PostPolicyAsync(_client, new { userId = 1L }, secret);
+        status.Should().Be(HttpStatusCode.OK, "内部接口沿用 200 + code 的响应包装");
+        var response = JsonSerializer.Deserialize<ApiResponse<InternalEffectivePolicyDto>>(json, JsonOpts)!;
+        response.Code.Should().Be(401);
+    }
+
+    [Fact]
+    public async Task SharedClient_ParsesPolicy_AndSendsSecret()
+    {
+        string? seenHeader = null;
+        string? seenPath = null;
+        var handler = new StubHandler(req =>
+        {
+            seenHeader = req.Headers.GetValues("X-Internal-Secret").FirstOrDefault();
+            seenPath = req.RequestUri?.AbsolutePath;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"code":200,"msg":"ok","data":{"userId":5,"scope":3,"all":false,"onlySelf":false,"deptIds":[5],"canViewSensitive":false,"fieldsMode":"masked"}}""",
+                    Encoding.UTF8, "application/json"),
+            };
+        });
+        var service = new UmcUserService(
+            new StubFactory(handler), Config("http://umc.test:5001"),
+            NullLogger<UmcUserService>.Instance, "POLICY-TEST");
+
+        var policy = await service.GetEffectivePolicyAsync(5);
+
+        policy.Should().NotBeNull();
+        policy!.Scope.Should().Be(3);
+        policy.CanViewSensitive.Should().BeFalse();
+        seenHeader.Should().Be(Secret);
+        seenPath.Should().Be("/api/internal/users/effective-policy");
+        CrossSystemStatus.Snapshot("POLICY-TEST")
+            .Should().ContainSingle(x => x.Target == "UMC" && x.LastError == null);
+    }
+
     private static IConfiguration Config(string baseUrl) =>
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>

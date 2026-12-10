@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Services;
 using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
@@ -8,7 +9,11 @@ namespace OctopusWMS.Api.Services;
 /// 约定：未配置任何 scope 的用户 = 全量可见（向后兼容存量账号）；
 /// 一旦配置了 allow scope，则仅可见显式授权的货主；deny scope 优先剔除。
 /// </summary>
-public class DataScopeService(WmsDbContext db, IHttpContextAccessor accessor)
+public class DataScopeService(
+    WmsDbContext db,
+    IHttpContextAccessor accessor,
+    UmcUserService umcUsers,
+    UmcPolicyCache policyCache)
 {
     private long? CurrentUserId
     {
@@ -36,6 +41,44 @@ public class DataScopeService(WmsDbContext db, IHttpContextAccessor accessor)
     }
 
     /// <summary>
+    /// 从 UMC 读取真实生效策略（行级范围 + 字段权限），带 5 分钟短缓存。
+    /// 失败返回 null，调用方继续显示本地只读诊断，不阻塞业务列表。
+    /// </summary>
+    public async Task<UmcEffectivePolicy?> GetUmcPolicyAsync(long? userId = null)
+    {
+        userId ??= CurrentUserId;
+        if (userId is null || userId <= 0) return null;
+        var cached = policyCache.Get(userId.Value);
+        if (cached is not null) return cached;
+        var policy = await umcUsers.GetEffectivePolicyAsync(userId.Value);
+        if (policy is not null) policyCache.Set(userId.Value, policy, TimeSpan.FromMinutes(5));
+        return policy;
+    }
+
+    private static object UmcNode(UmcEffectivePolicy? policy) => policy is null
+        ? new
+        {
+            source = "umc",
+            status = "unavailable",
+            note = "UMC 不可达，范围/字段策略暂用本地只读诊断",
+        }
+        : new
+        {
+            source = "umc",
+            status = "ok",
+            userId = policy.UserId,
+            scope = policy.Scope,
+            all = policy.All,
+            onlySelf = policy.OnlySelf,
+            deptIds = policy.DeptIds,
+            fields = new
+            {
+                canViewSensitive = policy.CanViewSensitive,
+                mode = policy.FieldsMode,
+            },
+        };
+
+    /// <summary>
     /// V2 P3：只读诊断当前用户「实际生效」的数据范围。
     ///
     /// **不拦截、不隐藏数据**：本方法只回答"如果启用拦截，会限制成什么样"，
@@ -45,6 +88,8 @@ public class DataScopeService(WmsDbContext db, IHttpContextAccessor accessor)
     public async Task<object> GetEffectiveScopeAsync(long? userId = null)
     {
         userId ??= CurrentUserId;
+        // 行级范围与字段权限以 UMC 为准；本地 UserScopes 继续描述 WMS 货主/仓维度。
+        var policy = await GetUmcPolicyAsync(userId);
         if (userId is null)
         {
             return new
@@ -54,6 +99,7 @@ public class DataScopeService(WmsDbContext db, IHttpContextAccessor accessor)
                 reason = "anonymous",
                 allow = EmptyDimension(),
                 deny = EmptyDimension(),
+                umc = UmcNode(policy),
                 note = "匿名/内部调用不受用户范围限制（仅诊断，不拦截）",
             };
         }
@@ -72,6 +118,7 @@ public class DataScopeService(WmsDbContext db, IHttpContextAccessor accessor)
                 userId,
                 allow = EmptyDimension(),
                 deny = EmptyDimension(),
+                umc = UmcNode(policy),
                 note = "未配置范围 = 全量可见（仅诊断，不拦截）",
             };
         }
@@ -80,11 +127,12 @@ public class DataScopeService(WmsDbContext db, IHttpContextAccessor accessor)
         {
             restricted = true,
             unrestricted = false,
-            reason = "scope-configured",
-            userId,
-            allow = Dimension(scopes.Where(x => x.ScopeType == "allow")),
-            deny = Dimension(scopes.Where(x => x.ScopeType == "deny")),
-            note = "已配置范围；当前仅诊断，不拦截查询（仅诊断，不拦截）",
+                reason = "scope-configured",
+                userId,
+                allow = Dimension(scopes.Where(x => x.ScopeType == "allow")),
+                deny = Dimension(scopes.Where(x => x.ScopeType == "deny")),
+                umc = UmcNode(policy),
+                note = "已配置范围；当前仅诊断，不拦截查询（仅诊断，不拦截）",
         };
     }
 

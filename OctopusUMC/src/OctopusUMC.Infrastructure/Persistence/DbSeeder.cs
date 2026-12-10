@@ -71,6 +71,7 @@ public static class DbSeeder
             new Menu { MenuId = 1003, ParentId = 100, MenuName = "用户修改", MenuType = "F", Path = "", Permission = "system:user:edit",     OrderNum = 3, Status = 1, Visible = false },
             new Menu { MenuId = 1004, ParentId = 100, MenuName = "用户删除", MenuType = "F", Path = "", Permission = "system:user:delete",   OrderNum = 4, Status = 1, Visible = false },
             new Menu { MenuId = 1005, ParentId = 100, MenuName = "重置密码", MenuType = "F", Path = "", Permission = "system:user:resetPwd", OrderNum = 5, Status = 1, Visible = false },
+            new Menu { MenuId = 1006, ParentId = 100, MenuName = "敏感字段查看", MenuType = "F", Path = "", Permission = "system:user:sensitive:view", OrderNum = 6, Status = 1, Visible = false },
             // 机构管理按钮
             new Menu { MenuId = 1011, ParentId = 101, MenuName = "机构查询", MenuType = "F", Path = "", Permission = "system:dept:list",   OrderNum = 1, Status = 1, Visible = false },
             new Menu { MenuId = 1012, ParentId = 101, MenuName = "机构新增", MenuType = "F", Path = "", Permission = "system:dept:add",    OrderNum = 2, Status = 1, Visible = false },
@@ -270,7 +271,7 @@ public static class DbSeeder
 
         // ── RoleMenu 关联 ──────────────────────────────────────
         // 超级管理员(RoleId=1)：所有关键菜单
-        var adminMenuIds = new long[] { 1,2,3,4,10,11,12,100,101,102,103,104,105,110,111,112,113,120,121,122,123,124,125,1001,1002,1003,1004,1005,1011,1012,1013,1014,1041,1042,1043,1044 };
+        var adminMenuIds = new long[] { 1,2,3,4,10,11,12,100,101,102,103,104,105,110,111,112,113,120,121,122,123,124,125,1001,1002,1003,1004,1005,1006,1011,1012,1013,1014,1041,1042,1043,1044 };
         foreach (var menuId in adminMenuIds)
             context.RoleMenus.Add(new RoleMenu { RoleId = 1, MenuId = menuId });
 

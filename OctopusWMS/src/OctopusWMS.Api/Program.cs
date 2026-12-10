@@ -78,6 +78,8 @@ builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
     builder.Configuration,
     sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcUserService>>(),
     "WMS"));
+// V2：UMC 数据范围/字段策略短时缓存（诊断端点回源用，失败不缓存）
+builder.Services.AddSingleton<OctopusWMS.Api.Services.UmcPolicyCache>();
 builder.Services.AddScoped<WebhookSender>();
 
 // 限流：固定窗口 100次/分钟/IP

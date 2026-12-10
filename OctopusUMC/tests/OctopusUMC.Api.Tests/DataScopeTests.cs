@@ -133,4 +133,68 @@ public class DataScopeTests : IClassFixture<TestWebApplicationFactory>
         }, "test"));
         (await svc.ResolveAsync(admin)).All.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task Editor_CannotReadOutOfScopeDeptDetail()
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/system/dept/3");
+        req.Headers.Add("X-Test-UserId", "5"); // editor：行政部，技术部(3) 在范围外
+        var resp = await _client.SendAsync(req);
+        var body = await resp.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("code").GetInt32().Should().Be(403, body);
+    }
+
+    [Fact]
+    public async Task Editor_ExcludeTree_IsTrimmedToOwnScope()
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/system/dept/exclude/5");
+        req.Headers.Add("X-Test-UserId", "5");
+        var resp = await _client.SendAsync(req);
+        var body = await resp.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("code").GetInt32().Should().Be(200, body);
+
+        var names = new List<string>();
+        void Walk(JsonElement e)
+        {
+            if (e.TryGetProperty("children", out var ch))
+                foreach (var c in ch.EnumerateArray()) { names.Add(c.GetProperty("deptName").GetString()!); Walk(c); }
+        }
+        foreach (var root in doc.RootElement.GetProperty("data").EnumerateArray())
+        {
+            names.Add(root.GetProperty("deptName").GetString()!);
+            Walk(root);
+        }
+
+        names.Should().Contain("章鱼科技有限公司");
+        names.Should().NotContain("技术部");
+        names.Should().NotContain("行政部"); // 被排除节点本身
+    }
+
+    [Fact]
+    public async Task Resolver_AccessChecks_AreScopeAware()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var svc = scope.ServiceProvider.GetRequiredService<DataScopeService>();
+        var editor = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "5"),
+            new Claim(ClaimTypes.Role, "editor"),
+        }, "test"));
+
+        (await svc.CanAccessDeptAsync(5, editor)).Should().BeTrue();
+        (await svc.CanAccessDeptAsync(3, editor)).Should().BeFalse();
+        (await svc.CanAccessDeptAsync(1, editor)).Should().BeFalse("祖先仅为展示保留，不可写");
+        (await svc.CanAccessUserAsync(5, editor)).Should().BeTrue();
+        (await svc.CanAccessUserAsync(1, editor)).Should().BeFalse();
+
+        var ids = await svc.GetScopedUserIdsAsync(editor);
+        ids.Should().NotBeNull();
+        ids!.Should().Contain(5L);
+        ids.Should().NotContain(1L);
+
+        (await svc.CanAssignRolesAsync(new[] { 1L }, editor)).Should().BeFalse("admin 角色不可授予");
+        (await svc.CanAssignRolesAsync(new[] { 3L }, editor)).Should().BeTrue();
+    }
 }

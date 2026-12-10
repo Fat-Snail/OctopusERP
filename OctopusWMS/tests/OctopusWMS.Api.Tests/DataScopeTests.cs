@@ -98,4 +98,18 @@ public class DataScopeTests : IClassFixture<WmsTestFactory>
         }));
         code.Should().Be(400);
     }
+
+    [Fact]
+    public async Task ScopeDiagnostics_IncludesUmcPolicy()
+    {
+        // V2：WMS 只读诊断的数据源已换成 UMC 真实策略（含字段权限）；
+        // UMC 不可达时降级标注 unavailable，但响应结构不变。
+        var resp = await _client.SendAsync(
+            WithUser(HttpMethod.Get, "/api/inventory/cross-border-view", "2"));
+        var doc = (await resp.Content.ReadFromJsonAsync<JsonDocument>(_json))!;
+        var scope = doc.RootElement.GetProperty("scope");
+        scope.TryGetProperty("umc", out var umc).Should().BeTrue();
+        umc.GetProperty("source").GetString().Should().Be("umc");
+        umc.GetProperty("status").GetString().Should().NotBeNullOrEmpty();
+    }
 }

@@ -294,4 +294,96 @@ public class UserDataPermissionTests : IClassFixture<TestWebApplicationFactory>
         editorResult.Data!.Count.Should().BeGreaterThan(commonResult.Data!.Count,
             "editor 角色菜单数量多于 common 角色");
     }
+
+    // ─── 写操作 / 详情 / 导出的数据权限闭环 ──────────────
+
+    private HttpRequestMessage AsEditor(HttpMethod method, string url, object? body = null)
+    {
+        var req = new HttpRequestMessage(method, url);
+        req.Headers.Add("X-Test-UserId", "5"); // editor：行政部(5)，本部门范围
+        if (body != null) req.Content = JsonContent.Create(body);
+        return req;
+    }
+
+    [Fact]
+    public async Task Editor_CannotUpdateOutOfScopeUser()
+    {
+        var resp = await _client.SendAsync(AsEditor(HttpMethod.Put, "/api/system/user", new
+        {
+            UserId = 1, NickName = "越权改管理员", Email = "hack@test.com", PhoneNumber = "",
+            Sex = "0", Status = 1, Remark = "", DeptIds = new[] { 5L }, PostIds = Array.Empty<long>(),
+            RoleIds = new[] { 2L }
+        }));
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<object?>>();
+        result!.Code.Should().Be(403, "列表过滤之外，写操作也必须拒绝越权");
+    }
+
+    [Fact]
+    public async Task Editor_CannotUpdateStatusOfOutOfScopeUser()
+    {
+        var resp = await _client.SendAsync(AsEditor(HttpMethod.Put, "/api/system/user/status",
+            new { UserId = 1, Status = 0 }));
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<object?>>();
+        result!.Code.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task Editor_CannotGetAuthRoleOfOutOfScopeUser()
+    {
+        var resp = await _client.SendAsync(AsEditor(HttpMethod.Get, "/api/system/user/authRole/1"));
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<object?>>();
+        result!.Code.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task Editor_CannotBindRolesOfOutOfScopeUser()
+    {
+        var resp = await _client.SendAsync(AsEditor(HttpMethod.Put,
+            "/api/system/user/authRole?userId=1&roleIds=3", null));
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<object?>>();
+        result!.Code.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task Editor_CannotGetUserDeptsOfOutOfScopeUser()
+    {
+        var resp = await _client.SendAsync(AsEditor(HttpMethod.Get, "/api/system/user/1/depts"));
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<object?>>();
+        result!.Code.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task Editor_CannotCreateUserInOutOfScopeDept()
+    {
+        var name = $"scope_dept_ut_{Guid.NewGuid().ToString("N")[..8]}";
+        var resp = await _client.SendAsync(AsEditor(HttpMethod.Post, "/api/system/user", new
+        {
+            UserName = name, NickName = "越权建号", Email = $"{name}@test.com", Password = "Test@123",
+            DeptIds = new[] { 3L }, PostIds = Array.Empty<long>(), RoleIds = Array.Empty<long>(), Status = 1
+        }));
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<object?>>();
+        result!.Code.Should().Be(403, "不得在授权范围外部门创建用户");
+    }
+
+    [Fact]
+    public async Task Editor_CannotCreateUserWithAdminRole()
+    {
+        var name = $"scope_role_ut_{Guid.NewGuid().ToString("N")[..8]}";
+        var resp = await _client.SendAsync(AsEditor(HttpMethod.Post, "/api/system/user", new
+        {
+            UserName = name, NickName = "越权提权", Email = $"{name}@test.com", Password = "Test@123",
+            DeptIds = new[] { 5L }, PostIds = Array.Empty<long>(), RoleIds = new[] { 1L }, Status = 1
+        }));
+        var result = await resp.Content.ReadFromJsonAsync<ApiResponse<object?>>();
+        result!.Code.Should().Be(403, "非 admin 不得创建 admin 角色用户");
+    }
+
+    [Fact]
+    public async Task Admin_CanStillExportUsers()
+    {
+        var resp = await _client.GetAsync("/api/system/user/export");
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var bytes = await resp.Content.ReadAsByteArrayAsync();
+        bytes.Length.Should().BeGreaterThan(100, "导出文件不应为空");
+    }
 }

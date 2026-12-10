@@ -69,8 +69,55 @@ public class DataScopeService(ApplicationDbContext db)
         }
     }
 
+    /// <summary>目标用户是否在当前数据权限范围内。</summary>
+    public async Task<bool> CanAccessUserAsync(long targetUserId, ClaimsPrincipal principal, CancellationToken ct = default)
+        => await CanAccessUserAsync(targetUserId, await ResolveAsync(principal, ct), ct);
+
+    /// <summary>批量场景复用已解析的 scope，避免重复查询。</summary>
+    public async Task<bool> CanAccessUserAsync(long targetUserId, DataScopeResult scope, CancellationToken ct = default)
+    {
+        if (scope.All) return true;
+        if (scope.OnlySelf) return scope.UserId == targetUserId;
+        return await db.UserDepts
+            .AnyAsync(ud => ud.UserId == targetUserId && scope.DeptIds.Contains(ud.DeptId), ct);
+    }
+
+    /// <summary>
+    /// 目标部门是否在当前数据权限范围内（严格判定，不含为保持树形而保留的祖先）。
+    /// </summary>
+    public async Task<bool> CanAccessDeptAsync(long deptId, ClaimsPrincipal principal, CancellationToken ct = default)
+    {
+        var scope = await ResolveAsync(principal, ct);
+        return scope.All || scope.DeptIds.Contains(deptId);
+    }
+
+    /// <summary>当前可见的用户 ID 集合；null 表示不受限（admin）。</summary>
+    public async Task<HashSet<long>?> GetScopedUserIdsAsync(ClaimsPrincipal principal, CancellationToken ct = default)
+    {
+        var scope = await ResolveAsync(principal, ct);
+        if (scope.All) return null;
+        if (scope.OnlySelf) return new HashSet<long> { scope.UserId };
+        var ids = await db.UserDepts
+            .Where(ud => scope.DeptIds.Contains(ud.DeptId))
+            .Select(ud => ud.UserId)
+            .Distinct()
+            .ToListAsync(ct);
+        return ids.ToHashSet();
+    }
+
+    /// <summary>非 admin 角色不得授予 admin 角色，防止通过修改用户提权。</summary>
+    public async Task<bool> CanAssignRolesAsync(IEnumerable<long> roleIds, ClaimsPrincipal principal, CancellationToken ct = default)
+    {
+        var list = roleIds?.Distinct().ToList() ?? new List<long>();
+        if (list.Count == 0) return true;
+        var scope = await ResolveAsync(principal, ct);
+        if (scope.All) return true;
+        return !await db.Roles.AnyAsync(r => list.Contains(r.RoleId) && r.RoleKey == "admin", ct);
+    }
+
     /// <summary>把给定部门集合按父子关系向下展开（含自身）。</summary>
     private async Task<HashSet<long>> ExpandWithChildrenAsync(List<long> roots, CancellationToken ct)
+
     {
         var all = await db.Depts.Select(d => new { d.DeptId, d.ParentId }).ToListAsync(ct);
         var childrenOf = all.GroupBy(d => d.ParentId)
