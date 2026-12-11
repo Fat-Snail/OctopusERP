@@ -21,7 +21,9 @@ public class CrossBorderController(
     public IActionResult Diagnostics()
     {
         var o = options.Value;
-        var isSimulated = o.Mode.Equals("simulated", StringComparison.OrdinalIgnoreCase);
+        var isSimulated = !o.IsLive;
+        // FIX-04：复用启动校验的同一套规则，展示 live 模式缺失的凭证项（仅名称，不含值）。
+        var validation = new LiveCredentialValidator().Validate(null, o);
         return Ok(new
         {
             code = 200,
@@ -30,18 +32,20 @@ public class CrossBorderController(
             {
                 mode = isSimulated ? "simulated" : "live",
                 simulated = isSimulated,
+                credentialsReady = validation.Succeeded,
+                credentialMissing = validation.Succeeded ? Array.Empty<string>() : new[] { validation.FailureMessage },
                 failureInjection = new { channel = o.FailChannel, shipping = o.FailShipping, customs = o.FailCustoms },
                 components = new object[]
                 {
-                    Component("channel", channel),
-                    Component("shipping", shipping),
-                    Component("customs", customs),
+                    Component("channel", channel, o.Live.Channel),
+                    Component("shipping", shipping, o.Live.Shipping),
+                    Component("customs", customs, o.Live.Customs),
                 },
             },
         });
     }
 
-    private static object Component(string name, object provider)
+    private static object Component(string name, object provider, LiveEndpointOptions endpoint)
     {
         var mode = provider switch
         {
@@ -50,12 +54,18 @@ public class CrossBorderController(
             ICustomsProvider c => c.Mode,
             _ => "unknown",
         };
+        // simulated 恒就绪；live 需端点 + 凭证齐备（与启动校验同一口径，但此处不暴露值）。
+        var ready = !mode.Equals("live", StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrWhiteSpace(endpoint.Endpoint)
+                        && !string.IsNullOrWhiteSpace(endpoint.ApiKey)
+                        && (endpoint.Signer?.Trim().ToLowerInvariant() != "hmac-sha256"
+                            || !string.IsNullOrWhiteSpace(endpoint.ApiSecret)));
         return new
         {
             name,
             implementation = provider.GetType().Name,
             mode,
-            ready = mode.Equals("simulated", StringComparison.OrdinalIgnoreCase),
+            ready,
         };
     }
 

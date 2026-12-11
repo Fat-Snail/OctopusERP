@@ -148,14 +148,19 @@ builder.Services.AddScoped<FabricArrivalService>();
 
 // CB-41 跨境仿真沙箱：默认 simulated；live 模式使用显式失败的占位实现，避免仿真数据被当成真实回执。
 // 实现按 Options 在解析时选择，配置覆盖（测试/环境变量）可即时生效。
-builder.Services.AddOptions<CrossBorderOptions>().Bind(builder.Configuration.GetSection("CrossBorder"));
+// FIX-04：凭证完整性由 LiveCredentialValidator 手动校验并在 diagnostics 暴露缺失项；
+// 不注册 IValidateOptions / ValidateOnStart——否则 IOptions.Value 访问即抛异常，会拖垮整个 WMS（含非跨境功能），
+// 也让 diagnostics 无法报告状态。live 通道的 fail-fast 由 HttpLiveClient.ValidateEndpoint 在调用时保证（绝不回退 simulated）。
+builder.Services.AddOptions<CrossBorderOptions>()
+    .Bind(builder.Configuration.GetSection("CrossBorder"));
+builder.Services.AddSingleton<HttpLiveClient>();
 builder.Services.AddSingleton<SimulatedChannelAdapter>();
 builder.Services.AddSingleton<SimulatedShippingProvider>();
 builder.Services.AddSingleton<SimulatedCustomsProvider>();
 builder.Services.AddSingleton<LiveChannelAdapter>();
 builder.Services.AddSingleton<LiveShippingProvider>();
 builder.Services.AddSingleton<LiveCustomsProvider>();
-static bool IsLive(CrossBorderOptions o) => o.Mode.Equals("live", StringComparison.OrdinalIgnoreCase);
+static bool IsLive(CrossBorderOptions o) => o.IsLive;
 builder.Services.AddSingleton<IChannelAdapter>(sp =>
     IsLive(sp.GetRequiredService<IOptions<CrossBorderOptions>>().Value)
         ? sp.GetRequiredService<LiveChannelAdapter>() : sp.GetRequiredService<SimulatedChannelAdapter>());

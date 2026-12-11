@@ -7,6 +7,10 @@ public class CrossBorderOptions
     public bool FailChannel { get; set; }
     public bool FailShipping { get; set; }
     public bool FailCustoms { get; set; }
+    /// <summary>FIX-04：live 模式凭证与端点配置；simulated 模式忽略。</summary>
+    public LiveProviderOptions Live { get; set; } = new();
+
+    public bool IsLive => Mode.Equals("live", StringComparison.OrdinalIgnoreCase);
 }
 
 public record CrossBorderOrderQuery(string Platform, string? ShopId, DateTime? Since);

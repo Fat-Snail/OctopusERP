@@ -111,13 +111,18 @@ public class CrossBorderSandboxTests : IClassFixture<WmsTestFactory>
         var data = doc!.RootElement.GetProperty("data");
         data.GetProperty("mode").GetString().Should().Be("live");
         data.GetProperty("simulated").GetBoolean().Should().BeFalse();
+        // FIX-04：无凭证时 diagnostics 明确报告未就绪，但不阻止服务启动（WMS 还有非跨境功能）。
+        data.GetProperty("credentialsReady").GetBoolean().Should().BeFalse();
+        data.GetProperty("credentialMissing").EnumerateArray().Should().NotBeEmpty();
         data.GetProperty("components").EnumerateArray()
             .Should().OnlyContain(x => x.GetProperty("mode").GetString() == "live" && !x.GetProperty("ready").GetBoolean());
 
         using var scope = f.Services.CreateScope();
         var channel = scope.ServiceProvider.GetRequiredService<IChannelAdapter>();
-        await channel.Invoking(x => x.FetchOrdersAsync(new CrossBorderOrderQuery("AMAZON", null, null)))
-            .Should().ThrowAsync<NotSupportedException>();
+        // FIX-04：真正调用时 fail-fast，且是结构化错误，绝不回退 simulated。
+        var ex = await channel.Invoking(x => x.FetchOrdersAsync(new CrossBorderOrderQuery("AMAZON", null, null)))
+            .Should().ThrowAsync<OctopusWMS.Api.CrossBorder.LiveProviderException>();
+        ex.Which.Reason.Should().Be("credential_missing");
     }
 
     private async Task<JsonElement> ReadData(string url)
