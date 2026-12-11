@@ -81,7 +81,7 @@
 
 ---
 
-### FIX-05 清关放行未联动库存属性（bonded → duty_paid）
+### FIX-05 清关放行未联动库存属性（bonded → duty_paid） ✅ 已修复
 
 - **位置**：`Services/CustomsClearanceService.cs`（`TransitionAsync`）与 `Services/StockLedgerService.cs`（`StockTypes`）
 - **现状**：`StockTypes` 定义了 `bonded`（保税）/ `duty_paid`（完税）（`StockLedgerService.cs:9-15`），但全系统**没有任何 bonded → duty_paid 的转换逻辑**；清关状态改为 `released` 只更新 `Status` 字段，不触碰库存。
@@ -89,6 +89,7 @@
 - **影响**：清关闭环断裂；保税仓货物放行后仍不可售。
 - **修复方向**：清关 `released` 时，按清关单关联的库存明细执行 `bonded → duty_paid` 转换，**必须经 `StockLedgerService.AdjustAsync` 留流水账**（`BondedLedgers`），不得直接改字段。
 - **验收**：保税库存清关放行后，完税出库单可正常扣减，且 `WmsBondedLedger` 有对应记录。
+- **实现**：`TransitionAsync` 流转为 `released` 时调用 `ConvertBondedToDutyPaidAsync`——按头程单明细在目的仓逐行定位 `bonded` 库存，以 `Math.Min(头程数量, 现有库存)` 为转换量（绝不透支），经 `AdjustAsync` 记一出一入两笔 `CLEARANCE` 流水，与状态变更同事务提交。无头程关联的清关单（报关单/出库单）不转换；`detained → released` 同样触发；状态机挡住重复放行，杜绝二次转换。新增 6 个测试（`BondedClearanceConversionTests`），含完税出库单消费转换后库存、异常放行、重复放行拦截。
 
 ---
 
