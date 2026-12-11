@@ -140,6 +140,8 @@ public class WmsHeadwayShipment
     public DateTime? DepartureAt { get; set; }
     public DateTime? Eta { get; set; }
     public string Status { get; set; } = "planned";      // planned/departed/in_transit/arrived/customs/closed/cancelled
+    /// <summary>FIX-07 贸易术语：DDP / DDU，头程运输的完税责任归属。</summary>
+    public string Incoterm { get; set; } = "DDP";
     public string? Remark { get; set; }
     public DateTime CreatedAt { get; set; }
 
@@ -360,6 +362,8 @@ public class WmsOutboundOrder : IOperatorStamped
     public int ParcelCount { get; set; } = 1;
     /// <summary>目的国 ISO 两位码（CB-21 面单/报关使用）</summary>
     public string? DestinationCountry { get; set; }
+    /// <summary>FIX-07 贸易术语：DDP（完税交货，卖方承担税费）/ DDU（未完税交货，买方承担税费）。</summary>
+    public string Incoterm { get; set; } = "DDP";
     // CB-25 税费预估
     public string? CurrencyCode { get; set; }
     public decimal EstimatedTaxAmount { get; set; }

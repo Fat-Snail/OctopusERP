@@ -85,6 +85,9 @@ public class OutboundInterceptService(WmsDbContext db)
         if (orders.Select(x => x.WarehouseId).Distinct().Count() != 1
             || orders.Select(x => x.StockType).Distinct().Count() != 1)
             return (null, "合单要求同仓、同库存属性");
+        // FIX-07：DDP / DDU 税费口径不同，禁止混装合单。
+        if (orders.Select(x => Incoterms.Normalize(x.Incoterm)).Distinct().Count() != 1)
+            return (null, "合单要求相同贸易术语（DDP / DDU）");
 
         var first = orders.OrderBy(x => x.OutboundId).First();
         var group = $"MERGE-{Guid.NewGuid():N}";
@@ -95,6 +98,7 @@ public class OutboundInterceptService(WmsDbContext db)
             StockType = first.StockType, Status = "pending",
             Recipient = first.Recipient, ShipAddress = first.ShipAddress,
             DestinationCountry = first.DestinationCountry, CurrencyCode = first.CurrencyCode,
+            Incoterm = Incoterms.Normalize(first.Incoterm),
             MergedFromOutboundId = first.OutboundId, SplitGroup = group,
             ParcelCount = 1, CreatedBy = userId, CreatedAt = DateTime.UtcNow,
         };
@@ -136,6 +140,7 @@ public class OutboundInterceptService(WmsDbContext db)
                 StockType = order.StockType, Status = "pending",
                 Recipient = order.Recipient, ShipAddress = order.ShipAddress,
                 DestinationCountry = order.DestinationCountry, CurrencyCode = order.CurrencyCode,
+                Incoterm = Incoterms.Normalize(order.Incoterm),
                 SplitGroup = group, ParcelCount = 1, CreatedBy = userId, CreatedAt = DateTime.UtcNow,
             };
             db.OutboundOrders.Add(child);

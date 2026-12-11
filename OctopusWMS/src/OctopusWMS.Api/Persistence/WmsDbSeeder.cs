@@ -2446,6 +2446,9 @@ CREATE INDEX IF NOT EXISTS IX_wms_tracking_alert_status ON wms_tracking_alert(St
                 ("wms_outbound_order", "PackageVolume", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
                 ("wms_outbound_order", "ParcelCount", "INTEGER NOT NULL DEFAULT 1"),
                 ("wms_outbound_order", "DestinationCountry", "TEXT NULL"),
+                // FIX-07 贸易术语：DDP / DDU，存量单据补列后按 DDP 兼容既有口径
+                ("wms_outbound_order", "Incoterm", "TEXT NOT NULL DEFAULT 'DDP'"),
+                ("wms_headway_shipment", "Incoterm", "TEXT NOT NULL DEFAULT 'DDP'"),
                 // CB-25 税费预估：原币 + 预估值 + 快照
                 ("wms_outbound_order", "CurrencyCode", "TEXT NULL"),
                 ("wms_outbound_order", "EstimatedTaxAmount", "DECIMAL(18,4) NOT NULL DEFAULT 0"),

@@ -4,6 +4,23 @@ using System.Text.Json;
 
 namespace OctopusWMS.Api.Services;
 
+/// <summary>
+/// FIX-07 贸易术语规范化与校验。DDP = 卖方完税（关税 + VAT），DDU = 买方完税（仅关税）。
+/// 空值统一按 DDP 处理，与历史单据既有口径保持一致。
+/// </summary>
+public static class Incoterms
+{
+    public const string Ddp = "DDP";
+    public const string Ddu = "DDU";
+
+    public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase) { Ddp, Ddu };
+
+    public static string Normalize(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? Ddp : value.Trim().ToUpperInvariant();
+
+    public static bool IsValid(string? value) => All.Contains(Normalize(value));
+}
+
 public record UpsertTaxRateRequest(
     string CountryCode, string HsCode, string TaxType, decimal Rate,
     decimal MinValue, string Currency, DateTime EffectiveFrom, DateTime? EffectiveTo, string? Remark);
@@ -56,8 +73,8 @@ public class TaxService(WmsDbContext db, CurrencyService currency)
     public async Task<(TaxQuote? Quote, string? Error)> QuoteAsync(TaxQuoteRequest req)
     {
         var country = (req.DestinationCountry ?? "").Trim().ToUpperInvariant();
-        var incoterm = string.IsNullOrWhiteSpace(req.Incoterm) ? "DDP" : req.Incoterm.Trim().ToUpperInvariant();
-        if (incoterm is not ("DDP" or "DDU")) return (null, "贸易术语只能是 DDP / DDU");
+        var incoterm = Incoterms.Normalize(req.Incoterm);
+        if (!Incoterms.IsValid(incoterm)) return (null, "贸易术语只能是 DDP / DDU");
         if (req.DeclareValue < 0) return (null, "申报价值不能为负数");
 
         var date = (req.QuoteDate ?? DateTime.UtcNow).Date;
@@ -106,7 +123,9 @@ public class TaxService(WmsDbContext db, CurrencyService currency)
 
         var country = (order.DestinationCountry ?? "CN").Trim().ToUpperInvariant();
         var currencyCode = string.IsNullOrWhiteSpace(order.CurrencyCode) ? "USD" : order.CurrencyCode.Trim().ToUpperInvariant();
-        const string incoterm = "DDP"; // 出库单暂不落 Incoterm 字段（FIX-07），沿用既有 DDP 口径
+        // FIX-07：读取出库单落库的贸易术语；空值或历史脏数据兜底为 DDP，不改变既有口径，
+        // 避免非法值走进 vat 分支被误判为 DDU。
+        var incoterm = Incoterms.IsValid(order.Incoterm) ? Incoterms.Normalize(order.Incoterm) : Incoterms.Ddp;
         var date = DateTime.UtcNow.Date;
 
         // 逐行取跨境档案：单件申报价 × 本行数量 = 本行申报价值

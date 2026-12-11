@@ -43,6 +43,8 @@ public class HeadwayService(WmsDbContext db)
         req.Status = "planned";
         req.CreatedAt = DateTime.UtcNow;
         req.TransportMode = string.IsNullOrWhiteSpace(req.TransportMode) ? "sea" : req.TransportMode.Trim().ToLowerInvariant();
+        // FIX-07：头程贸易术语规范化，非法值兜底 DDP。
+        req.Incoterm = Incoterms.IsValid(req.Incoterm) ? Incoterms.Normalize(req.Incoterm) : Incoterms.Ddp;
         foreach (var item in req.Items) item.ItemId = 0;
         db.HeadwayShipments.Add(req);
         await db.SaveChangesAsync();
@@ -69,6 +71,7 @@ public class HeadwayService(WmsDbContext db)
         if (shipment.Status is not ("planned" or "departed")) return (null, "仅在计划/已发运状态可编辑");
 
         shipment.TransportMode = req.TransportMode.Trim().ToLowerInvariant();
+        shipment.Incoterm = Incoterms.IsValid(req.Incoterm) ? Incoterms.Normalize(req.Incoterm) : Incoterms.Ddp;
         shipment.OriginWarehouseId = req.OriginWarehouseId;
         shipment.DestinationWarehouseId = req.DestinationWarehouseId;
         shipment.Carrier = req.Carrier;

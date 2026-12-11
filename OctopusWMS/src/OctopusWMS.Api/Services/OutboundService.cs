@@ -101,6 +101,8 @@ public class OutboundService(
     {
         req.OutboundCode = $"OUT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}";
         if (!StockTypes.IsValid(req.StockType)) req.StockType = StockTypes.DutyPaid;
+        // FIX-07：贸易术语规范化，非法值兜底 DDP；DDU 为合法值按原样保留。
+        req.Incoterm = Incoterms.IsValid(req.Incoterm) ? Incoterms.Normalize(req.Incoterm) : Incoterms.Ddp;
         req.Status = "pending";
         req.CreatedBy = userId;
         req.CreatedAt = DateTime.UtcNow;

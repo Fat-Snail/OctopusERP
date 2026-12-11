@@ -106,12 +106,13 @@
 
 ## P2 — 设计缺口
 
-### FIX-07 贸易术语（Incoterm）不落库，出库单硬编码 DDP
+### FIX-07 贸易术语（Incoterm）不落库，出库单硬编码 DDP ✅ 已修复
 
 - **位置**：`Services/TaxService.cs:108`；`Persistence/Entities.cs:340-385`（出库单实体无 Incoterm 字段）
 - **现状**：`TaxService` 支持 DDP / DDU 两种算法，但出库单实体**没有 Incoterm 字段**，`QuoteForOutboundAsync` 中硬编码 `"DDP"`。
 - **问题**：真实业务中客户可能走 DDU（关税由买方承担），系统无法记录与区分，税费预估口径与实际不符。
 - **修复方向**：出库单（及头程单）增加 `Incoterm` 字段，`QuoteForOutboundAsync` 读取实际值；需配套数据迁移（ADR-007 列级自愈）。
+- **实现**：`WmsOutboundOrder` / `WmsHeadwayShipment` 增加 `Incoterm` 字段（默认 `DDP`），新增 `Incoterms` 规范化工具类（DDP/DDU 大小写归一、非法值兜底 DDP）。`QuoteForOutboundAsync` 改为读取单据落库值，DDU 只预估关税、DDP 含 VAT，快照记录实际术语；历史空值/脏数据兜底 DDP，避免误判为 DDU 漏算 VAT。创建出库单/头程单入口按 `Incoterms` 规范化，非法值回退 DDP；合单增加同贸易术语门禁（DDP/DDU 税费口径不同，禁止混装），合拆单向新单复制该字段。ADR-007 自愈列表补 `wms_outbound_order.Incoterm`、`wms_headway_shipment.Incoterm` 两列（`TEXT NOT NULL DEFAULT 'DDP'`），存量库重启自动补齐。前端头程表单增加贸易术语下拉。新增 `IncotermTests` 9 例（DDP/DDU 税费差异、读实际值、非法兜底、创建规范化、合单门禁、存量库补列）。
 
 ---
 
@@ -140,7 +141,7 @@
 
 1. **FIX-01 / FIX-02 / FIX-03**（P0）——会产生资损、客诉与合规风险，优先修复；其中 FIX-01 影响每一笔跨境单金额，边界最清晰。
 2. **FIX-05 / FIX-06**（P1）——清关与库存/入库的联动，修复后保税业务才真正闭环。
-3. **FIX-07 / FIX-09**（P2）——字段补齐，改动小但需数据迁移。
+3. **FIX-07 / FIX-09**（P2）——字段补齐，改动小但需数据迁移；FIX-07 已完成，FIX-09 待修。
 4. **FIX-04**（P1，外部依赖）——live 通道接入，依赖真实凭证，建议独立排期。
 5. **FIX-08**（P2）——逆向跨境，视业务优先级。
 

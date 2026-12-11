@@ -11,6 +11,8 @@ export interface HeadwayRow {
   shipmentId: number
   shipmentNo: string
   transportMode: string
+  /** FIX-07 贸易术语：DDP / DDU */
+  incoterm: string
   originWarehouseId: number
   destinationWarehouseId: number
   carrier: string | null
