@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# OctopusERP 提交门禁：阻止「漂移 lock」进入提交历史
+#
+# 背景（2026-12-11 复盘）：
+#   14 个前端项目在 package.json 里用 overrides 锁定 @emnapi/* beta 版本，
+#   lock 中的 @emnapi/core 是 optional + dev 条目。批量刷新依赖或换 npm 版本
+#   重算时，它会被当作可选依赖裁掉；一旦提交，CI 的 `npm ci` 必然报
+#   EUSAGE: Missing @emnapi/* from lock file。
+#
+#   这个循环在仓库历史上已发生 4 次：
+#     94ad602 → 7b5d926（修）→ c4dd3dd → 644d27a（修）→ 9edf19b → fc69108（修）
+#
+#   此前只有 pre-push 钩子，漂移 lock 可以畅通无阻地进提交，等到 push 才发现；
+#   而 verify.sh 的自愈是把工作区恢复到 HEAD，HEAD 本身坏了就自愈失效。
+#   因此在提交阶段拦截，是唯一能真正阻断循环的一层。
+#
+# 检查对象：暂存区（index）里的 lock，不是工作区版本 —— 提交进去的才是关键。
+# 跳过：git commit --no-verify（不推荐 —— CI 的 npm ci 仍会拦截）
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT" || exit 1
+
+# 与 scripts/verify.sh 的 DRIFT_LOCKS 保持一致（8 个曾发生漂移的项目）
+LOCKS=(
+  "OctopusCRM/web/OctopusCRM.Web/package-lock.json"
+  "OctopusMES/web/OctopusMES.Web/package-lock.json"
+  "OctopusOA/web/OctopusOA.H5/package-lock.json"
+  "OctopusOA/web/OctopusOA.Web/package-lock.json"
+  "OctopusRetail/web/OctopusRetail.Web/package-lock.json"
+  "OctopusUMC/web/OctopusUMC.H5/package-lock.json"
+  "OctopusUMC/web/OctopusUMC.Web/package-lock.json"
+  "OctopusWMS/web/OctopusWMS.Web/package-lock.json"
+)
+
+# 没有暂存任何 lock 就直接放行，绝大多数提交不受影响
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+[ -z "$STAGED" ] && exit 0
+
+BAD=()
+for lock in "${LOCKS[@]}"; do
+  # 只检查本次提交真正改动到的 lock
+  printf '%s\n' "$STAGED" | grep -qxF "$lock" || continue
+
+  # 读暂存区版本（:path 是 index 中对象），缺失条目即漂移
+  if ! git show ":$lock" 2>/dev/null | grep -q '"node_modules/@emnapi/core"'; then
+    BAD+=("$lock")
+  fi
+done
+
+if [ "${#BAD[@]}" -gt 0 ]; then
+  echo ""
+  echo "❌ [pre-commit] 检测到 ${#BAD[@]} 个漂移 package-lock.json，提交已拦截。"
+  echo ""
+  echo "   以下 lock 缺失 @emnapi/core（optional 依赖条目）："
+  for lock in "${BAD[@]}"; do
+    echo "     - $lock"
+  done
+  echo ""
+  echo "   这会导致 CI 的 npm ci 报 EUSAGE: Missing @emnapi/* from lock file。"
+  echo "   按项目约定，这些 lock 的漂移版本不应提交。"
+  echo ""
+  echo "   恢复方式（回到最近一次 npm ci 可通过的版本）："
+  echo "     git checkout fc69108 -- <上面列出的 lock 路径>"
+  echo "     git add <同样的路径>"
+  echo ""
+  echo "   若确实需要变更依赖，请在对应项目内用 node 22 执行 npm install"
+  echo "   并确认 npm ci 通过后再提交。"
+  echo "   确信可跳过时使用：git commit --no-verify（CI 仍会拦截）"
+  exit 1
+fi
+
+exit 0
