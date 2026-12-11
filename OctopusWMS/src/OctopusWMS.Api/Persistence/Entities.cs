@@ -142,6 +142,11 @@ public class WmsHeadwayShipment
     public string Status { get; set; } = "planned";      // planned/departed/in_transit/arrived/customs/closed/cancelled
     /// <summary>FIX-07 贸易术语：DDP / DDU，头程运输的完税责任归属。</summary>
     public string Incoterm { get; set; } = "DDP";
+    /// <summary>
+    /// FIX-09 头程在途库存属性权威来源。空/unknown 表示未指定，在途视图不会误标为完税。
+    /// 收货 ASN 的属性仅作一致性校验，不再反推本字段。
+    /// </summary>
+    public string StockType { get; set; } = "unknown";
     public string? Remark { get; set; }
     public DateTime CreatedAt { get; set; }
 

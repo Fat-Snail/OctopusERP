@@ -10,6 +10,8 @@ public static class StockTypes
     public const string Inspect = "inspect";
     public const string Defect = "defect";
     public const string Return = "return";
+    /// <summary>FIX-09：无法确定库存属性时的显式占位，避免把未知头程在途错标为完税。</summary>
+    public const string Unknown = "unknown";
 
     public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
         { DutyPaid, Bonded, Inspect, Defect, Return };
@@ -18,6 +20,13 @@ public static class StockTypes
         string.IsNullOrWhiteSpace(type) ? DutyPaid : type.Trim().ToLowerInvariant();
 
     public static bool IsValid(string? type) => All.Contains(Normalize(type));
+
+    /// <summary>
+    /// FIX-09 头程在途专用归一化：空值返回 Unknown 而非 DutyPaid。
+    /// 头程单的库存属性必须由单据显式声明，不能靠"没填就当完税"推断。
+    /// </summary>
+    public static string NormalizeForHeadway(string? type) =>
+        string.IsNullOrWhiteSpace(type) ? Unknown : type.Trim().ToLowerInvariant();
 }
 
 /// <summary>

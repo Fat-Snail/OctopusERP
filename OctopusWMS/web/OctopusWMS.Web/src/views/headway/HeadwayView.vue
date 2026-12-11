@@ -7,7 +7,7 @@ import {
   transitionHeadway, deleteHeadway,
 } from '@/api/headway'
 import type { HeadwayRow, HeadwayInput } from '@/api/headway/types'
-import { HEADWAY_STATUS, HEADWAY_MODE } from '@/api/headway/types'
+import { HEADWAY_STATUS, HEADWAY_MODE, STOCK_TYPE_LABEL } from '@/api/headway/types'
 
 const rows = ref<HeadwayRow[]>([])
 const total = ref(0)
@@ -23,7 +23,7 @@ const saving = ref(false)
 
 function emptyForm(): HeadwayInput {
   return {
-    transportMode: 'sea', incoterm: 'DDP', originWarehouseId: 1, destinationWarehouseId: 4,
+    transportMode: 'sea', incoterm: 'DDP', stockType: 'unknown', originWarehouseId: 1, destinationWarehouseId: 4,
     carrier: '', vesselOrFlight: '', blNo: '', packingListNo: '',
     packageCount: 0, grossWeight: 0, departureAt: null, eta: null,
     status: 'planned', remark: '', items: [],
@@ -69,7 +69,7 @@ function openCreate() {
 function openEdit(row: HeadwayRow) {
   editingId.value = row.shipmentId
   form.value = {
-    transportMode: row.transportMode, incoterm: row.incoterm, originWarehouseId: row.originWarehouseId,
+    transportMode: row.transportMode, incoterm: row.incoterm, stockType: row.stockType, originWarehouseId: row.originWarehouseId,
     destinationWarehouseId: row.destinationWarehouseId, carrier: row.carrier,
     vesselOrFlight: row.vesselOrFlight, blNo: row.blNo, packingListNo: row.packingListNo,
     packageCount: row.packageCount, grossWeight: row.grossWeight,
@@ -217,6 +217,12 @@ async function handleDelete(row: HeadwayRow) {
             <select v-model="form.incoterm" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
               <option value="DDP">DDP - 完税交货（卖方承担税费）</option>
               <option value="DDU">DDU - 未完税交货（买方承担税费）</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium text-foreground mb-1.5">库存属性（在途权威来源）</label>
+            <select v-model="form.stockType" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
+              <option v-for="(label, key) in STOCK_TYPE_LABEL" :key="key" :value="key">{{ label }}</option>
             </select>
           </div>
           <div>

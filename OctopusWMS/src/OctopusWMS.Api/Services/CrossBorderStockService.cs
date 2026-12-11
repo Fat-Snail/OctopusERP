@@ -43,24 +43,23 @@ public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
                 g.Sum(x => x.Inv.LockedQuantity), 0, 0))
             .ToListAsync();
 
-        // 头程已发运未收货的数量，按目的仓 + ASN 库存属性归属；不计入可售。
+        // 头程已发运未收货的数量，按目的仓 + 头程单自身库存属性归属；不计入可售。
+        // FIX-09：头程单 StockType 为权威来源，不再靠关联 ASN 反推。
         var inTransit = await (from h in db.HeadwayShipments
                                join i in db.HeadwayItems on h.ShipmentId equals i.ShipmentId
                                where h.Status == "departed" || h.Status == "in_transit"
-                               select new { h.DestinationWarehouseId, i.Quantity, h.ShipmentId }).ToListAsync();
-        // 同一条头程可能对应多张 ASN（如分批到货），取第一张的库存属性即可；
-        // 不能用 ToDictionary（键重复会抛异常），用 GroupBy 取首项。
-        var asnTypes = (await db.Asns.Where(x => x.HeadwayShipmentId.HasValue)
-                .Select(x => new { x.HeadwayShipmentId!.Value, x.StockType }).ToListAsync())
-            .GroupBy(x => x.Value)
-            .ToDictionary(g => g.Key, g => g.First().StockType);
+                               select new { h.DestinationWarehouseId, i.Quantity, h.StockType }).ToListAsync();
         // CB-15：调拨在途也计入在途口径（仍不进可售）
         var transferInTransit = await db.Transfers.Where(x => x.Status == "in_transit")
             .Select(x => new { x.ToWarehouseId, x.Quantity, x.StockType }).ToListAsync();
 
         foreach (var t in inTransit)
         {
-            var type = asnTypes.TryGetValue(t.ShipmentId, out var st) ? StockTypes.Normalize(st) : StockTypes.DutyPaid;
+            // FIX-09：未声明的头程属性归为 unknown，绝不默认完税；
+            // 只有合法且已声明的 StockType 才决定在途归属，ASN 属性不参与反推。
+            var type = StockTypes.IsValid(t.StockType)
+                ? StockTypes.Normalize(t.StockType)
+                : StockTypes.Unknown;
             var row = grouped.FirstOrDefault(x => x.WarehouseId == t.DestinationWarehouseId && x.StockType == type);
             if (row is null)
             {

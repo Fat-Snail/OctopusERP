@@ -17,7 +17,7 @@ export interface LedgerRow {
 }
 
 export const STOCK_TYPE_LABEL: Record<string, string> = {
-  duty_paid: '完税', bonded: '保税', inspect: '待检', defect: '不良', return: '退运',
+  duty_paid: '完税', bonded: '保税', inspect: '待检', defect: '不良', return: '退运', unknown: '待确认',
 }
 
 export const CHANGE_TYPE_LABEL: Record<string, string> = {

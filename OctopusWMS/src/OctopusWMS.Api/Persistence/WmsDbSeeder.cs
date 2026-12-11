@@ -658,6 +658,7 @@ public static class WmsDbSeeder
                 {
                     ShipmentId = 1,
                     ShipmentNo = "HW-DEMO-0001", TransportMode = "sea", OriginWarehouseId = 1, DestinationWarehouseId = 4,
+                    StockType = "duty_paid", // FIX-09：在途归属权威来源，与 ASN-DEMO-0002 一致
                     Carrier = "SIM-Ocean", VesselOrFlight = "SIM-VOYAGE-01", BlNo = "BL-SIM-001", PackingListNo = "PL-SIM-001",
                     PackageCount = 120, GrossWeight = 2400m, DepartureAt = now.AddDays(-3), Eta = now.AddDays(7),
                     Status = "in_transit", Remark = "美西海外仓补货", CreatedAt = now.AddDays(-5),
@@ -671,6 +672,7 @@ public static class WmsDbSeeder
                 {
                     ShipmentId = 2,
                     ShipmentNo = "HW-DEMO-0002", TransportMode = "air", OriginWarehouseId = 1, DestinationWarehouseId = 5,
+                    StockType = "bonded", // FIX-09：保税头程，与 ASN-DEMO-0001 一致
                     Carrier = "SIM-Air", VesselOrFlight = "SIM-FLIGHT-02", BlNo = "AWB-SIM-002", PackingListNo = "PL-SIM-002",
                     PackageCount = 10, GrossWeight = 95m, DepartureAt = now.AddDays(-10), Eta = now.AddDays(-9),
                     Status = "arrived", Remark = "保税仓首批入区", CreatedAt = now.AddDays(-12),
@@ -955,6 +957,7 @@ public static class WmsDbSeeder
             {
                 ShipmentNo = "HW-DEMO-0003", TransportMode = "rail",
                 OriginWarehouseId = 2, DestinationWarehouseId = bondedWarehouse.WarehouseId,
+                StockType = "bonded", // FIX-09：保税头程，与 ASN-DEMO-0003 一致
                 Carrier = "SIM-Rail", VesselOrFlight = "SIM-RAIL-03",
                 BlNo = "RB-SIM-003", PackingListNo = "PL-SIM-003", PackageCount = 30, GrossWeight = 620m,
                 DepartureAt = now.AddDays(-2), Eta = now.AddDays(12), Status = "in_transit",
@@ -1498,6 +1501,8 @@ public static class WmsDbSeeder
             {
                 ShipmentNo = headwayNo, TransportMode = chain.ChainKey == DemoScenarioCatalog.InTransit.ChainKey ? "air" : "sea",
                 OriginWarehouseId = origin.WarehouseId, DestinationWarehouseId = destWh.WarehouseId,
+                // FIX-09：与链路 ASN 库存属性一致（扣关链路保税，其余完税），作为在途权威来源。
+                StockType = chain.ChainKey == DemoScenarioCatalog.Detained.ChainKey ? "bonded" : "duty_paid",
                 Carrier = "SIM-MAERSK", VesselOrFlight = $"E2E-{chain.ChainKey}",
                 BlNo = $"BL-{chain.ChainKey}", PackingListNo = $"PL-{chain.ChainKey}",
                 PackageCount = 2, GrossWeight = 2.5m,
@@ -2449,6 +2454,8 @@ CREATE INDEX IF NOT EXISTS IX_wms_tracking_alert_status ON wms_tracking_alert(St
                 // FIX-07 贸易术语：DDP / DDU，存量单据补列后按 DDP 兼容既有口径
                 ("wms_outbound_order", "Incoterm", "TEXT NOT NULL DEFAULT 'DDP'"),
                 ("wms_headway_shipment", "Incoterm", "TEXT NOT NULL DEFAULT 'DDP'"),
+                // FIX-09 头程在途库存属性权威来源：默认 unknown，不臆断为完税
+                ("wms_headway_shipment", "StockType", "TEXT NOT NULL DEFAULT 'unknown'"),
                 // CB-25 税费预估：原币 + 预估值 + 快照
                 ("wms_outbound_order", "CurrencyCode", "TEXT NULL"),
                 ("wms_outbound_order", "EstimatedTaxAmount", "DECIMAL(18,4) NOT NULL DEFAULT 0"),

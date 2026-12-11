@@ -45,6 +45,8 @@ public class HeadwayService(WmsDbContext db)
         req.TransportMode = string.IsNullOrWhiteSpace(req.TransportMode) ? "sea" : req.TransportMode.Trim().ToLowerInvariant();
         // FIX-07：头程贸易术语规范化，非法值兜底 DDP。
         req.Incoterm = Incoterms.IsValid(req.Incoterm) ? Incoterms.Normalize(req.Incoterm) : Incoterms.Ddp;
+        // FIX-09：头程库存属性为在途权威来源；未声明/非法显式归 unknown，不默认完税。
+        req.StockType = StockTypes.IsValid(req.StockType) ? StockTypes.Normalize(req.StockType) : StockTypes.Unknown;
         foreach (var item in req.Items) item.ItemId = 0;
         db.HeadwayShipments.Add(req);
         await db.SaveChangesAsync();
@@ -72,6 +74,8 @@ public class HeadwayService(WmsDbContext db)
 
         shipment.TransportMode = req.TransportMode.Trim().ToLowerInvariant();
         shipment.Incoterm = Incoterms.IsValid(req.Incoterm) ? Incoterms.Normalize(req.Incoterm) : Incoterms.Ddp;
+        // FIX-09：编辑时同样规范化库存属性，未声明归 unknown。
+        shipment.StockType = StockTypes.IsValid(req.StockType) ? StockTypes.Normalize(req.StockType) : StockTypes.Unknown;
         shipment.OriginWarehouseId = req.OriginWarehouseId;
         shipment.DestinationWarehouseId = req.DestinationWarehouseId;
         shipment.Carrier = req.Carrier;

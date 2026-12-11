@@ -125,7 +125,7 @@
 
 ---
 
-### FIX-09 头程在途库存的 StockType 靠 ASN 反推，默认值有误
+### FIX-09 头程在途库存的 StockType 靠 ASN 反推，默认值有误 ✅ 已修复
 
 - **位置**：`Services/CrossBorderStockService.cs:63`
 - **现状**：
@@ -134,6 +134,7 @@
   ```
 - **问题**：头程单本身不携带库存属性，靠"关联的第一张 ASN"推断；**没有 ASN 时默认当完税（duty_paid）**。保税头程在 ASN 创建前会显示为完税在途。
 - **修复方向**：头程单增加 `StockType` 字段作为权威来源，ASN 仅作校验；无法确定时不应默认为完税。
+- **实现**：`WmsHeadwayShipment` 增加 `StockType` 字段（权威来源），新增 `StockTypes.NormalizeForHeadway`（空值归 `unknown`，不复用默认 duty_paid 的 `Normalize`）。`CrossBorderStockService` 删除 ASN 反推逻辑，在途按头程单自身属性归属：合法值用它，未指定/非法归 `unknown`，绝不臆断完税。创建/更新头程单规范化该字段（非法→unknown）。种子头程单显式赋值（HW-DEMO-0001=duty_paid、0002/0003=bonded、E2E 按链路扣关保税/其余完税），保持仓 4 在途 800 断言不变。ADR-007 自愈补 `wms_headway_shipment.StockType TEXT NOT NULL DEFAULT 'unknown'`。前端头程表单加"库存属性"下拉、库存总览标签补 `unknown`（待确认）。新增 `HeadwayStockTypeTests` 7 例（保税在途归属、未指定归 unknown、ASN 不覆盖头程、创建规范化、存量库补列）。
 
 ---
 
@@ -141,7 +142,7 @@
 
 1. **FIX-01 / FIX-02 / FIX-03**（P0）——会产生资损、客诉与合规风险，优先修复；其中 FIX-01 影响每一笔跨境单金额，边界最清晰。
 2. **FIX-05 / FIX-06**（P1）——清关与库存/入库的联动，修复后保税业务才真正闭环。
-3. **FIX-07 / FIX-09**（P2）——字段补齐，改动小但需数据迁移；FIX-07 已完成，FIX-09 待修。
+3. **FIX-07 / FIX-09**（P2）——字段补齐，改动小但需数据迁移；两项均已完成。
 4. **FIX-04**（P1，外部依赖）——live 通道接入，依赖真实凭证，建议独立排期。
 5. **FIX-08**（P2）——逆向跨境，视业务优先级。
 
