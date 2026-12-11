@@ -5,7 +5,9 @@ using System.Text.Json;
 
 namespace OctopusWMS.Api.Services;
 
-public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedgerService ledger, UmcUserService umc)
+public class OutboundService(
+    WmsDbContext db, WebhookSender webhook, StockLedgerService ledger, UmcUserService umc,
+    ComplianceService compliance)
 {
     /// <summary>CB-20 申报快照：每个明细对应的 HS Code / 中英文申报名 / 申报价值。</summary>
     public record DeclareLine(long? PlmProductId, string ProductName, decimal Qty, string? HsCode, string? DeclareNameEn, decimal DeclareValue);
@@ -107,31 +109,55 @@ public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedger
         return req;
     }
 
-    public async Task<WmsOutboundOrder?> ShipAsync(long id)
+    /// <summary>
+    /// 出库发货。任何缺货 / 合规拦截都会整体拒绝，不扣库存、不改状态、不发 webhook。
+    /// </summary>
+    public async Task<(WmsOutboundOrder? Order, string? Error)> ShipAsync(long id)
     {
         var order = await db.OutboundOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OutboundId == id);
-        if (order is null || order.Status != "pending") return null;
+        if (order is null) return (null, "出库单不存在");
+        if (order.Status != "pending") return (null, "仅待出库单可发货");
         // CB-24：被拦截的出库单禁止发货（需先 release）
-        if (order.HoldStatus == "held") return null;
+        if (order.HoldStatus == "held") return (null, "出库单被拦截，需先解除拦截");
 
         // CB-20 验收：跨境单缺 HS Code / 申报价值不得出库。
         if (!string.IsNullOrWhiteSpace(order.DestinationCountry))
         {
-            var (ok, _, _) = await ValidateDeclarationAsync(id);
-            if (!ok) return null;
+            var (ok, error, _) = await ValidateDeclarationAsync(id);
+            if (!ok) return (null, $"申报信息不完整：{error}");
+
+            // FIX-03：禁限运合规校验（电池/液体/粉末/品牌侵权），逐行校验所有商品，
+            // block 级违规拒绝发货。
+            var allViolations = new List<ComplianceViolation>();
+            foreach (var item in order.Items)
+            {
+                if (!item.PlmProductId.HasValue) continue;
+                var result = await compliance.ValidateAsync(new ComplianceCheckRequest(
+                    item.PlmProductId.Value, order.DestinationCountry));
+                allViolations.AddRange(result.Violations);
+            }
+            if (allViolations.Any(x => x.Severity == "block"))
+            {
+                var reasons = string.Join("；", allViolations.Where(x => x.Severity == "block")
+                    .Select(v => $"{v.Code} {v.Message}"));
+                return (null, $"合规校验未通过，禁止出库：{reasons}");
+            }
         }
 
+        // FIX-02：先做完整库存预检，任一行不足则整体拒绝，避免扣一半才发现缺货。
+        var stockType = StockTypes.Normalize(order.StockType);
+        var shortfalls = new List<string>();
+        var plans = new List<(WmsOutboundItem Item, List<(WmsInventory Inv, decimal Qty)> Allocations)>();
         foreach (var item in order.Items)
         {
-            // P11 FEFO + CB-11 分账：只消耗同仓、同库存属性、同商品的库存
-            var stockType = StockTypes.Normalize(order.StockType);
             var invs = await db.Inventories
                 .Where(x => x.WarehouseId == order.WarehouseId && x.StockType == stockType
                     && ((x.PlmProductId == item.PlmProductId && (string.IsNullOrWhiteSpace(item.ProductName) || x.ProductName == item.ProductName))
                         || (x.PlmProductId == null && x.ProductName == item.ProductName)))
                 .ToListAsync();
-
-            if (invs.Count == 0) continue;
+            var available = invs.Sum(x => Math.Max(0, x.Quantity - x.LockedQuantity));
+            if (available < item.RequestedQty)
+                shortfalls.Add($"{item.ProductName} 需 {item.RequestedQty}，可用 {available}（仓库/库存属性 {stockType}）");
 
             var batchById = invs.Where(x => x.BatchId.HasValue).Select(x => x.BatchId!.Value).Distinct().ToArray();
             var batches = batchById.Length == 0
@@ -140,21 +166,37 @@ public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedger
                     .Where(b => batchById.Contains(b.BatchId))
                     .ToDictionaryAsync(b => b.BatchId, b => b.ExpireDate);
 
+            // FEFO：按批次效期升序；无批次/无有效期的排最后
             var ordered = invs
                 .OrderBy(x => x.BatchId.HasValue && batches.TryGetValue(x.BatchId.Value, out var d) && d.HasValue
                     ? d.Value : DateTime.MaxValue)
                 .ToList();
 
+            var allocations = new List<(WmsInventory, decimal)>();
             var remaining = item.RequestedQty;
             foreach (var inv in ordered)
             {
                 if (remaining <= 0) break;
-                var take = Math.Min(inv.Quantity, remaining);
-                var (_, error) = await ledger.AdjustAsync(inv, -take, "OUTBOUND", order.OutboundCode, "out", order.CreatedBy);
-                if (error is not null) continue;
+                var usable = Math.Max(0, inv.Quantity - inv.LockedQuantity);
+                var take = Math.Min(usable, remaining);
+                if (take <= 0) continue;
+                allocations.Add((inv, take));
                 remaining -= take;
             }
-            item.ShippedQty = item.RequestedQty - remaining;
+            plans.Add((item, allocations));
+        }
+        if (shortfalls.Count > 0)
+            return (null, $"库存不足，禁止发货：{string.Join("；", shortfalls)}");
+
+        // 预检通过后才真正扣减，逐行写流水账
+        foreach (var (item, allocations) in plans)
+        {
+            foreach (var (inv, qty) in allocations)
+            {
+                var (_, error) = await ledger.AdjustAsync(inv, -qty, "OUTBOUND", order.OutboundCode, "out", order.CreatedBy);
+                if (error is not null) return (null, error);
+            }
+            item.ShippedQty = item.RequestedQty;
         }
 
         order.Status = "shipped";
@@ -169,6 +211,6 @@ public class OutboundService(WmsDbContext db, WebhookSender webhook, StockLedger
                 ShippedAt = order.ShippedAt
             });
         }
-        return order;
+        return (order, null);
     }
 }

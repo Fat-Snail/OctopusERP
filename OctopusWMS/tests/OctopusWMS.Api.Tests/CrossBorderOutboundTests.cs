@@ -86,4 +86,34 @@ public class CrossBorderOutboundTests : IClassFixture<WmsTestFactory>
         rows.Sum(x => x.GetProperty("weightKg").GetDecimal()).Should().Be(9m);
         rows.Sum(x => x.GetProperty("volumeM3").GetDecimal()).Should().Be(0.6m);
     }
+
+    [Fact]
+    public async Task Ship_WithInsufficientStock_IsRejected_AndNotMarkedShipped()
+    {
+        // FIX-02 回归：缺货必须整体拒绝，不得静默标记 shipped、不得触发 CRM webhook。
+        // 用已建档商品，但要求数量远超库存。
+        var id = CreateOutbound(DemoPlmCatalog.Dress.ProductId, DemoPlmCatalog.Dress.ProductName, "DE", 999999m);
+        var (code, _, msg) = await Read(await _client.PutAsync($"/api/outbound/{id}/ship", null));
+        code.Should().Be(400);
+        msg.Should().Contain("库存不足");
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+        db.OutboundOrders.Find(id)!.Status.Should().Be("pending", "被拒后不得改状态");
+    }
+
+    [Fact]
+    public async Task Ship_BatteryProductToDe_IsRejectedByCompliance()
+    {
+        // FIX-03 回归：禁限运规则必须在出库链路生效。
+        // iPhone 15 Pro 档案 BatteryFlag=true，种子规则 BATTERY-ALL 为 block。
+        var id = CreateOutbound(DemoPlmCatalog.Iphone.ProductId, DemoPlmCatalog.Iphone.ProductName, "DE", 1m);
+        var (code, _, msg) = await Read(await _client.PutAsync($"/api/outbound/{id}/ship", null));
+        code.Should().Be(400);
+        msg.Should().Contain("合规校验未通过").And.Contain("BATTERY-ALL");
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+        db.OutboundOrders.Find(id)!.Status.Should().Be("pending", "合规拦截后不得发货");
+    }
 }

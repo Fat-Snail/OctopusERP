@@ -94,24 +94,80 @@ public class TaxService(WmsDbContext db, CurrencyService currency)
             matched.Select(x => $"{x.TaxType}:{x.Rate:P2}").ToList()), null);
     }
 
-    /// <summary>按出库单明细汇总申报价值并写入预估税费快照。</summary>
+    /// <summary>
+    /// 按出库单明细逐行估算税费并写入快照。
+    /// 每行按自身 HS Code 匹配税率、申报价值按「单件申报价 × 数量」计算，
+    /// 汇总各行税费。修复原实现只用首个商品 HS 且漏乘数量的缺陷。
+    /// </summary>
     public async Task<(TaxQuote? Quote, string? Error)> QuoteForOutboundAsync(long outboundId)
     {
         var order = await db.OutboundOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OutboundId == outboundId);
         if (order is null) return (null, "出库单不存在");
-        var profiles = new List<WmsCustomsProduct>();
+
+        var country = (order.DestinationCountry ?? "CN").Trim().ToUpperInvariant();
+        var currencyCode = string.IsNullOrWhiteSpace(order.CurrencyCode) ? "USD" : order.CurrencyCode.Trim().ToUpperInvariant();
+        const string incoterm = "DDP"; // 出库单暂不落 Incoterm 字段（FIX-07），沿用既有 DDP 口径
+        var date = DateTime.UtcNow.Date;
+
+        // 逐行取跨境档案：单件申报价 × 本行数量 = 本行申报价值
+        var lines = new List<(string HsCode, decimal Value, string ProductName)>();
         foreach (var item in order.Items)
         {
-            var profile = await db.CustomsProducts.FirstOrDefaultAsync(x => x.PlmProductId == item.PlmProductId);
-            if (profile is not null) profiles.Add(profile);
+            if (!item.PlmProductId.HasValue) continue;
+            var profile = await db.CustomsProducts.FirstOrDefaultAsync(x => x.PlmProductId == item.PlmProductId.Value);
+            if (profile is null) continue;
+            lines.Add((profile.HsCode, profile.DeclareValue * item.RequestedQty, item.ProductName));
         }
-        if (profiles.Count == 0) return (null, "出库商品均缺少跨境档案，无法估算税费");
-        var value = profiles.Sum(x => x.DeclareValue);
-        var (quote, error) = await QuoteAsync(new TaxQuoteRequest(
-            order.DestinationCountry ?? "CN", profiles[0].HsCode, value,
-            order.CurrencyCode ?? "USD", "DDP"));
-        if (error is not null) return (null, error);
-        order.EstimatedTaxAmount = quote!.TotalTax;
+        if (lines.Count == 0) return (null, "出库商品均缺少跨境档案，无法估算税费");
+
+        var allRates = await db.TaxRates.Where(x => x.CountryCode == country && x.EffectiveFrom <= date
+                && (x.EffectiveTo == null || x.EffectiveTo >= date))
+            .ToListAsync();
+
+        decimal duty = 0, vat = 0;
+        var hsCodes = new List<string>();
+        var matchedLabels = new List<string>();
+        foreach (var line in lines)
+        {
+            var matched = allRates.Where(x => x.HsCode == "*" || line.HsCode.StartsWith(x.HsCode)
+                || x.HsCode.StartsWith(line.HsCode)).OrderByDescending(x => x.HsCode.Length).ToList();
+            if (matched.Count == 0)
+                return (null, $"缺少 {country} 在 {date:yyyy-MM-dd} 生效的税率（HS {line.HsCode} / {line.ProductName}）");
+
+            if (!hsCodes.Contains(line.HsCode)) hsCodes.Add(line.HsCode);
+            foreach (var label in matched.Select(x => $"{x.TaxType}:{x.Rate:P2}"))
+                if (!matchedLabels.Contains(label)) matchedLabels.Add(label);
+
+            var threshold = matched.Max(x => x.MinValue);
+            if (line.Value < threshold) continue; // 本行低于起征点，不征税
+
+            // 本行关税：仅 duty 税种；本行 VAT/销售税：DDP 下以「申报价 + 本行关税」为基数
+            var lineDuty = matched.Where(x => x.TaxType == "duty").Sum(x => line.Value * x.Rate);
+            duty += lineDuty;
+            if (incoterm == "DDP")
+                vat += matched.Where(x => x.TaxType != "duty").Sum(x => (line.Value + lineDuty) * x.Rate);
+        }
+
+        var total = duty + vat;
+        decimal? baseTotal = null;
+        string? baseCurrency = null;
+        if (total > 0)
+        {
+            var (converted, _, error) = await currency.ConvertAsync(
+                new ConvertRequest(total, currencyCode, "CNY", date));
+            if (error is null) { baseTotal = converted; baseCurrency = "CNY"; }
+        }
+
+        var quote = new TaxQuote(
+            country,
+            string.Join(",", hsCodes),
+            currencyCode,
+            incoterm,
+            lines.Sum(x => x.Value),
+            duty, vat, total, baseTotal, baseCurrency,
+            matchedLabels);
+
+        order.EstimatedTaxAmount = quote.TotalTax;
         order.TaxQuoteJson = JsonSerializer.Serialize(quote);
         await db.SaveChangesAsync();
         return (quote, null);

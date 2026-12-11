@@ -90,12 +90,14 @@ public class InboundOutboundTests : IClassFixture<WmsTestFactory>
     public async Task ShipOutbound_ChangesStatusToShipped()
     {
         // Create a new outbound first to avoid state pollution
+        // 用已建档且有可用库存的商品（PLM 2 小米 14，warehouse 1）：
+        // FIX-02 后缺货会整体拒绝发货，测试必须提供真实库存。
         var create = await _client.PostAsJsonAsync("/api/outbound", new
         {
             warehouseId = 1,
             outboundType = "sales",
             recipient = "测试客户2",
-            items = new[] { new { productName = "测试商品", requestedQty = 10m } }
+            items = new[] { new { plmProductId = (long?)2, productName = "小米 14", requestedQty = 10m } }
         });
         var createDoc = await create.Content.ReadFromJsonAsync<JsonDocument>(_json);
         var newId = createDoc!.RootElement.GetProperty("data").GetProperty("outboundId").GetInt64();

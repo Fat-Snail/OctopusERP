@@ -85,8 +85,9 @@ public class OutboundController(
         // CB-20：跨境单缺申报档案时给出明确原因，不静默扣库存。
         var (ok, error, _) = await svc.ValidateDeclarationAsync(id);
         if (!ok) return Ok(new { code = 400, msg = $"申报信息不完整，禁止出库：{error}", data = (object?)null });
-        var data = await svc.ShipAsync(id);
-        if (data is null) return Ok(new { code = 400, msg = "操作失败（单据不存在或状态非待出库）", data = (object?)null });
+        var (data, shipError) = await svc.ShipAsync(id);
+        if (shipError is not null || data is null)
+            return Ok(new { code = 400, msg = shipError ?? "操作失败（单据不存在或状态非待出库）", data = (object?)null });
         return Ok(new { code = 200, msg = "出库成功", data });
     }
 
