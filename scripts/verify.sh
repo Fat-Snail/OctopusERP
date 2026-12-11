@@ -100,6 +100,27 @@ done
 if [ "$_drift" -gt 0 ]; then
   echo "🔧 已自动恢复 $_drift 个已知漂移 lock（约定永不提交）至 git 版本"
 fi
+
+# ── 前置校验：git 里的 lock 本身必须含 @emnapi 条目 ─────────────────────
+# 背景（2026-12-11 复盘）：自愈只把工作区恢复到 HEAD，一旦有人把漂移版本
+# 提交进 git（9edf19b 就是这样），自愈会把 lock 恢复成同样缺失的版本，
+# npm ci 必挂且报错绕远。这里直接检查 git 中的版本，缺失就立刻点名根因。
+_bad=0
+for lock in "${DRIFT_LOCKS[@]}"; do
+  if git cat-file -e "HEAD:$lock" 2>/dev/null \
+     && ! git show "HEAD:$lock" | grep -q '"node_modules/@emnapi/core"'; then
+    echo "  ❌ git 中的 lock 缺失 @emnapi/core：$lock"
+    _bad=$((_bad + 1))
+  fi
+done
+if [ "$_bad" -gt 0 ]; then
+  echo ""
+  echo "❌ $_bad 个 lock 在 git 中已是漂移版本（缺 @emnapi optional 条目），npm ci 必然失败。"
+  echo "   这不是工作区问题，自愈无法修复。恢复方式："
+  echo "     git checkout 10eb750 -- <上面列出的 lock 路径>"
+  echo "   然后单独提交这些 lock 的恢复，不要再提交漂移版本。"
+  exit 1
+fi
 # HUSKY=0：husky 的 prepare 脚本在仓库子目录找不到 .git 会退出（CI 上靠 CI=true
 # 自动跳过，本地验证须显式禁用），git hooks 已由 core.hooksPath=.githooks 统一管理
 export HUSKY=0
