@@ -7,10 +7,28 @@ namespace OctopusWMS.Api.Services;
 /// CB-29 跨境退货授权：RMA 生命周期 + 复用入库单做退货入库（StockType=return）。
 /// 退货入库不计入可售，后续由 CB-30 质检分级决定二次上架去向。
 /// </summary>
-public class RmaService(WmsDbContext db, InboundService inbound)
+public class RmaService(WmsDbContext db, InboundService inbound, CustomsDocumentService customsDocs)
 {
     private static readonly string[] AllowedTransitions =
         ["estimated", "appointed", "shipped", "receiving", "received", "closed"];
+
+    // FIX-08：四类退货模型 + 税务处理口径（保守默认 local_return / none）
+    public static readonly string[] ReturnModes =
+        ["local_return", "refund_only", "reexport", "repair_return"];
+    public static readonly string[] TaxHandlings =
+        ["none", "refund", "exempt", "domestic"];
+
+    public static string NormalizeReturnMode(string? mode)
+    {
+        var m = mode?.Trim().ToLowerInvariant();
+        return ReturnModes.Contains(m ?? "") ? m! : "local_return";
+    }
+
+    public static string NormalizeTaxHandling(string? handling)
+    {
+        var h = handling?.Trim().ToLowerInvariant();
+        return TaxHandlings.Contains(h ?? "") ? h! : "none";
+    }
 
     public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
     {
@@ -36,6 +54,15 @@ public class RmaService(WmsDbContext db, InboundService inbound)
         if (string.IsNullOrWhiteSpace(req.ReturnCountryCode)) req.ReturnCountryCode = wh.CountryCode;
         if (string.IsNullOrWhiteSpace(req.ReturnAddress))
             req.ReturnAddress = $"{wh.WarehouseName}, {wh.Address ?? wh.CountryCode}";
+
+        // FIX-08：四类退货模型规范化；监管方式仅 9610/9710/9810/1210，非法值回退 9610。
+        req.ReturnMode = NormalizeReturnMode(req.ReturnMode);
+        req.TaxHandling = NormalizeTaxHandling(req.TaxHandling);
+        if (!CustomsDocumentService.Regimes.Contains(req.CustomsRegime))
+            req.CustomsRegime = "9610";
+        // 申报信息缺省：币种取仓库币种，申报价值取商品名占位为 0（需业务补录，不臆造金额）。
+        if (string.IsNullOrWhiteSpace(req.Currency)) req.Currency = wh.CurrencyCode;
+        if (req.DeclaredValue is null) req.DeclaredValue = 0m;
 
         req.RmaNo = $"RMA-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}";
         req.Status = "estimated";
@@ -69,8 +96,23 @@ public class RmaService(WmsDbContext db, InboundService inbound)
     }
 
     /// <summary>
+    /// FIX-08：生成退货进口报关单据（draft，不伪造清关状态）。幂等。
+    /// 仅 reexport / repair_return 需要进口报关；其余退货方式拒绝。
+    /// </summary>
+    public async Task<(WmsRma? rma, string? error)> GenerateImportDocAsync(long id)
+    {
+        var rma = await db.Rmas.FirstOrDefaultAsync(x => x.RmaId == id);
+        if (rma is null) return (null, "RMA 不存在");
+        if (rma.ReturnMode is not ("reexport" or "repair_return"))
+            return (null, $"退货方式 {rma.ReturnMode} 无需进口报关");
+        await customsDocs.GenerateReturnImportAsync(rma);
+        return (rma, null);
+    }
+
+    /// <summary>
     /// 退货入库：复用 InboundService 生成入库单并过账到 return 库存（非可售）。
     /// 幂等：已生成入库单的 RMA 不再重复创建。
+    /// FIX-08：refund_only（仅退款）不入库；其它按 return 库存处理。
     /// </summary>
     public async Task<(WmsRma? rma, string? error)> ReceiveAsync(long id, decimal? receivedQty = null, long userId = 1)
     {
@@ -78,6 +120,13 @@ public class RmaService(WmsDbContext db, InboundService inbound)
         if (rma is null) return (null, "RMA 不存在");
         if (!string.IsNullOrWhiteSpace(rma.InboundCode)) return (rma, null); // 幂等
         if (rma.Status is "received" or "closed") return (null, "RMA 已完成入库");
+        // FIX-08：仅退款无实物退货，不生成入库单、不进 return 库存。
+        if (rma.ReturnMode == "refund_only")
+        {
+            rma.Status = "received";
+            await db.SaveChangesAsync();
+            return (rma, null);
+        }
 
         // 退货地址对应的本地仓即退货入库仓
         var inboundOrder = await inbound.CreateAsync(new WmsInboundOrder

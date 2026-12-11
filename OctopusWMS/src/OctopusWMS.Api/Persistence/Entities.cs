@@ -1085,6 +1085,23 @@ public class WmsRma
     /// <summary>退货入库生成的入库单（复用 InboundService）</summary>
     public string? InboundCode { get; set; }
     public long? InboundId { get; set; }
+    // FIX-08 逆向跨境退货：四类退货模型 + 进口报关 + 退税/免税处理 + 返修再入境
+    /// <summary>退货方式：local_return(本地退货) / refund_only(仅退款) / reexport(退运出境) / repair_return(返修再入境)</summary>
+    public string ReturnMode { get; set; } = "local_return";
+    /// <summary>税务处理：none(不计退税) / refund(退税) / exempt(免税) / domestic(转内销)</summary>
+    public string TaxHandling { get; set; } = "none";
+    /// <summary>申报价值（退货进口报关使用）</summary>
+    public decimal? DeclaredValue { get; set; }
+    /// <summary>申报币种</summary>
+    public string? Currency { get; set; }
+    /// <summary>退货商品 HS Code</summary>
+    public string? HsCode { get; set; }
+    /// <summary>监管方式：9610 / 9710 / 9810 / 1210；退运常用 9610</summary>
+    public string CustomsRegime { get; set; } = "9610";
+    /// <summary>关联的进口报关单 DocId（退货进口报关单据，draft）</summary>
+    public long? ImportCustomsDocId { get; set; }
+    /// <summary>返修后再出境的单号（repair_return 使用）</summary>
+    public string? RepairOutboundCode { get; set; }
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ClosedAt { get; set; }

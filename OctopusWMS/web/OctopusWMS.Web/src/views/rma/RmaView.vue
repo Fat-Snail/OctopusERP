@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { getRmas, appoint, receive, type Rma } from '@/api/rma'
+import {
+  getRmas, appoint, receive, generateImportDoc,
+  RETURN_MODE_LABEL, IMPORT_DOC_MODES, type Rma,
+} from '@/api/rma'
 
 const rows = ref<Rma[]>([])
 const loading = ref(false)
@@ -34,6 +37,13 @@ async function doReceive(r: Rma) {
   } catch (e: any) { errorMsg.value = e?.message || '入库失败' }
 }
 
+async function doImportDoc(r: Rma) {
+  try {
+    await generateImportDoc(r.rmaId)
+    await load()
+  } catch (e: any) { errorMsg.value = e?.message || '报关单生成失败' }
+}
+
 onMounted(load)
 </script>
 
@@ -64,7 +74,7 @@ onMounted(load)
         <thead>
           <tr>
             <th>RMA 单号</th><th>售后单</th><th>原出库单</th><th>商品</th><th>数量</th>
-            <th>退货仓</th><th>状态</th><th>预约</th><th>入库单</th><th>操作</th>
+            <th>退货方式</th><th>退货仓</th><th>状态</th><th>预约</th><th>入库单</th><th>操作</th>
           </tr>
         </thead>
         <tbody>
@@ -74,18 +84,21 @@ onMounted(load)
             <td>{{ r.originalOutboundCode || '—' }}</td>
             <td>{{ r.productName }} <span class="muted">{{ r.skuCode }}</span></td>
             <td class="num">{{ r.quantity }}</td>
+            <td><span class="tag">{{ RETURN_MODE_LABEL[r.returnMode] || r.returnMode }}</span></td>
             <td>{{ r.returnCountryCode }}</td>
             <td><span class="tag">{{ r.status }}</span></td>
             <td>{{ r.appointmentAt ? new Date(r.appointmentAt).toLocaleString() : '—' }}</td>
-            <td>{{ r.inboundCode || '—' }}</td>
+            <td>{{ r.inboundCode || (r.returnMode === 'refund_only' ? '仅退款无入库' : '—') }}</td>
             <td class="ops">
               <button v-if="r.status === 'estimated'" @click="doAppoint(r)">预约</button>
-              <button v-if="['appointed', 'shipped'].includes(r.status)" @click="doReceive(r)">退货入库</button>
+              <button v-if="['appointed', 'shipped'].includes(r.status) && r.returnMode !== 'refund_only'" @click="doReceive(r)">退货入库</button>
+              <button v-if="IMPORT_DOC_MODES.includes(r.returnMode) && !r.importCustomsDocId" @click="doImportDoc(r)">进口报关单</button>
+              <span v-if="r.importCustomsDocId" class="muted">报关单已生成</span>
               <span v-if="['received', 'closed'].includes(r.status)" class="muted">已完成</span>
             </td>
           </tr>
           <tr v-if="rows.length === 0">
-            <td colspan="10" class="empty">暂无 RMA 记录</td>
+            <td colspan="11" class="empty">暂无 RMA 记录</td>
           </tr>
         </tbody>
       </table>

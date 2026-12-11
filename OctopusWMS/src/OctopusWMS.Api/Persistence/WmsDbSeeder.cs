@@ -2456,6 +2456,15 @@ CREATE INDEX IF NOT EXISTS IX_wms_tracking_alert_status ON wms_tracking_alert(St
                 ("wms_headway_shipment", "Incoterm", "TEXT NOT NULL DEFAULT 'DDP'"),
                 // FIX-09 头程在途库存属性权威来源：默认 unknown，不臆断为完税
                 ("wms_headway_shipment", "StockType", "TEXT NOT NULL DEFAULT 'unknown'"),
+                // FIX-08 逆向跨境退货：四类退货模型 + 进口报关 + 退税处理，保守默认 local_return / 不计退税
+                ("wms_rma", "ReturnMode", "TEXT NOT NULL DEFAULT 'local_return'"),
+                ("wms_rma", "TaxHandling", "TEXT NOT NULL DEFAULT 'none'"),
+                ("wms_rma", "DeclaredValue", "DECIMAL(18,4) NULL"),
+                ("wms_rma", "Currency", "TEXT NULL"),
+                ("wms_rma", "HsCode", "TEXT NULL"),
+                ("wms_rma", "CustomsRegime", "TEXT NOT NULL DEFAULT '9610'"),
+                ("wms_rma", "ImportCustomsDocId", "INTEGER NULL"),
+                ("wms_rma", "RepairOutboundCode", "TEXT NULL"),
                 // CB-25 税费预估：原币 + 预估值 + 快照
                 ("wms_outbound_order", "CurrencyCode", "TEXT NULL"),
                 ("wms_outbound_order", "EstimatedTaxAmount", "DECIMAL(18,4) NOT NULL DEFAULT 0"),

@@ -56,6 +56,15 @@ public class RmaController(RmaService svc) : ControllerBase
         return Result((rma, error), "RMA 已关闭");
     }
 
+    /// <summary>FIX-08：生成退货进口报关单据（draft）。仅 reexport / repair_return 适用。</summary>
+    [HttpPost("{id:long}/import-doc")]
+    [RequirePermission(WmsPermissions.CustomsManage)]
+    public async Task<IActionResult> GenerateImportDoc(long id)
+    {
+        var (rma, error) = await svc.GenerateImportDocAsync(id);
+        return Result((rma, error), "退货进口报关单据已生成（draft）");
+    }
+
     private IActionResult Result((WmsRma? Rma, string? Error) r, string okMsg)
         => r.Error is not null
             ? Ok(new { code = 400, msg = r.Error, data = (object?)null })

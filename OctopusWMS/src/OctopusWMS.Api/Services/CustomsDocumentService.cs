@@ -93,6 +93,51 @@ public class CustomsDocumentService(WmsDbContext db)
         return (doc, null);
     }
 
+    /// <summary>
+    /// FIX-08：退货进口报关单据（逆向跨境）。不关联出库/头程单，明细来自 RMA 申报快照。
+    /// 状态恒为 draft——真正的清关放行需对接关务系统（阶段 2），绝不伪造 cleared 状态。
+    /// 幂等：同一 RMA 已生成过则直接返回原单据。
+    /// </summary>
+    public async Task<WmsCustomsDocument> GenerateReturnImportAsync(WmsRma rma)
+    {
+        if (rma.ImportCustomsDocId.HasValue)
+        {
+            var existing = await db.CustomsDocuments.FindAsync(rma.ImportCustomsDocId.Value);
+            if (existing is not null) return existing;
+        }
+
+        var doc = new WmsCustomsDocument
+        {
+            DocNo = $"RET-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}",
+            DocType = "return_import_declaration",
+            CustomsRegime = string.IsNullOrWhiteSpace(rma.CustomsRegime) ? "9610" : rma.CustomsRegime,
+            DestinationCountry = rma.ReturnCountryCode ?? "CN",
+            DeclareJson = JsonSerializer.Serialize(new
+            {
+                docType = "return_import_declaration",
+                rmaNo = rma.RmaNo,
+                originalOutbound = rma.OriginalOutboundCode,
+                lines = new[]
+                {
+                    new
+                    {
+                        rma.ProductName, rma.SkuCode, rma.PlmProductId,
+                        Quantity = rma.Quantity, HsCode = rma.HsCode,
+                        DeclareValue = rma.DeclaredValue ?? 0m, Currency = rma.Currency ?? "USD",
+                    },
+                },
+            }),
+            Status = "draft",
+            Remark = $"FIX-08 退货进口报关（RMA {rma.RmaNo}）",
+            CreatedAt = DateTime.UtcNow,
+        };
+        db.CustomsDocuments.Add(doc);
+        await db.SaveChangesAsync();
+        rma.ImportCustomsDocId = doc.DocId;
+        await db.SaveChangesAsync();
+        return doc;
+    }
+
     /// <summary>归档单据（归档后不可再修改申报快照）。</summary>
     public async Task<(WmsCustomsDocument? Doc, string? Error)> ArchiveAsync(long docId)
     {
