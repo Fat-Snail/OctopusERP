@@ -121,7 +121,13 @@ public class AsnService(WmsDbContext db, StockLedgerService ledger)
         }
 
         // 新加的差异尚未落库，EF 查询看不到 Added 实体，必须用本地计数判断是否挂起。
-        if (createdDiffs == 0) await PostInventoryAsync(asn, userId);
+        if (createdDiffs == 0)
+        {
+            // FIX-06：清关未放行的关联头程货，禁止过账入库（登记实收/compute 差异照常）。
+            var gateError = await CheckClearanceGateAsync(asn);
+            if (gateError is not null) return (null, gateError);
+            await PostInventoryAsync(asn, userId);
+        }
         await db.SaveChangesAsync();
         return (asn, null);
     }
@@ -132,22 +138,60 @@ public class AsnService(WmsDbContext db, StockLedgerService ledger)
         var diff = await db.ReceivingDiffs.FirstOrDefaultAsync(x => x.DiffId == diffId);
         if (diff is null) return (null, "差异记录不存在");
         if (diff.Status != "pending") return (null, "差异已处理");
+
+        // FIX-06：门禁前置——扣关货的任何差异确认都拒绝，且差异单保持 pending，
+        // 清关放行后可重试。若放在改状态之后，差异单会变成 confirmed 却无法过账而永久卡死。
+        var asn = await db.Asns.Include(x => x.Items).FirstOrDefaultAsync(x => x.AsnId == diff.AsnId);
+        if (asn is not null)
+        {
+            var gateError = await CheckClearanceGateAsync(asn);
+            if (gateError is not null) return (null, gateError);
+        }
+
         diff.Status = approved ? "confirmed" : "rejected";
         diff.ConfirmedBy = userId;
         diff.ConfirmedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
 
         var pending = await db.ReceivingDiffs.CountAsync(x => x.AsnId == diff.AsnId && x.Status == "pending");
-        if (pending == 0)
+        if (pending == 0 && asn is not null)
         {
-            var asn = await db.Asns.Include(x => x.Items).FirstOrDefaultAsync(x => x.AsnId == diff.AsnId);
-            if (asn is not null)
-            {
-                await PostInventoryAsync(asn, userId);
-                await db.SaveChangesAsync();
-            }
+            await PostInventoryAsync(asn, userId);
+            await db.SaveChangesAsync();
         }
         return (diff, null);
+    }
+
+    /// <summary>
+    /// FIX-06：清关门禁。仅当 ASN 关联头程单且该头程单存在清关单时生效——
+    /// released 放行入库；detained/returned/destroyed/inspection/declared 一律拒绝过账，
+    /// 避免扣关/查验中的货物提前进入可售库存。无清关关联的 ASN（保税入区、国内调拨、
+    /// 普通采购）照常收货，不受影响。
+    /// </summary>
+    private async Task<string?> CheckClearanceGateAsync(WmsAsn asn)
+    {
+        if (!asn.HeadwayShipmentId.HasValue) return null;
+
+        // 一个头程单可能有多次清关记录，取最新一单判定；没有清关单则不设门禁。
+        var clearance = await db.Clearances
+            .Where(x => x.HeadwayShipmentId == asn.HeadwayShipmentId.Value)
+            .OrderByDescending(x => x.ClearanceId)
+            .FirstOrDefaultAsync();
+        if (clearance is null) return null;
+
+        var status = (clearance.Status ?? "").Trim().ToLowerInvariant();
+        if (status == "released") return null;
+
+        var reason = status switch
+        {
+            "detained" => "清关扣关中",
+            "returned" => "货物已退运",
+            "destroyed" => "货物已销毁",
+            "inspection" => "海关查验中",
+            "declared" => "清关申报中",
+            _ => $"清关状态为 {status}",
+        };
+        return $"{reason}（{clearance.ClearanceNo}），禁止收货入库，须待清关放行后再过账";
     }
 
     /// <summary>按确认结果回写库存与入库单；仅在无待确认差异时调用。</summary>

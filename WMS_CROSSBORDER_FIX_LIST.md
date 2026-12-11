@@ -93,13 +93,14 @@
 
 ---
 
-### FIX-06 头程到港 / ASN 收货未校验清关状态
+### FIX-06 头程到港 / ASN 收货未校验清关状态 ✅ 已修复
 
 - **位置**：`Services/HeadwayService.cs:9-18`（状态机）与 `Services/AsnService.cs`
 - **现状**：头程状态机为 `planned → departed → in_transit → arrived → customs → closed`；ASN 收货与清关状态**无任何关联校验**（`AsnService` / `InboundService` 中检索不到 Clearance 相关引用）。
 - **问题**：清关处于 `inspection` 或被 `detained` 时，货物已可收货入库。
 - **影响**：扣关 / 查验中的货物提前入库，库存数据失真。
 - **修复方向**：ASN 收货前校验关联头程单的清关状态，仅 `released` 允许入库；`detained` / `returned` / `destroyed`（`CustomsClearanceService.cs` 的 `ExceptionStatuses`）应拒绝。
+- **实现**：`AsnService.CheckClearanceGateAsync` 在库存过账前校验——门禁只对「ASN 关联头程单且该头程单存在清关单」生效：`released` 放行；`detained/inspection/declared/returned/destroyed` 返回明确中文原因并拒绝过账；无清关关联的 ASN（保税入区/国内调拨/采购）不受影响，避免与 FIX-05 的保税入区流程冲突。无差异直过账在 `PostInventoryAsync` 前校验；差异确认路径把门禁**前置到改差异状态之前**（否则差异单变 confirmed 却无法过账、放行后也无法重试而永久卡死），被拒后差异单保持 pending，放行后可重试。登记实收与生成差异单不受拦截。新增 `AsnClearanceGateTests` 9 个用例。
 
 ---
 
