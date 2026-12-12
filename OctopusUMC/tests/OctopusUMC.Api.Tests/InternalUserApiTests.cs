@@ -91,14 +91,14 @@ public class InternalUserApiTests : IClassFixture<InternalUserApiFactory>
     }
 
     [Fact]
-    public async Task WithSecret_CreatesCustomerUser()
+    public async Task WithSecret_CreatesPartnerUser()
     {
         var r = await PostRetailAsync(NewUser("retailcust01"));
 
         r.Code.Should().Be(200, r.Msg);
 
         var u = await WithDbAsync(db => db.Users.SingleAsync(x => x.UserName == "retailcust01"));
-        u.UserType.Should().Be("customer", "零售邀请进来的是客户/店员，不是平台员工");
+        u.UserType.Should().Be("partner", "邀约入店的都是店面会员，按伙伴类型可在 UMC 筛出");
         u.Source.Should().Be("retail");
         u.Status.Should().Be(1);
         u.NickName.Should().Be("门店客户");
@@ -107,6 +107,51 @@ public class InternalUserApiTests : IClassFixture<InternalUserApiFactory>
         // 密码必须是可用的 BCrypt 哈希，且不是明文
         u.PasswordHash.Should().NotBe("Passw0rd!");
         BCrypt.Net.BCrypt.Verify("Passw0rd!", u.PasswordHash).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExplicitCustomer_IsRespected()
+    {
+        // 显式给出 customer 类型
+        var payload = new Dictionary<string, object?>
+        {
+            ["userName"] = "retailplain01",
+            ["nickName"] = "普通客户",
+            ["phoneNumber"] = "13900003333",
+            ["email"] = "retailplain01@retail.placeholder",
+            ["password"] = "Passw0rd!",
+            ["source"] = "retail",
+            ["userType"] = "customer",
+        };
+        var r = await PostRetailAsync(payload);
+
+        r.Code.Should().Be(200, r.Msg);
+        var u = await WithDbAsync(db => db.Users.SingleAsync(x => x.UserName == "retailplain01"));
+        u.UserType.Should().Be("customer", "显式传 customer 时按客户类型建号");
+    }
+
+    [Theory]
+    [InlineData("employee")]
+    [InlineData("admin")]
+    [InlineData("EMPLOYEE")]
+    public async Task EmployeeType_IsRejected(string type)
+    {
+        // 内部接口绝不能借邀约通道建员工（ADR-010 红线：员工只能由 UMC 管理端创建，
+        // 否则会污染 OA 通讯录）。大小写也要归一化后拦截。
+        var payload = new Dictionary<string, object?>
+        {
+            ["userName"] = $"evil{type.ToLowerInvariant()}01",
+            ["password"] = "Passw0rd!",
+            ["source"] = "retail",
+            ["userType"] = type,
+        };
+        var r = await PostRetailAsync(payload);
+
+        r.Code.Should().Be(400, "非 customer/partner 类型必须被拒绝");
+        r.Msg.Should().Contain("customer");
+        var exists = await WithDbAsync(db =>
+            db.Users.AnyAsync(u => u.UserName == $"evil{type.ToLowerInvariant()}01"));
+        exists.Should().BeFalse();
     }
 
     [Fact]

@@ -18,8 +18,8 @@ namespace OctopusUMC.Api.Controllers;
 /// 再由 UMC 同步到 Keycloak —— 这样在 5173 的用户管理里能看到、能停用、能改密。
 ///
 /// 鉴权：共享密钥头 <c>X-Internal-Secret</c>（配置 InternalApi:SharedSecret）。
-/// 这些用户一律标记 <c>user_type=customer</c> + <c>source=retail</c>，
-/// 因此不会被 UserSyncService 下发到 OA 通讯录等下游。
+/// 这些用户标记为 <c>user_type=partner</c>（邀约店面会员）或 customer + <c>source=retail</c>，
+/// 内部接口绝不允许建 employee，因此不会被 UserSyncService 下发到 OA 通讯录等下游。
 /// </summary>
 [ApiController]
 [AllowAnonymous]
@@ -181,6 +181,12 @@ public class InternalUserController(
         if (string.IsNullOrEmpty(req.Password) || req.Password.Length < 8)
             return ApiResponse<object?>.Fail("密码至少 8 位", 400);
 
+        // 用户类型白名单：零售邀约默认 partner（店面会员），也允许显式 customer；
+        // 绝不允许经内部接口建 employee——那会污染 OA 通讯录，是 ADR-010 的红线。
+        var userType = string.IsNullOrWhiteSpace(req.UserType) ? UserTypes.Partner : req.UserType.Trim().ToLowerInvariant();
+        if (!UserTypes.IsRetailAllowed(userType))
+            return ApiResponse<object?>.Fail("用户类型只能是 customer 或 partner", 400);
+
         if (await db.Users.AnyAsync(u => u.UserName == userName, ct))
             return ApiResponse<object?>.Fail("用户名已被占用", 409);
 
@@ -192,7 +198,7 @@ public class InternalUserController(
             PhoneNumber = req.PhoneNumber,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password),
             Status = 1,
-            UserType = "customer",     // 不进员工目录
+            UserType = userType,       // customer/partner 都不进员工目录
             Source = req.Source ?? "retail",
             CreateTime = DateTime.UtcNow,
         };
@@ -242,6 +248,11 @@ public class InternalUserController(
         if (string.IsNullOrEmpty(req.KcSub))
             return ApiResponse<object?>.Fail("kcSub 不能为空", 400);
 
+        // 与建号接口一致：内部通道只允许 customer/partner，禁止借存量接管建 employee。
+        var adoptType = string.IsNullOrWhiteSpace(req.UserType) ? UserTypes.Customer : req.UserType.Trim().ToLowerInvariant();
+        if (!UserTypes.IsRetailAllowed(adoptType))
+            return ApiResponse<object?>.Fail("用户类型只能是 customer 或 partner", 400);
+
         var existing = await db.Users.FirstOrDefaultAsync(u => u.UserName == userName, ct);
         if (existing is not null)
         {
@@ -265,7 +276,7 @@ public class InternalUserController(
             // 随机密码：无法猜解，管理员重置后才能用 UMC 登录
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")),
             Status = req.Status,
-            UserType = req.UserType ?? "customer",
+            UserType = adoptType,
             Source = req.Source ?? "retail",
             KcSub = req.KcSub,
             CreateTime = DateTime.UtcNow,

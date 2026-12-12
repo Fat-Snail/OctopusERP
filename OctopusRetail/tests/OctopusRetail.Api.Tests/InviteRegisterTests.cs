@@ -123,6 +123,10 @@ public class InviteRegisterTests
 
         umcHandler.Has(HttpMethod.Post, p => p.Contains("/api/internal/users/retail"))
             .Should().BeTrue("ADR-010：账号必须由 UMC 创建，而不是零售直连 Keycloak 建号");
+        // 邀约入店的是店面会员，建号请求必须声明 userType=partner，
+        // 否则 UMC 会按默认客户建号，运营按「伙伴」类型就查不到这些人。
+        umcHandler.BodyOf(HttpMethod.Post, p => p.Contains("/api/internal/users/retail"))
+            .Should().Contain("\"userType\":\"partner\"");
 
         // 成员关系应立即建立，并**立即**同步到 Keycloak（不等后台对账）——
         // 否则用户登录后 token 里没有该租户 group，任何租户内接口都会 403

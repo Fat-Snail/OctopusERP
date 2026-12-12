@@ -61,6 +61,12 @@ public class UpdateUserRequest
     public List<long> RoleIds { get; set; } = new();
     public int Status { get; set; } = 1;
     public string? Remark { get; set; }
+
+    /// <summary>
+    /// 用户类型：employee | customer | partner。
+    /// 空值表示不修改（兼容旧前端）；非法值直接拒绝，不写脏数据。
+    /// </summary>
+    public string? UserType { get; set; }
 }
 
 /// <summary>重置密码请求</summary>
@@ -87,6 +93,13 @@ public class InternalCreateUserRequest
     public string Password { get; set; } = string.Empty;
     /// <summary>默认 retail</summary>
     public string? Source { get; set; }
+
+    /// <summary>
+    /// 用户类型：customer（普通客户）| partner（邀约店面会员）。
+    /// 默认 partner——零售域所有建号都是邀约入店，即店面会员；
+    /// 不允许经此接口建 employee（员工只能由 UMC 管理端创建）。
+    /// </summary>
+    public string? UserType { get; set; }
 }
 
 /// <summary>内部接口：接管已在 Keycloak 存在的存量用户</summary>

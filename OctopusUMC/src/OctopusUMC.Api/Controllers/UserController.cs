@@ -261,6 +261,18 @@ public class UserController : ControllerBase
         var u = _context.Users.FirstOrDefault(u => u.UserId == req.UserId);
         if (u == null) return ApiResponse<UserResponse>.Fail("用户不存在", 404);
 
+        // 用户类型：空值不改（兼容旧前端）；非法值拒绝；管理端可改 employee/customer/partner。
+        // 只有超管能改类型——类型决定 OA 同步与身份归属，普通部门管理员不应有此权限。
+        if (!string.IsNullOrWhiteSpace(req.UserType))
+        {
+            if (!UserTypes.IsValid(req.UserType))
+                return ApiResponse<UserResponse>.Fail("用户类型只能是 employee、customer 或 partner", 400);
+            var changed = !string.Equals(req.UserType.Trim(), u.UserType, StringComparison.OrdinalIgnoreCase);
+            if (changed && !scope.All)
+                return ApiResponse<UserResponse>.Fail("只有超级管理员可以修改用户类型", 403);
+            u.UserType = UserTypes.Normalize(req.UserType);
+        }
+
         u.NickName = req.NickName;
         u.Email = req.Email;
         u.PhoneNumber = req.PhoneNumber;

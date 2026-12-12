@@ -64,6 +64,8 @@ public class UmcUserClient(
                     email,
                     password,
                     source = "retail",
+                    // ADR-010：邀约入店的都是店面会员，UMC 里按 UserType=partner 可筛出
+                    userType = "partner",
                 }),
             };
             req.Headers.Add("X-Internal-Secret", secret);

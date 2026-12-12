@@ -37,6 +37,7 @@ interface UserForm {
   roleIds: number[]
   status: 0 | 1
   remark: string
+  userType: string
 }
 
 const query = reactive({
@@ -61,6 +62,7 @@ const typeOf = (t?: string) => USER_TYPES[t ?? ''] ?? { label: t || '-', cls: 'b
 const formData = reactive<UserForm>({
   userName: '', nickName: '', email: '', phoneNumber: '',
   sex: '1', password: '', deptIds: [], postIds: [], roleIds: [], status: 1, remark: '',
+  userType: 'employee',
 })
 
 const pwdForm = reactive({ userId: 0, userName: '', password: '' })
@@ -119,7 +121,7 @@ function toggleSelectAll() {
 
 function openAdd() {
   isEdit.value = false
-  Object.assign(formData, { userName: '', nickName: '', email: '', phoneNumber: '', sex: '1', password: '', deptIds: [], postIds: [], roleIds: [], status: 1, remark: '' })
+  Object.assign(formData, { userName: '', nickName: '', email: '', phoneNumber: '', sex: '1', password: '', deptIds: [], postIds: [], roleIds: [], status: 1, remark: '', userType: 'employee' })
   delete formData.userId
   submitError.value = ''
   dialogOpen.value = true
@@ -139,6 +141,7 @@ function openEdit(row: UserResponse) {
     roleIds: [],
     status: row.status,
     remark: row.remark ?? '',
+    userType: row.userType || 'employee',
   })
   submitError.value = ''
   dialogOpen.value = true
@@ -535,6 +538,14 @@ onMounted(() => {
             <option value="1">男</option>
             <option value="0">女</option>
             <option value="2">未知</option>
+          </select>
+        </div>
+        <div v-if="isEdit">
+          <label class="block text-[12px] font-medium text-foreground mb-1">用户类型</label>
+          <select v-model="formData.userType" class="w-full h-8 px-2 rounded-[var(--radius)] border border-input bg-background text-[12px] focus:outline-none focus:ring-1 focus:ring-ring">
+            <option value="employee">员工</option>
+            <option value="customer">客户</option>
+            <option value="partner">伙伴（店面会员）</option>
           </select>
         </div>
         <div>
