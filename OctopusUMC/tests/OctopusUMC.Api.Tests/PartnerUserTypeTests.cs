@@ -113,6 +113,51 @@ public class PartnerUserTypeTests : IClassFixture<PartnerUserTypeTests.PartnerFa
     }
 
     [Fact]
+    public async Task UserList_NoTypeFilter_IncludesPartner()
+    {
+        // 「查全部」（不传 userType）必须能返回 partner 用户。
+        using (var db = NewDb())
+        {
+            db.Users.AddRange(
+                U("all_partner_01", UserTypes.Partner, "retail"),
+                U("all_employee_01", UserTypes.Employee, "umc"));
+            db.SaveChanges();
+        }
+
+        var resp = await _client.GetFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>(
+            "/api/system/user/list?pageSize=100");
+
+        resp!.Code.Should().Be(200, resp.Msg);
+        var names = resp.Data!.Rows.Select(x => x.UserName).ToList();
+        names.Should().Contain("all_partner_01", "查全部应包含 partner");
+        names.Should().Contain("all_employee_01", "查全部应包含 employee");
+    }
+
+    [Fact]
+    public async Task UserList_NoTypeFilter_NewestPartnerOnFirstPage()
+    {
+        // 后端分页无 ORDER BY 时顺序不稳定，最新建的用户可能沉到第二页。
+        // 该用例验证「按 UserId 倒序」后，最新邀约的 partner 在第一页可见。
+        long newestId;
+        using (var db = NewDb())
+        {
+            for (var i = 0; i < 12; i++)
+                db.Users.Add(U($"page_emp_{i:00}", UserTypes.Employee, "umc"));
+            var newest = U("page_partner_new", UserTypes.Partner, "retail");
+            db.Users.Add(newest);
+            db.SaveChanges();
+            newestId = newest.UserId;
+        }
+
+        var resp = await _client.GetFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>(
+            "/api/system/user/list?pageNum=1&pageSize=10");
+
+        resp!.Code.Should().Be(200, resp.Msg);
+        resp.Data!.Rows.Select(x => x.UserId).Should().Contain(newestId,
+            "最新邀约的店面会员应在查全部的第一页可见");
+    }
+
+    [Fact]
     public async Task Update_ChangeTypeToPartner_Works_ForAdmin()
     {
         long userId;

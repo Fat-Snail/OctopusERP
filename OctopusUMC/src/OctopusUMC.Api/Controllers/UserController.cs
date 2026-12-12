@@ -160,7 +160,10 @@ public class UserController : ControllerBase
         }
 
         var total = query.Count();
-        var users = query.Skip((pageNum - 1) * pageSize).Take(pageSize).ToList();
+        // 无 ORDER BY 时 SQLite 按主键升序返回，最新建的用户（邀约店面会员）
+        // 会沉到最后一页——「查全部」第一页看不到。改为按 UserId 倒序，新用户优先。
+        var users = query.OrderByDescending(u => u.UserId)
+            .Skip((pageNum - 1) * pageSize).Take(pageSize).ToList();
         var rows = users.Select(MapUser).ToList();
         return ApiResponse<PagedResult<UserResponse>>.Success(new PagedResult<UserResponse> { Rows = rows, Total = total });
     }
@@ -459,10 +462,16 @@ public class UserController : ControllerBase
         [FromQuery] string? userName,
         [FromQuery] string? phoneNumber,
         [FromQuery] int? status,
-        [FromQuery] long? deptId)
+        [FromQuery] long? deptId,
+        [FromQuery] string? userType,
+        [FromQuery] string? source)
     {
         // 数据权限：导出必须与列表同口径，否则列表仅本人、导出却能带走全量通讯录
         var query = ApplyDataScope(_context.Users.AsQueryable(), await _dataScope.ResolveAsync(User));
+        if (!string.IsNullOrEmpty(userType))
+            query = query.Where(u => u.UserType == userType);
+        if (!string.IsNullOrEmpty(source))
+            query = query.Where(u => u.Source == source);
         if (!string.IsNullOrEmpty(userName))
             query = query.Where(u => u.UserName.Contains(userName));
         if (!string.IsNullOrEmpty(phoneNumber))

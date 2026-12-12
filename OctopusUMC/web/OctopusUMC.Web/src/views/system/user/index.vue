@@ -211,6 +211,7 @@ function handleExport() {
   if (query.phoneNumber) params.set('phoneNumber', query.phoneNumber)
   if (query.status !== undefined) params.set('status', String(query.status))
   if (query.deptId !== undefined) params.set('deptId', String(query.deptId))
+  if (query.userType) params.set('userType', query.userType)
   const BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5001'
   window.open(`${BASE}/api/system/user/export?${params.toString()}`, '_blank')
 }
