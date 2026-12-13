@@ -44,6 +44,10 @@ public class FulfillmentController(FulfillmentRouteService routeService, WmsDbCo
         rule.WeightLeadTime = req.WeightLeadTime;
         rule.WeightShippingCost = req.WeightShippingCost;
         rule.WeightTax = req.WeightTax;
+        // 阶段 0.3：口径覆盖值（null = 回退到 FulfillmentDefaults）
+        rule.LeadTimeDaysOverride = req.LeadTimeDaysOverride;
+        rule.ShippingCostOverride = req.ShippingCostOverride;
+        rule.TaxRateOverride = req.TaxRateOverride;
         rule.MinAvailableQty = req.MinAvailableQty;
         rule.IsActive = req.IsActive;
         rule.Remark = req.Remark;

@@ -1855,6 +1855,9 @@ CREATE TABLE IF NOT EXISTS wms_fulfillment_rule (
     WeightLeadTime INTEGER NOT NULL DEFAULT 40,
     WeightShippingCost INTEGER NOT NULL DEFAULT 30,
     WeightTax INTEGER NOT NULL DEFAULT 30,
+    LeadTimeDaysOverride INTEGER NULL,
+    ShippingCostOverride DECIMAL(18,4) NULL,
+    TaxRateOverride DECIMAL(18,4) NULL,
     MinAvailableQty DECIMAL(18,4) NOT NULL DEFAULT 0,
     IsActive TEXT NOT NULL DEFAULT '1',
     Remark TEXT NULL,
@@ -2488,6 +2491,10 @@ CREATE INDEX IF NOT EXISTS IX_wms_tracking_alert_status ON wms_tracking_alert(St
                 ("wms_outbound_order", "OwnerId", "INTEGER NULL"),
                 // P1c：出库明细精确到 PLM SKU
                 ("wms_outbound_item", "SkuCode", "TEXT NULL"),
+                // 阶段 0.3：履约打分口径可配置，存量规则表补三列（null = 走 FulfillmentDefaults 兜底）
+                ("wms_fulfillment_rule", "LeadTimeDaysOverride", "INTEGER NULL"),
+                ("wms_fulfillment_rule", "ShippingCostOverride", "DECIMAL(18,4) NULL"),
+                ("wms_fulfillment_rule", "TaxRateOverride", "DECIMAL(18,4) NULL"),
             })
             {
                 if (!TableExists(conn, table) || ColumnExists(conn, table, col)) continue;

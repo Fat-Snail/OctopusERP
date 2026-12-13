@@ -54,24 +54,27 @@ public class FulfillmentRouteService(WmsDbContext db)
                 .Where(inv => inv.WarehouseId == wh.WarehouseId)
                 .SumAsync(inv => inv.Quantity - inv.LockedQuantity);
 
+            // 阶段 0.3：三个指标统一按「仓型 × 目的国」取值；规则覆盖值优先，未配置走兜底。
+            var whType = wh.WarehouseType ?? WarehouseTypes.Domestic;
+            var lead = rule.LeadTimeDaysOverride ?? FulfillmentDefaults.LeadTimeDays(whType, country);
+            var cost = rule.ShippingCostOverride ?? FulfillmentDefaults.ShippingCost(whType, country);
+            var tax = rule.TaxRateOverride ?? FulfillmentDefaults.TaxRate(whType, country);
+
             if (available < Math.Max(requiredQty, rule.MinAvailableQty))
             {
                 candidates.Add(new FulfillmentCandidate(wh.WarehouseId, wh.WarehouseName,
-                    wh.WarehouseType ?? "", wh.CountryCode ?? "", available,
-                    LeadTimeDays(wh.CountryCode, country), ShippingCost(wh.WarehouseType), TaxRate(wh.WarehouseType, country),
+                    whType, wh.CountryCode ?? "", available,
+                    lead, cost, tax,
                     0, $"可售库存 {available} 低于需求 {Math.Max(requiredQty, rule.MinAvailableQty)}"));
                 continue;
             }
 
-            var lead = LeadTimeDays(wh.CountryCode, country);
-            var cost = ShippingCost(wh.WarehouseType);
-            var tax = TaxRate(wh.WarehouseType, country);
             // 打分：时效/运费/税费归一化后加权，越高越优。
             var score = rule.WeightLeadTime * (100 - Math.Min(lead, 30)) / 30m
                       + rule.WeightShippingCost * (100 - Math.Min(cost, 100)) / 100m
                       + rule.WeightTax * (100 - Math.Min(tax, 100)) / 100m;
             candidates.Add(new FulfillmentCandidate(wh.WarehouseId, wh.WarehouseName,
-                wh.WarehouseType ?? "", wh.CountryCode ?? "", available, lead, cost, tax,
+                whType, wh.CountryCode ?? "", available, lead, cost, tax,
                 Math.Round(score, 2), null));
         }
 
@@ -124,26 +127,4 @@ public class FulfillmentRouteService(WmsDbContext db)
         });
         await db.SaveChangesAsync();
     }
-
-    private static int LeadTimeDays(string? warehouseCountry, string destinationCountry)
-    {
-        if (string.Equals(warehouseCountry, destinationCountry, StringComparison.OrdinalIgnoreCase)) return 2;
-        return warehouseCountry == "CN" ? 12 : 7;
-    }
-
-    // TODO(阶段 0.3)：以下时效/运费/税率是演示用魔法数字，待业务口径确认后迁到
-    // WmsFulfillmentRule 表，此处保留为兜底默认值。当前仅把仓类型字面量换成常量。
-    private static decimal ShippingCost(string? warehouseType) => warehouseType switch
-    {
-        WarehouseTypes.Overseas => 25m,
-        WarehouseTypes.Bonded => 12m,
-        _ => 40m,
-    };
-
-    private static decimal TaxRate(string? warehouseType, string destinationCountry) => warehouseType switch
-    {
-        WarehouseTypes.Overseas => destinationCountry == "US" ? 5m : 15m,
-        WarehouseTypes.Bonded => 8m,
-        _ => 20m,
-    };
 }

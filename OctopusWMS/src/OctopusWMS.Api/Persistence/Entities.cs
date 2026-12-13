@@ -514,6 +514,14 @@ public class WmsFulfillmentRule
     public int WeightLeadTime { get; set; } = 40;
     public int WeightShippingCost { get; set; } = 30;
     public int WeightTax { get; set; } = 30;
+    /// <summary>
+    /// 阶段 0.3：时效/运费/税费的覆盖值，维度为「本规则的仓型 × 目的国」。
+    /// null = 未配置，打分时回退到 FulfillmentDefaults（演示兜底值）。
+    /// 业务真实口径通过这三个字段配置，不写死在代码里。
+    /// </summary>
+    public int? LeadTimeDaysOverride { get; set; }
+    public decimal? ShippingCostOverride { get; set; }
+    public decimal? TaxRateOverride { get; set; }
     /// <summary>命中该仓需要的可售库存下限</summary>
     public decimal MinAvailableQty { get; set; }
     public string IsActive { get; set; } = "1";

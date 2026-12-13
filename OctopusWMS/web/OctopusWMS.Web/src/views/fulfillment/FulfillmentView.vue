@@ -83,7 +83,8 @@ onMounted(loadRules)
             <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">目的国</th>
             <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">仓型</th>
             <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">优先级</th>
-            <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">时效/运费/税费权重</th>
+            <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">权重</th>
+            <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">口径覆盖 (时效天/运费/税率%)</th>
             <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">启用</th>
           </tr></thead>
           <tbody>
@@ -93,9 +94,15 @@ onMounted(loadRules)
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ r.warehouseType }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum">{{ r.priority }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum">{{ r.weightLeadTime }} / {{ r.weightShippingCost }} / {{ r.weightTax }}</td>
+              <td class="px-3 py-2.5 text-[12px] font-mono-tnum">
+                <span v-if="r.leadTimeDaysOverride != null || r.shippingCostOverride != null || r.taxRateOverride != null">
+                  {{ r.leadTimeDaysOverride ?? '默认' }} / {{ r.shippingCostOverride ?? '默认' }} / {{ r.taxRateOverride ?? '默认' }}
+                </span>
+                <span v-else class="text-muted-foreground">默认口径</span>
+              </td>
               <td class="px-3 py-2.5 text-[12px]">{{ r.isActive === '1' ? '启用' : '停用' }}</td>
             </tr>
-            <tr v-if="rules.length === 0"><td colspan="6" class="text-center py-10 text-[12px] text-muted-foreground">暂无规则</td></tr>
+            <tr v-if="rules.length === 0"><td colspan="7" class="text-center py-10 text-[12px] text-muted-foreground">暂无规则</td></tr>
           </tbody>
         </table>
       </div>

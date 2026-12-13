@@ -7,6 +7,9 @@ export interface FulfillmentRule {
   weightLeadTime: number
   weightShippingCost: number
   weightTax: number
+  leadTimeDaysOverride?: number | null
+  shippingCostOverride?: number | null
+  taxRateOverride?: number | null
   minAvailableQty: number
   isActive: string
   remark?: string

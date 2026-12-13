@@ -298,12 +298,20 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 | --- | --- | --- |
 | 0.1 `WarehouseTypes` 常量 + 校验 | ✅ 已完成 | `0cb0db9` |
 | 0.2 消除 `StockType` 硬编码 | ✅ 已完成 | `0cb0db9` |
-| 0.3 履约规则配置化 | ⏳ 待办（需业务口径确认时效/运费/税率） | — |
+| 0.3 履约规则配置化 | ✅ 已完成（确认口径：演示值兜底 + 规则覆盖 + 维度统一） | 本次提交 |
 | 1 仓类型→能力集 | ⏳ 待办（通用性关键一步） | — |
 | 2 跨境字段外挂 | ⏳ 待办（跨实体迁移 + 前端联动） | — |
 | 3 库存状态正交化 | ⛔ 不提前做（业务口径未定，改动分账键） | — |
 
 0.1/0.2 实测：新增 `WarehouseTypeTests` 17 例，WMS 全量 **350/350** 通过。
+
+### 0.3 口径确认结果（已落地）
+
+- **数值口径**：现有 25/12/40、5%/15%/8%/20%、2/7/12 是演示值 → 保留为 `FulfillmentDefaults` 代码兜底；业务真实口径后续通过规则表配置，不写死代码。
+- **配置载体**：`WmsFulfillmentRule` 加三个可空覆盖字段 `LeadTimeDaysOverride` / `ShippingCostOverride` / `TaxRateOverride`（null 走兜底）；ADR-007 自愈列已注册，存量库自动补列。
+- **维度统一**：三个指标统一为「仓型 × 目的国」。原时效按「仓库所在国 vs 目的国」，与其余两者维度不一致，0.3 起统一。
+- 打分逻辑：`rule.Override ?? FulfillmentDefaults.XXX(仓型, 目的国)`；覆盖值为空时行为与兜底一致。
+- 实测：新增 `FulfillmentDefaultsTests` + `FulfillmentOverrideTests` 共 16 例，WMS 全量 **366/366** 通过；前端 `vue-tsc` 通过。
 
 ---
 
