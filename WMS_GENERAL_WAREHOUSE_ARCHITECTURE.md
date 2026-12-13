@@ -292,7 +292,22 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 
 ---
 
-## 6. 附：本次已完成的缺陷修复
+## 6. 实施进度
+
+| 阶段 | 状态 | 提交 |
+| --- | --- | --- |
+| 0.1 `WarehouseTypes` 常量 + 校验 | ✅ 已完成 | `0cb0db9` |
+| 0.2 消除 `StockType` 硬编码 | ✅ 已完成 | `0cb0db9` |
+| 0.3 履约规则配置化 | ⏳ 待办（需业务口径确认时效/运费/税率） | — |
+| 1 仓类型→能力集 | ⏳ 待办（通用性关键一步） | — |
+| 2 跨境字段外挂 | ⏳ 待办（跨实体迁移 + 前端联动） | — |
+| 3 库存状态正交化 | ⛔ 不提前做（业务口径未定，改动分账键） | — |
+
+0.1/0.2 实测：新增 `WarehouseTypeTests` 17 例，WMS 全量 **350/350** 通过。
+
+---
+
+## 7. 附：本次已完成的缺陷修复
 
 `InventoryService.GetDetailsByProductAsync` 自行实现了一套头程在途逻辑并**硬编码 `"duty_paid"`**，
 与 FIX-09 修好的 `CrossBorderStockService` 形成双口径——同一批头程在
