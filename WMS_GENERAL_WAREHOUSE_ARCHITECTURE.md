@@ -1,0 +1,305 @@
+# WMS 通用仓储架构演进方案
+
+> **目标**：让一套 WMS 同时承载前置仓、线边仓、跨境仓（含保税/海外仓/FBA/3PL），且模块具备通用性——
+> 新增仓型**不改核心流程代码**，只配置能力集 + 挂接特性扩展。
+
+> **定位**：本文是架构演进**方案**，不是缺陷清单。已确认的缺陷（FIX-01~09）见
+> `WMS_CROSSBORDER_FIX_LIST.md`，其中 FIX-09 的漏网口径已在本次修复（commit `d3578e9`）。
+
+---
+
+## 0. 结论先行
+
+**底座已经是通用的，跨境特性也已经分离得不错——真正缺的是「仓类型 → 行为」的中间层。**
+
+| 判断 | 依据 |
+| --- | --- |
+| 库存模型通用 ✅ | `WmsInventory` 以 `仓库+库位+商品+批次+货主+库存属性` 六维定位，`StockType` 只是维度值 |
+| 核心流程无跨境耦合 ✅ | `InboundService` / `MovementService` / `StocktakeService` 跨境相关代码 **0 处** |
+| 跨境特性已独立成实体 ✅ | 报关商品、税费、清关单、头程单、汇率、合规规则、bonded 台账均为**独立实体**，未塞进核心单据 |
+| 缺仓类型驱动层 ❌ | `WarehouseType` 只是**过滤条件**，不是**行为选择器**；无枚举、无白名单、无能力集 |
+| 缺"特性外挂"边界 ⚠️ | 出库单实体带 6 处跨境字段（申报快照/实重/体积/目的国/Incoterm/税费），线边仓场景下恒为空 |
+| 决策规则硬编码 ❌ | 履约路由的时效/运费/税率是 `switch` 写死的魔法数字，新增仓型必须改代码 |
+
+**一句话**：现在能"装下"前置仓和线边仓，但代价是继续往核心实体堆字段 + 在服务里加 `if`。
+三种仓型全部上线后再重构，成本会显著高于现在动手。
+
+---
+
+## 1. 现状证据
+
+### 1.1 通用性做得好的部分
+
+**核心库存模型**（`Persistence/Entities.cs:257`）：
+
+```csharp
+public class WmsInventory
+{
+    public long WarehouseId { get; set; }
+    public long? LocationId { get; set; }
+    public long? PlmProductId { get; set; }
+    public long? BatchId { get; set; }     // P11 批次
+    public long? OwnerId { get; set; }     // P11 货主
+    public string StockType { get; set; }  // 库存属性（维度值，非跨境专属）
+    public decimal Quantity { get; set; }
+    public decimal LockedQuantity { get; set; }
+    ...
+}
+```
+
+`StockType` 已支持 `duty_paid / bonded / inspect / defect / return / unknown`，
+且核心流程只认这个维度、不认"保税"语义——这是通用性的关键基础。
+
+**跨境特性已是独立实体**（不是核心单据的字段堆）：
+
+| 实体 | 职责 |
+| --- | --- |
+| `WmsCustomsProduct` | 报关商品（HS Code / 申报要素） |
+| `WmsCustomsClearance` / `WmsClearanceException` | 清关单 / 清关异常 |
+| `WmsHeadwayShipment` / `WmsHeadwayItem` | 头程单 |
+| `WmsTaxRate` / `TaxQuote` | 税率 / 税费报价 |
+| `WmsComplianceRule` | 合规规则 |
+| `WmsBondedLedger` | 保税台账 |
+| `WmsExchangeRate` / `WmsCurrencyAmount` | 汇率 / 多币种金额 |
+
+这个分层是**对的**，应当保持。
+
+### 1.2 真实缺口
+
+**缺口 A：仓类型没有统一枚举与校验**
+
+```csharp
+// Entities.cs:199 —— 裸字符串，无枚举
+public string WarehouseType { get; set; } = "domestic";
+
+// WarehouseService.cs:33 —— 只兜底空值，不校验非法值
+if (string.IsNullOrWhiteSpace(w.WarehouseType)) w.WarehouseType = "domestic";
+```
+
+仓类型取值（`domestic/bonded/overseas/fba/3pl`）散落在种子与各处比较中，
+**没有 `WarehouseTypes` 常量类**（对比：`StockTypes` 已有）。
+
+**缺口 B：仓类型是过滤条件，不是行为选择器**
+
+```csharp
+// ReplenishmentService.cs:27 —— 补货目标仓写死优先级
+?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == "overseas")
+?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == "bonded");
+```
+
+新增"前置仓"就必须改这段代码，而不是配一条规则。
+
+**缺口 C：履约决策规则硬编码**
+
+```csharp
+// FulfillmentRouteService.cs:128-146 —— 时效/运费/税率全是 switch 魔法数字
+private static decimal ShippingCost(string? warehouseType) => warehouseType switch
+{
+    "overseas" => 25m,
+    "bonded" => 12m,
+    _ => 40m,
+};
+
+private static decimal TaxRate(string? warehouseType, string destinationCountry) => warehouseType switch
+{
+    "overseas" => destinationCountry == "US" ? 5m : 15m,
+    "bonded" => 8m,
+    _ => 20m,
+};
+```
+
+这些本应是**可配置规则**（`WmsFulfillmentRule` 实体已存在，且支持 `WarehouseType == "*"` 通配），
+却退化成代码里的常量。
+
+**缺口 D：出库单携带跨境字段**
+
+`WmsOutboundOrder`（55 行）含 6 处跨境字段：
+`DeclareInfoJson` / `PackageWeight` / `PackageVolume` / `DestinationCountry` / `Incoterm` / `EstimatedTaxAmount` / `TaxQuoteJson`。
+
+线边仓/前置仓场景下这些恒为空——字段可空**不等于**通用，
+通用性要求"字段不属于这个实体"。
+
+**缺口 E：`StockType` 语义过载（设计上最需要想清楚的一点）**
+
+当前 `StockType` 同时承担两类语义：
+
+- **质量/可用状态**：inspect（待检）、defect（不良）、return（退运）
+- **海关监管状态**：duty_paid（完税）、bonded（保税）
+
+这两者**正交**：一件货可以既是 `bonded` 又是 `defect`（保税不良品）。
+现在只能二选一，是建模层面的真实约束。
+线边仓引入后还会叠加"待投产/在制"等状态，维度会继续膨胀。
+
+---
+
+## 2. 演进方案
+
+### 阶段 0：夯实基础（低风险，可立即做）
+
+**0.1 引入 `WarehouseTypes` 常量类 + 校验**
+
+对齐 `StockTypes` 的做法：
+
+```csharp
+public static class WarehouseTypes
+{
+    public const string Domestic = "domestic";
+    public const string Bonded = "bonded";
+    public const string Overseas = "overseas";
+    public const string Fba = "fba";
+    public const string ThirdParty = "3pl";
+    public const string Forward = "forward";     // 前置仓
+    public const string LineSide = "line_side";  // 线边仓
+
+    public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase) { ... };
+    public static string Normalize(string? type) => ...;
+    public static bool IsValid(string? type) => ...;
+}
+```
+
+创建/更新仓时校验非法值；替换散落的字符串比较。
+**收益**：新增仓型只需加常量，不改逻辑。**风险**：极低。
+
+**0.2 消除 `StockType` 硬编码**
+
+`Entities.cs` 有 10 处 `= "duty_paid"` 默认值、`AsnService.cs:41` 等处裸字符串。
+统一用 `StockTypes.DutyPaid`。
+
+**0.3 履约规则配置化**
+
+把 `FulfillmentRouteService` 的三个 `switch`（时效/运费/税率）迁到
+`WmsFulfillmentRule` 表，保留代码作为**兜底默认值**（表中无匹配规则时使用）。
+注意：这三处当前是**演示用魔法数字**，配置化前应先确认业务口径。
+
+### 阶段 1：仓类型 → 能力集（核心改造）
+
+**引入能力集，让流程按能力启停，而不是按仓型写 `if`：**
+
+```csharp
+public static class WarehouseCapabilities
+{
+    public const string BatchManagement = "batch";          // 批次管理
+    public const string SerialManagement = "serial";        // 序列号管理
+    public const string CustomsDeclaration = "customs";     // 跨境报关
+    public const string BondedLedger = "bonded_ledger";     // 保税台账
+    public const string MultiCurrency = "multi_currency";   // 多币种
+    public const string LineSidePull = "line_side_pull";    // 线边拉动
+    public const string ForwardReplenish = "forward_replenish"; // 前置补货
+}
+
+// 仓类型 → 能力集（可落库为配置表，也可用代码映射表起步）
+public static IReadOnlySet<string> CapabilitiesOf(string warehouseType) => warehouseType switch
+{
+    WarehouseTypes.Bonded   => [Batch, CustomsDeclaration, BondedLedger, MultiCurrency],
+    WarehouseTypes.Overseas => [Batch, CustomsDeclaration, MultiCurrency],
+    WarehouseTypes.Forward  => [Batch, ForwardReplenish],
+    WarehouseTypes.LineSide => [LineSidePull],
+    _ => [Batch],
+};
+```
+
+**流程侧用法**（替代 `if (warehouseType == "bonded")`）：
+
+```csharp
+if (capabilities.Contains(WarehouseCapabilities.CustomsDeclaration))
+    await EnsureCustomsDocsAsync(order);
+```
+
+**收益**：新增仓型 = 加一行能力映射；跨境流程对非跨境仓**天然不触发**。
+**风险**：中等，需梳理现有 `WarehouseType` 比较点（当前 5 处，量可控）。
+
+### 阶段 2：跨境字段外挂
+
+把出库单的跨境字段搬到独立实体：
+
+```csharp
+public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
+{
+    public long OutboundId { get; set; }
+    public string? DeclareInfoJson { get; set; }
+    public decimal PackageWeight { get; set; }
+    public decimal PackageVolume { get; set; }
+    public string? DestinationCountry { get; set; }
+    public string Incoterm { get; set; } = "DDP";
+    public decimal EstimatedTaxAmount { get; set; }
+    public string? TaxQuoteJson { get; set; }
+}
+```
+
+核心出库单只留 `WarehouseId / StockType / Quantity / Status` 等通用字段。
+
+**迁移要点**：ADR-007 列级自愈已验证可用；但字段搬迁涉及**读写两侧 + 前端契约 + 存量数据回填**，
+应作为独立批次，配双写过渡期。
+
+**风险**：中高（跨实体迁移 + 前端联动）。收益：核心单据真正干净。
+
+### 阶段 3：库存状态维度正交化（最需业务确认）
+
+把 `StockType` 拆成两个正交维度：
+
+| 维度 | 取值 | 说明 |
+| --- | --- | --- |
+| `StockStatus`（质量/可用） | available / inspect / defect / return / in_production | 通用仓储语义 |
+| `CustomsStatus`（海关监管） | duty_paid / bonded / none | 跨境语义，非跨境仓恒为 none |
+
+**这一步必须先有业务结论**：现有 `StockType` 是**单值字段**，
+拆维度意味着库存分账键从 1 个变 2 个——`StockLedgerService` 的
+"按属性定位库存、绝不跨属性合并"逻辑、盘点范围、调拨约束、ASN 过账目标全部受影响。
+
+**建议**：不要在阶段 0-2 顺手做。等前置仓/线边仓的真实状态需求明确后，
+单独排期并做完整影响评估。
+
+---
+
+## 3. 前置仓 / 线边仓接入需要什么
+
+代码里目前**完全没有**前置仓、线边仓概念（全文搜索无结果）。
+接入时按阶段推进：
+
+| 能力 | 依赖阶段 | 说明 |
+| --- | --- | --- |
+| 仓类型登记、列表筛选 | 阶段 0.1 | 加常量即可，`WarehouseService` 已支持按类型过滤 |
+| 独立补货策略 | 阶段 1 | 能力集 + `WmsFulfillmentRule` 配置，替代 `ReplenishmentService` 硬编码 |
+| 线边拉动（按工单/产线补料） | 阶段 1 + 新服务 | 需新建拉动服务，与 MES 集成（`FabricArrivalService` 是面料到货，非线边仓） |
+| 在制状态库存 | 阶段 3 | 需先拆分 `StockType` 维度 |
+
+---
+
+## 4. 风险与约束
+
+1. **不要为了通用而通用**：阶段 3 影响面最大且业务口径未定，**不应提前做**。
+2. **能力集不要过度设计**：初期用代码映射表即可，等仓型稳定后再考虑落库配置。
+3. **硬编码规则先确认口径**：`FulfillmentRouteService` 的时效/运费/税率是演示值，
+   配置化前需业务确认，否则只是把魔法数字从代码搬到数据库。
+4. **保持 ADR-007 自愈机制**：任何新增列都应进自愈列表，存量库才能自动补齐。
+5. **回归基线**：WMS 当前全量 **333/333** 通过；每个阶段完成后须保持全绿。
+
+---
+
+## 5. 建议执行顺序
+
+| 优先级 | 事项 | 风险 | 收益 |
+| --- | --- | --- | --- |
+| 1 | 阶段 0.1 `WarehouseTypes` 常量 + 校验 | 低 | 新增仓型不改逻辑 |
+| 2 | 阶段 0.2 消除 `StockType` 硬编码 | 低 | 消除魔法字符串 |
+| 3 | 阶段 0.3 履约规则配置化（需业务口径） | 低-中 | 决策可配置 |
+| 4 | 阶段 1 能力集 | 中 | **通用性的关键一步** |
+| 5 | 阶段 2 跨境字段外挂 | 中-高 | 核心单据干净 |
+| 6 | 阶段 3 库存状态正交化（需业务确认） | 高 | 支撑多仓型状态扩展 |
+
+**推荐先做 1-2（低风险、纯收敛），再做 4（能力集，通用性收益最大）。**
+阶段 3 建议等前置仓/线边仓真实需求明确后再评估。
+
+---
+
+## 6. 附：本次已完成的缺陷修复
+
+`InventoryService.GetDetailsByProductAsync` 自行实现了一套头程在途逻辑并**硬编码 `"duty_paid"`**，
+与 FIX-09 修好的 `CrossBorderStockService` 形成双口径——同一批头程在
+PLM 商品详情页与跨境库存总览里会落到不同库存属性。
+
+修复（commit `d3578e9`）：
+- `StockTypes.NormalizeForHeadway` 提升为**唯一权威口径**（已声明且合法 → 归一化；空/非法 → unknown）。
+  该方法此前已定义但**生产代码无人调用**，三处各写各的内联变体。
+- `InventoryService` 改为读取头程单 `StockType`；`CrossBorderStockService` / `HeadwayService` 统一调用该方法。
+- 新增 4 例测试（含"两视图必须同口径"断言）；WMS 全量 **333/333** 通过。
