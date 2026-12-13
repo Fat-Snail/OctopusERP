@@ -10,7 +10,7 @@ namespace OctopusWMS.Api.Services;
 /// - 合单/拆单生成新出库单并写血缘（MergedFromOutboundId / SplitGroup）。
 /// 每次操作写 WmsOutboundIntercept 流水，可审计追溯。
 /// </summary>
-public class OutboundInterceptService(WmsDbContext db)
+public class OutboundInterceptService(WmsDbContext db, OutboundCustomsInfoService customsInfo)
 {
     public async Task<object> GetInterceptsAsync(long? outboundId)
     {
@@ -85,11 +85,14 @@ public class OutboundInterceptService(WmsDbContext db)
         if (orders.Select(x => x.WarehouseId).Distinct().Count() != 1
             || orders.Select(x => x.StockType).Distinct().Count() != 1)
             return (null, "合单要求同仓、同库存属性");
+        // 阶段 2 收尾：跨境字段统一走外挂服务批量读取（外挂优先、回退主表）
+        var customsMap = await customsInfo.GetForOrdersAsync(orders);
         // FIX-07：DDP / DDU 税费口径不同，禁止混装合单。
-        if (orders.Select(x => Incoterms.Normalize(x.Incoterm)).Distinct().Count() != 1)
+        if (orders.Select(x => Incoterms.Normalize(customsMap[x.OutboundId].Incoterm)).Distinct().Count() != 1)
             return (null, "合单要求相同贸易术语（DDP / DDU）");
 
         var first = orders.OrderBy(x => x.OutboundId).First();
+        var firstCustoms = customsMap[first.OutboundId];
         var group = $"MERGE-{Guid.NewGuid():N}";
         var merged = new WmsOutboundOrder
         {
@@ -97,8 +100,8 @@ public class OutboundInterceptService(WmsDbContext db)
             OutboundType = first.OutboundType, WarehouseId = first.WarehouseId,
             StockType = first.StockType, Status = "pending",
             Recipient = first.Recipient, ShipAddress = first.ShipAddress,
-            DestinationCountry = first.DestinationCountry, CurrencyCode = first.CurrencyCode,
-            Incoterm = Incoterms.Normalize(first.Incoterm),
+            DestinationCountry = firstCustoms.DestinationCountry, CurrencyCode = firstCustoms.CurrencyCode,
+            Incoterm = Incoterms.Normalize(firstCustoms.Incoterm),
             MergedFromOutboundId = first.OutboundId, SplitGroup = group,
             ParcelCount = 1, CreatedBy = userId, CreatedAt = DateTime.UtcNow,
         };
@@ -131,6 +134,8 @@ public class OutboundInterceptService(WmsDbContext db)
 
         var group = $"SPLIT-{Guid.NewGuid():N}";
         var created = new List<WmsOutboundOrder>();
+        // 阶段 2 收尾：跨境字段统一走外挂服务读取（外挂优先、回退主表）
+        var customs = await customsInfo.GetForOrderAsync(order);
         foreach (var item in order.Items)
         {
             var child = new WmsOutboundOrder
@@ -139,8 +144,8 @@ public class OutboundInterceptService(WmsDbContext db)
                 OutboundType = order.OutboundType, WarehouseId = order.WarehouseId,
                 StockType = order.StockType, Status = "pending",
                 Recipient = order.Recipient, ShipAddress = order.ShipAddress,
-                DestinationCountry = order.DestinationCountry, CurrencyCode = order.CurrencyCode,
-                Incoterm = Incoterms.Normalize(order.Incoterm),
+                DestinationCountry = customs.DestinationCountry, CurrencyCode = customs.CurrencyCode,
+                Incoterm = Incoterms.Normalize(customs.Incoterm),
                 SplitGroup = group, ParcelCount = 1, CreatedBy = userId, CreatedAt = DateTime.UtcNow,
             };
             db.OutboundOrders.Add(child);

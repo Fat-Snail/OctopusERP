@@ -56,6 +56,8 @@ public class OutboundController(
     {
         var outbound = await db.OutboundOrders.FirstOrDefaultAsync(x => x.OutboundId == id);
         if (outbound is null) return Ok(new { code = 404, msg = "出库单不存在", data = (object?)null });
+        // 阶段 2 收尾：目的国从外挂服务读取（外挂优先、回退主表）
+        var customs = await customsInfoSvc.GetAsync(id);
 
         var links = new List<RelatedLink>();
         if (outbound.OmsOrderId.HasValue)
@@ -72,7 +74,7 @@ public class OutboundController(
             omsOrderId = outbound.OmsOrderId,
             platformOrderNo = outbound.PlatformOrderNo,
             recipient = outbound.Recipient,
-            destinationCountry = outbound.DestinationCountry,
+            destinationCountry = customs?.DestinationCountry,
             status = outbound.Status,
             holdStatus = outbound.HoldStatus,
             hasLinkedOrder = outbound.OmsOrderId.HasValue || !string.IsNullOrWhiteSpace(outbound.PlatformOrderNo),

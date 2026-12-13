@@ -7,7 +7,7 @@ namespace OctopusWMS.Api.Services;
 
 public class OutboundService(
     WmsDbContext db, WebhookSender webhook, StockLedgerService ledger, UmcUserService umc,
-    ComplianceService compliance)
+    ComplianceService compliance, OutboundCustomsInfoService customsInfo)
 {
     /// <summary>CB-20 申报快照：每个明细对应的 HS Code / 中英文申报名 / 申报价值。</summary>
     public record DeclareLine(long? PlmProductId, string ProductName, decimal Qty, string? HsCode, string? DeclareNameEn, decimal DeclareValue);
@@ -17,7 +17,9 @@ public class OutboundService(
     {
         var order = await db.OutboundOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OutboundId == id);
         if (order is null) return (false, "出库单不存在", null);
-        if (string.IsNullOrWhiteSpace(order.DestinationCountry)) return (true, null, null); // 国内单不校验
+        // 阶段 2 收尾：跨境字段统一走外挂服务读取（外挂优先、回退主表）
+        var customs = await customsInfo.GetForOrderAsync(order);
+        if (string.IsNullOrWhiteSpace(customs.DestinationCountry)) return (true, null, null); // 国内单不校验
 
         var lines = new List<DeclareLine>();
         var errors = new List<string>();
@@ -35,7 +37,7 @@ public class OutboundService(
             lines.Add(new DeclareLine(item.PlmProductId, item.ProductName, item.RequestedQty, hs, en, value));
         }
         if (errors.Count > 0) return (false, string.Join("；", errors), null);
-        return (true, null, new { destinationCountry = order.DestinationCountry, lines });
+        return (true, null, new { destinationCountry = customs.DestinationCountry, lines });
     }
 
     /// <summary>CB-20 打包称重：写实重/体积/包裹数，并生成申报快照 JSON。</summary>
@@ -62,13 +64,15 @@ public class OutboundService(
     public async Task<object?> GetParcelsAsync(long id)
     {
         var order = await db.OutboundOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OutboundId == id);
-        if (order is null || order.ParcelCount < 1) return null;
-        var n = order.ParcelCount;
+        if (order is null) return null;
+        var customs = await customsInfo.GetForOrderAsync(order);
+        if (customs.ParcelCount < 1) return null;
+        var n = customs.ParcelCount;
         var parcels = Enumerable.Range(1, n).Select(i => new
         {
             parcelNo = i,
-            weightKg = Math.Round(order.PackageWeight / n, 4),
-            volumeM3 = Math.Round(order.PackageVolume / n, 4),
+            weightKg = Math.Round(customs.PackageWeight / n, 4),
+            volumeM3 = Math.Round(customs.PackageVolume / n, 4),
             items = order.Items.Select(x => new
             {
                 x.ProductName,
@@ -123,7 +127,9 @@ public class OutboundService(
         if (order.HoldStatus == "held") return (null, "出库单被拦截，需先解除拦截");
 
         // CB-20 验收：跨境单缺 HS Code / 申报价值不得出库。
-        if (!string.IsNullOrWhiteSpace(order.DestinationCountry))
+        // 阶段 2 收尾：目的国从外挂服务读取，决定是否为跨境单。
+        var customs = await customsInfo.GetForOrderAsync(order);
+        if (!string.IsNullOrWhiteSpace(customs.DestinationCountry))
         {
             var (ok, error, _) = await ValidateDeclarationAsync(id);
             if (!ok) return (null, $"申报信息不完整：{error}");
@@ -135,7 +141,7 @@ public class OutboundService(
             {
                 if (!item.PlmProductId.HasValue) continue;
                 var result = await compliance.ValidateAsync(new ComplianceCheckRequest(
-                    item.PlmProductId.Value, order.DestinationCountry));
+                    item.PlmProductId.Value, customs.DestinationCountry!));
                 allViolations.AddRange(result.Violations);
             }
             if (allViolations.Any(x => x.Severity == "block"))

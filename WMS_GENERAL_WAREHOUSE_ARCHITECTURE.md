@@ -300,7 +300,7 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 | 0.2 消除 `StockType` 硬编码 | ✅ 已完成 | `0cb0db9` |
 | 0.3 履约规则配置化 | ✅ 已完成（确认口径：演示值兜底 + 规则覆盖 + 维度统一） | 本次提交 |
 | 1 仓类型→能力集 | ✅ 已完成（能力映射 + 补货能力驱动 + 能力目录端点） | 本次提交 |
-| 2 跨境字段外挂 | ✅ 已完成阶段一（外挂表 + SaveChanges 双写 + 存量回填，核心字段保留） | 本次提交 |
+| 2 跨境字段外挂 | ✅ 已完成（外挂表 + 双写 + 回填 + 全部读取点迁移；核心字段仅作回退保留） | 本次提交 |
 | 3 库存状态正交化 | ⛔ 不提前做（业务口径未定，改动分账键） | — |
 
 0.1/0.2 实测：新增 `WarehouseTypeTests` 17 例，WMS 全量 **350/350** 通过。
@@ -328,8 +328,14 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 - **一处双写**：`WmsDbContext.SaveChanges(Async)` override 扫描 Added/Modified 的出库单，自动 upsert 外挂记录——覆盖所有写入路径（服务/种子/合拆单/未来新服务），不逐个改写入点。外键级联删除。
 - **存量回填**：ADR-007 `EnsureSchema` 加外挂表 `CREATE TABLE IF NOT EXISTS`（新库靠 EnsureCreated）；`Seed` 末尾 `BackfillOutboundCustomsInfo` 用 `INSERT...SELECT...WHERE NOT EXISTS` 幂等回填，不覆盖已镜像数据。
 - **统一读取入口**：`OutboundCustomsInfoService.GetAsync` 外挂优先、主表回退，供后续读取点逐点迁移；现有流程仍直读主表字段（零破坏）。
-- **未做**：前端契约不变（字段保留）；读取点迁移 + 主表删字段留待所有读取点迁完后收尾。
-- 实测：新增 `OutboundCustomsInfoTests` 6 例（自动双写/更新镜像/外挂优先/缺失回退/幂等回填/种子全覆盖），WMS 全量 **382/382** 通过。
+- 实测：新增 `OutboundCustomsInfoTests` 7 例（自动双写/更新镜像/外挂优先/缺失回退/幂等回填/种子全覆盖/端点），WMS 全量 **383/383** 通过。
+
+**阶段 2 收尾（读取点迁移，已完成）**：
+- 全部 6 处跨境字段读取点迁到 `OutboundCustomsInfoService`（外挂优先、回退主表）：`OutboundService`（申报校验/拆包/发货合规）、`TaxService`（税费估算）、`ShippingLabelService`（面单）、`BillingService`（出库计费）、`OutboundInterceptService`（合单批量读/拆单）、`OutboundController`（OMS 反查摘要）。
+- `OutboundCustomsInfoService` 扩展 `GetForOrderAsync(order)`（已加载 order 省一次回退查询）与 `GetForOrdersAsync(orders)`（批量避免 N+1）；`FromOrder` 收敛为唯一回退实现。
+- **写入点不动**：Pack/Create/Quote/合拆单写入仍走主表字段 + SaveChanges 镜像，双写机制保持不变。
+- **验证手法**：raw SQL 制造主表/外挂表不一致，断言业务读取点取外挂表值（`TaxService` 读到外挂表目的国、`GetForOrderAsync` 优先外挂已加载主表）。新增 `OutboundCustomsReadMigrationTests` 3 例；WMS 全量 **386/386** 通过。
+- **剩余（最后一步，低收益高风险，暂不做）**：删除主表 9 个跨境字段 + 前端契约切换。当前主表字段仅作双写镜像与回退源，读取已不依赖；但删除会触及实体/种子/自愈列/前端详情契约/测试断言，且需确保存量库回填完整，应独立排期。
 
 ---
 

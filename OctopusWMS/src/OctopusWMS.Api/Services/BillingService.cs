@@ -5,7 +5,7 @@ namespace OctopusWMS.Api.Services;
 
 /// <summary>CB-33 仓储计费引擎：按货主 + 费用类型 + 计费基准定价，逐笔登记计费事件，按期间出账。
 /// 复用 CB-04 双金额台账（CurrencyService）与 CB-06 计量（计费重）。</summary>
-public class BillingService(WmsDbContext db, CurrencyService currency)
+public class BillingService(WmsDbContext db, CurrencyService currency, OutboundCustomsInfoService customsInfo)
 {
     public static readonly string[] FeeTypes =
         ["storage", "inbound", "outbound", "labeling", "first_mile", "duty", "last_mile"];
@@ -82,8 +82,10 @@ public class BillingService(WmsDbContext db, CurrencyService currency)
         var wh = await db.Warehouses.FindAsync(order.WarehouseId);
         var rule = await MatchRuleAsync("outbound", wh?.OwnerId, DateTime.UtcNow);
         if (rule is null) return (null, "缺少有效的出库操作费规则");
-        var qty = rule.ChargeBasis == "weight" ? Math.Max(order.PackageWeight, 1m)
-            : rule.ChargeBasis == "volume" ? Math.Max(order.PackageVolume, 0.001m) : order.ParcelCount;
+        // 阶段 2 收尾：计费重 / 体积 / 件数统一走外挂服务读取（外挂优先、回退主表）
+        var customs = await customsInfo.GetForOrderAsync(order);
+        var qty = rule.ChargeBasis == "weight" ? Math.Max(customs.PackageWeight, 1m)
+            : rule.ChargeBasis == "volume" ? Math.Max(customs.PackageVolume, 0.001m) : customs.ParcelCount;
         return await RecordEventAsync(rule, "OUTBOUND", order.OutboundCode, qty,
             rule.ChargeBasis switch { "weight" => "kg", "volume" => "cbm", _ => "parcel" }, DateTime.UtcNow);
     }

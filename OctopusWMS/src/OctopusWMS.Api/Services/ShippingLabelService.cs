@@ -9,7 +9,7 @@ namespace OctopusWMS.Api.Services;
 /// CB-21 国际面单：出库后调用 IShippingProvider（仿真/实模式由 DI 决定）生成 tracking，
 /// 随单写入报关快照；面单与出库单一一对应（唯一索引 OutboundId 兜底）。
 /// </summary>
-public class ShippingLabelService(WmsDbContext db, IShippingProvider shipping)
+public class ShippingLabelService(WmsDbContext db, IShippingProvider shipping, OutboundCustomsInfoService customsInfo)
 {
     public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
     {
@@ -34,8 +34,10 @@ public class ShippingLabelService(WmsDbContext db, IShippingProvider shipping)
         var existing = await GetByOutboundAsync(outboundId);
         if (existing != null) return (existing, null);
 
-        var country = order.DestinationCountry ?? "CN";
-        var weight = order.PackageWeight > 0 ? order.PackageWeight : order.Items.Sum(x => x.ShippedQty) * 0.5m;
+        // 阶段 2 收尾：目的国 / 实重 / 申报快照统一走外挂服务读取（外挂优先、回退主表）
+        var customs = await customsInfo.GetForOrderAsync(order);
+        var country = customs.DestinationCountry ?? "CN";
+        var weight = customs.PackageWeight > 0 ? customs.PackageWeight : order.Items.Sum(x => x.ShippedQty) * 0.5m;
         var request = new ShippingRequest(order.OutboundCode, country, weight,
             (await db.Warehouses.FindAsync(order.WarehouseId))?.WarehouseCode ?? "WH-001");
         var label = await shipping.CreateLabelAsync(request);
@@ -48,7 +50,7 @@ public class ShippingLabelService(WmsDbContext db, IShippingProvider shipping)
             TrackingNo = label.TrackingNo,
             Carrier = label.Carrier,
             LabelUrl = label.LabelUrl,
-            CustomsDocsJson = string.IsNullOrWhiteSpace(order.DeclareInfoJson) ? "{}" : order.DeclareInfoJson,
+            CustomsDocsJson = string.IsNullOrWhiteSpace(customs.DeclareInfoJson) ? "{}" : customs.DeclareInfoJson,
             DestinationCountry = country,
             Status = "in_transit",
             ShippedAt = DateTime.UtcNow,

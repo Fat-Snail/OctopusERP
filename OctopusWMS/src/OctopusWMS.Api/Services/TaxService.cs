@@ -33,7 +33,7 @@ public record TaxQuoteRequest(
 /// CB-25 关税与增值税：HS 税率表按目的国/税则号/生效日命中；
 /// DDP 含关税+增值税，DDU 只含关税；低于起征点免征。
 /// </summary>
-public class TaxService(WmsDbContext db, CurrencyService currency)
+public class TaxService(WmsDbContext db, CurrencyService currency, OutboundCustomsInfoService customsInfo)
 {
     public static readonly string[] TaxTypes = ["duty", "vat", "sales_tax", "ioss", "oss"];
 
@@ -121,11 +121,13 @@ public class TaxService(WmsDbContext db, CurrencyService currency)
         var order = await db.OutboundOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OutboundId == outboundId);
         if (order is null) return (null, "出库单不存在");
 
-        var country = (order.DestinationCountry ?? "CN").Trim().ToUpperInvariant();
-        var currencyCode = string.IsNullOrWhiteSpace(order.CurrencyCode) ? "USD" : order.CurrencyCode.Trim().ToUpperInvariant();
+        // 阶段 2 收尾：目的国 / 币种 / 贸易术语统一走外挂服务读取（外挂优先、回退主表）
+        var customs = await customsInfo.GetForOrderAsync(order);
+        var country = (customs.DestinationCountry ?? "CN").Trim().ToUpperInvariant();
+        var currencyCode = string.IsNullOrWhiteSpace(customs.CurrencyCode) ? "USD" : customs.CurrencyCode.Trim().ToUpperInvariant();
         // FIX-07：读取出库单落库的贸易术语；空值或历史脏数据兜底为 DDP，不改变既有口径，
         // 避免非法值走进 vat 分支被误判为 DDU。
-        var incoterm = Incoterms.IsValid(order.Incoterm) ? Incoterms.Normalize(order.Incoterm) : Incoterms.Ddp;
+        var incoterm = Incoterms.IsValid(customs.Incoterm) ? Incoterms.Normalize(customs.Incoterm) : Incoterms.Ddp;
         var date = DateTime.UtcNow.Date;
 
         // 逐行取跨境档案：单件申报价 × 本行数量 = 本行申报价值
