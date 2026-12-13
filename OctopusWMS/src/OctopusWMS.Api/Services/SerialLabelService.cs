@@ -41,7 +41,7 @@ public class SerialLabelService(WmsDbContext db)
         {
             SerialNo = no, PlmProductId = req.PlmProductId, ProductName = req.ProductName,
             ProductCode = req.ProductCode, WarehouseId = req.WarehouseId,
-            StockType = string.IsNullOrWhiteSpace(req.StockType) ? "duty_paid" : req.StockType!,
+            StockType = string.IsNullOrWhiteSpace(req.StockType) ? StockTypes.DutyPaid : req.StockType!,
             BatchNo = req.BatchNo, ExpiryDate = req.ExpiryDate, Status = "unlabeled",
             CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
         };

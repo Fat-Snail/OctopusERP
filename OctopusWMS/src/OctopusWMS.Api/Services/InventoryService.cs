@@ -255,7 +255,7 @@ public record InventoryListItem
     public long? PlmProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? Sku { get; set; }
-    public string StockType { get; set; } = "duty_paid";
+    public string StockType { get; set; } = StockTypes.DutyPaid;
     public decimal Quantity { get; set; }
     public decimal ReservedQuantity { get; set; }
     public decimal AvailableQuantity { get; set; }

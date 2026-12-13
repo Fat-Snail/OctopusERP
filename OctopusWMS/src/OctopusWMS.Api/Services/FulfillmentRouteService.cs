@@ -131,17 +131,19 @@ public class FulfillmentRouteService(WmsDbContext db)
         return warehouseCountry == "CN" ? 12 : 7;
     }
 
+    // TODO(阶段 0.3)：以下时效/运费/税率是演示用魔法数字，待业务口径确认后迁到
+    // WmsFulfillmentRule 表，此处保留为兜底默认值。当前仅把仓类型字面量换成常量。
     private static decimal ShippingCost(string? warehouseType) => warehouseType switch
     {
-        "overseas" => 25m,
-        "bonded" => 12m,
+        WarehouseTypes.Overseas => 25m,
+        WarehouseTypes.Bonded => 12m,
         _ => 40m,
     };
 
     private static decimal TaxRate(string? warehouseType, string destinationCountry) => warehouseType switch
     {
-        "overseas" => destinationCountry == "US" ? 5m : 15m,
-        "bonded" => 8m,
+        WarehouseTypes.Overseas => destinationCountry == "US" ? 5m : 15m,
+        WarehouseTypes.Bonded => 8m,
         _ => 20m,
     };
 }

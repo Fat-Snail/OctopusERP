@@ -24,8 +24,8 @@ public class ReplenishmentService(WmsDbContext db, MovementService movements)
     {
         leadTimeDays = Math.Clamp(leadTimeDays, 1, 365);
         var target = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseId == targetCountryWarehouseId)
-            ?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == "overseas")
-            ?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == "bonded");
+            ?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == WarehouseTypes.Overseas)
+            ?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == WarehouseTypes.Bonded);
         if (target is null) return (0, []);
         // 源仓：选同库存属性、有可售库存的另一个仓
         var sources = await db.Inventories.Include(x => x.Warehouse)

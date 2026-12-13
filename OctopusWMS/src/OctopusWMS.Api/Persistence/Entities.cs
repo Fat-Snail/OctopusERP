@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using OctopusCommon.Services;
+using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Persistence;
 
@@ -63,7 +64,7 @@ public class WmsBondedLedger
     public long InventoryId { get; set; }
     public long? PlmProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
-    public string StockType { get; set; } = "duty_paid";
+    public string StockType { get; set; } = StockTypes.DutyPaid;
     public string CustomsRegime { get; set; } = string.Empty; // 1210 / 9610 / 一般贸易
     public string ChangeType { get; set; } = "in";            // in / out / transfer / writeoff
     public decimal Quantity { get; set; }                    // 有符号：入库 + / 出库 -
@@ -84,7 +85,7 @@ public class WmsAsn
     public string AsnNo { get; set; } = string.Empty;
     public long? HeadwayShipmentId { get; set; }
     public long WarehouseId { get; set; }
-    public string StockType { get; set; } = "duty_paid"; // CB-11 库存属性：duty_paid / bonded...
+    public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11 库存属性：duty_paid / bonded...
     public DateTime ExpectedArrivalAt { get; set; }
     public string Status { get; set; } = "scheduled";    // scheduled/arrived/receiving/completed/cancelled
     public long? InboundOrderId { get; set; }
@@ -266,7 +267,7 @@ public class WmsInventory
     public string? ProductCode { get; set; }
     public string? Spec { get; set; }
     public string? Unit { get; set; }
-    public string StockType { get; set; } = "duty_paid"; // CB-11：duty_paid / bonded / inspect / defect / return
+    public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：duty_paid / bonded / inspect / defect / return
     public decimal Quantity { get; set; }
     public decimal LockedQuantity { get; set; }
     public decimal SafetyStock { get; set; }
@@ -290,7 +291,7 @@ public class WmsTransfer : IOperatorStamped
     public long? PlmProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
-    public string StockType { get; set; } = "duty_paid"; // CB-11：调拨不得跨库存属性
+    public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：调拨不得跨库存属性
     /// <summary>pending / in_transit / received / cancelled</summary>
     public string Status { get; set; } = "pending";
     public string? Remark { get; set; }
@@ -312,7 +313,7 @@ public class WmsInboundOrder : IOperatorStamped
     public long? MesPurchaseOrderId { get; set; }
     public long? MesWorkOrderId { get; set; }
     public long? AsnId { get; set; }              // CB-10：由 ASN 差异收货生成
-    public string StockType { get; set; } = "duty_paid"; // CB-11：过账到哪一类库存
+    public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：过账到哪一类库存
     public string Status { get; set; } = "pending";
     public string? Supplier { get; set; }
     public string? Remark { get; set; }
@@ -351,7 +352,7 @@ public class WmsOutboundOrder : IOperatorStamped
     /// <summary>CB-40 货主维度：出库单归属货主（多货主数据隔离 + 按货主计费）。</summary>
     public long? OwnerId { get; set; }
     public long? CrmContractId { get; set; }
-    public string StockType { get; set; } = "duty_paid"; // CB-11：只能消耗同类库存
+    public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：只能消耗同类库存
     public string Status { get; set; } = "pending";
     public string? Recipient { get; set; }
     public string? ShipAddress { get; set; }
@@ -420,7 +421,7 @@ public class WmsStocktake : IOperatorStamped
     public long StocktakeId { get; set; }
     public string StocktakeCode { get; set; } = string.Empty;
     public long WarehouseId { get; set; }
-    public string StockType { get; set; } = "duty_paid"; // CB-14：盘点只覆盖同一库存属性
+    public string StockType { get; set; } = StockTypes.DutyPaid; // CB-14：盘点只覆盖同一库存属性
     public string Status { get; set; } = "draft";
     public string? Remark { get; set; }
     public long CreatedBy { get; set; }
@@ -442,7 +443,7 @@ public class WmsStocktakeItem
     public string ProductName { get; set; } = string.Empty;
     public string? Spec { get; set; }
     public string? Unit { get; set; }
-    public string StockType { get; set; } = "duty_paid";
+    public string StockType { get; set; } = StockTypes.DutyPaid;
     public decimal BookQty { get; set; }
     public decimal ActualQty { get; set; }
     public decimal DiffQty { get; set; }
@@ -694,7 +695,7 @@ public class WmsSerialNumber
     public string ProductName { get; set; } = string.Empty;
     public string ProductCode { get; set; } = string.Empty;
     public long WarehouseId { get; set; }
-    public string StockType { get; set; } = "duty_paid";
+    public string StockType { get; set; } = StockTypes.DutyPaid;
     public string? BatchNo { get; set; }
     public DateTime? ExpiryDate { get; set; }
     /// <summary>当前 FNSKU / 条码</summary>
@@ -1052,7 +1053,7 @@ public class WmsReplenishmentSuggestion
     /// <summary>draft / converted / ignored</summary>
     public string Status { get; set; } = "draft";
     public long? OwnerId { get; set; }
-    public string StockType { get; set; } = "duty_paid";
+    public string StockType { get; set; } = StockTypes.DutyPaid;
     public long? TransferId { get; set; }
     public DateTime GeneratedAt { get; set; }
 }

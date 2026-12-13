@@ -31,7 +31,8 @@ public class WarehouseController(WarehouseService svc) : ControllerBase
     [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Create([FromBody] WmsWarehouse req)
     {
-        var data = await svc.CreateAsync(req);
+        var (data, error) = await svc.CreateAsync(req);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "创建成功", data });
     }
 
@@ -39,7 +40,8 @@ public class WarehouseController(WarehouseService svc) : ControllerBase
     [RequirePermission(WmsPermissions.MasterManage)]
     public async Task<IActionResult> Update([FromBody] WmsWarehouse req)
     {
-        var data = await svc.UpdateAsync(req);
+        var (data, error) = await svc.UpdateAsync(req);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
         if (data is null) return Ok(new { code = 404, msg = "仓库不存在", data = (object?)null });
         return Ok(new { code = 200, msg = "更新成功", data });
     }

@@ -29,7 +29,7 @@ public class InventoryPushService(
     {
         var rows = await (from inv in db.Inventories
                           join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId
-                          where inv.PlmProductId.HasValue && inv.StockType == "duty_paid"
+                          where inv.PlmProductId.HasValue && inv.StockType == StockTypes.DutyPaid
                           select new
                           {
                               inv.PlmProductId, inv.ProductCode, inv.ProductName,
@@ -45,7 +45,7 @@ public class InventoryPushService(
             .Select(g => new InventoryPushRow(
                 g.Key.PlmProductId!.Value, g.Key.ProductCode ?? "", g.Key.ProductName,
                 g.Key.WarehouseCode, g.Key.WarehouseName, g.Key.CountryCode ?? "CN",
-                "duty_paid",
+                StockTypes.DutyPaid,
                 (int)Math.Max(0, g.Sum(x => x.Quantity - x.LockedQuantity)),
                 0, (int)g.Sum(x => x.LockedQuantity)))
             .ToList();

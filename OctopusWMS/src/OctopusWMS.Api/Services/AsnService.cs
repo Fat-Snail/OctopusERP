@@ -38,7 +38,7 @@ public class AsnService(WmsDbContext db, StockLedgerService ledger)
         req.AsnNo = $"ASN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}";
         req.Status = "scheduled";
         req.CreatedAt = DateTime.UtcNow;
-        if (string.IsNullOrWhiteSpace(req.StockType)) req.StockType = "duty_paid";
+        if (string.IsNullOrWhiteSpace(req.StockType)) req.StockType = StockTypes.DutyPaid;
         foreach (var item in req.Items) item.ItemId = 0;
         db.Asns.Add(req);
         await db.SaveChangesAsync();
