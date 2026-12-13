@@ -22,11 +22,14 @@ public static class StockTypes
     public static bool IsValid(string? type) => All.Contains(Normalize(type));
 
     /// <summary>
-    /// FIX-09 头程在途专用归一化：空值返回 Unknown 而非 DutyPaid。
-    /// 头程单的库存属性必须由单据显式声明，不能靠"没填就当完税"推断。
+    /// FIX-09 头程在途库存属性的**唯一权威口径**：头程单自身声明优先，
+    /// 未声明或非法值一律归 Unknown，绝不默认完税，也不用关联 ASN 反推。
+    ///
+    /// 所有在途归集点（CrossBorderStockService / InventoryService / HeadwayService）
+    /// 必须统一走本方法，避免同一批头程在不同视图里落到不同库存属性。
     /// </summary>
     public static string NormalizeForHeadway(string? type) =>
-        string.IsNullOrWhiteSpace(type) ? Unknown : type.Trim().ToLowerInvariant();
+        !string.IsNullOrWhiteSpace(type) && IsValid(type) ? Normalize(type) : Unknown;
 }
 
 /// <summary>

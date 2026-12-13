@@ -56,10 +56,8 @@ public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
         foreach (var t in inTransit)
         {
             // FIX-09：未声明的头程属性归为 unknown，绝不默认完税；
-            // 只有合法且已声明的 StockType 才决定在途归属，ASN 属性不参与反推。
-            var type = StockTypes.IsValid(t.StockType)
-                ? StockTypes.Normalize(t.StockType)
-                : StockTypes.Unknown;
+            // 统一走 StockTypes.NormalizeForHeadway，避免与 InventoryService 出现双口径。
+            var type = StockTypes.NormalizeForHeadway(t.StockType);
             var row = grouped.FirstOrDefault(x => x.WarehouseId == t.DestinationWarehouseId && x.StockType == type);
             if (row is null)
             {

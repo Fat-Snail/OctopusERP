@@ -202,4 +202,78 @@ public class HeadwayStockTypeTests : IClassFixture<WmsTestFactory>
             conn.Close();
         }
     }
+
+    // ─── FIX-09 续：InventoryService 商品明细的在途口径必须与跨境总览一致 ───
+
+    /// <summary>直接调用服务层（该接口对外有 HMAC 签名保护，不走 HTTP）。</summary>
+    private async Task<List<ProductStockDetail>> DetailsAsync(long plmProductId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var svc = scope.ServiceProvider.GetRequiredService<InventoryService>();
+        return await svc.GetDetailsByProductAsync(plmProductId);
+    }
+
+    private static decimal InTransitOf(List<ProductStockDetail> rows, long warehouseId, string stockType) =>
+        rows.Where(x => x.WarehouseId == warehouseId && x.StockType == stockType)
+            .Select(x => x.InTransitQty).FirstOrDefault();
+
+    [Fact]
+    public async Task InventoryDetails_BondedHeadway_LandsInBondedNotDutyPaid()
+    {
+        // 修复前 InventoryService 硬编码 duty_paid，保税头程在途会被错标为完税。
+        // 用基线差值断言，避免与同类其它用例共享库互相污染。
+        var before = InTransitOf(await DetailsAsync(DemoPlmCatalog.Dress.ProductId), 4, "bonded");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+            CreateInTransitHeadway(db, $"HW-INV-BOND-{Guid.NewGuid():N}"[..22], "bonded", 4, 33m);
+        }
+
+        var rows = await DetailsAsync(DemoPlmCatalog.Dress.ProductId);
+        InTransitOf(rows, 4, "bonded").Should().Be(before + 33m, "保税头程在途应归 bonded");
+    }
+
+    [Fact]
+    public async Task InventoryDetails_UnspecifiedHeadway_LandsInUnknown()
+    {
+        // 未声明属性的头程必须归 unknown，不得默认完税。
+        var before = InTransitOf(await DetailsAsync(DemoPlmCatalog.Dress.ProductId), 4, StockTypes.Unknown);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+            CreateInTransitHeadway(db, $"HW-INV-UNK-{Guid.NewGuid():N}"[..22], StockTypes.Unknown, 4, 21m);
+        }
+
+        var rows = await DetailsAsync(DemoPlmCatalog.Dress.ProductId);
+        InTransitOf(rows, 4, StockTypes.Unknown).Should().Be(before + 21m, "未声明头程应归 unknown");
+    }
+
+    [Fact]
+    public async Task InventoryDetails_AndCrossBorderView_AgreeOnStockType()
+    {
+        // 同一批头程在两个视图里的归属必须一致——这正是修复前的双口径缺陷。
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+            CreateInTransitHeadway(db, $"HW-INV-SAME-{Guid.NewGuid():N}"[..22], "bonded", 4, 7m);
+        }
+
+        var rows = await DetailsAsync(DemoPlmCatalog.Dress.ProductId);
+        var fromDetails = InTransitOf(rows, 4, "bonded");
+        var fromView = await InTransitOfAsync(4, "bonded");
+
+        fromDetails.Should().Be(fromView, "商品明细与跨境总览必须同口径");
+    }
+
+    [Fact]
+    public void StockTypes_NormalizeForHeadway_RejectsInvalidValues()
+    {
+        // 权威口径：非法值与空值一律归 unknown，不能落成脏属性。
+        StockTypes.NormalizeForHeadway(null).Should().Be(StockTypes.Unknown);
+        StockTypes.NormalizeForHeadway("  ").Should().Be(StockTypes.Unknown);
+        StockTypes.NormalizeForHeadway("fob").Should().Be(StockTypes.Unknown, "非法属性不得直接落库");
+        StockTypes.NormalizeForHeadway(" BONDED ").Should().Be("bonded");
+        // 普通 Normalize 行为不变，避免影响其它模块
+        StockTypes.Normalize(null).Should().Be(StockTypes.DutyPaid);
+    }
 }
