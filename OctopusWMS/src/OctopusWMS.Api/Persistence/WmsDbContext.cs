@@ -48,6 +48,8 @@ public class WmsDbContext : DbContext
     public DbSet<WmsInboundItem> InboundItems => Set<WmsInboundItem>();
     public DbSet<WmsOutboundOrder> OutboundOrders => Set<WmsOutboundOrder>();
     public DbSet<WmsOutboundItem> OutboundItems => Set<WmsOutboundItem>();
+    // 阶段 2：出库单跨境字段外挂（一对一，SaveChanges 自动镜像）
+    public DbSet<WmsOutboundCustomsInfo> OutboundCustomsInfos => Set<WmsOutboundCustomsInfo>();
     public DbSet<WmsStocktake> Stocktakes => Set<WmsStocktake>();
     public DbSet<WmsStocktakeItem> StocktakeItems => Set<WmsStocktakeItem>();
     // P11
@@ -354,6 +356,19 @@ public class WmsDbContext : DbContext
         b.Entity<WmsOutboundOrder>().HasKey(x => x.OutboundId);
         b.Entity<WmsOutboundOrder>().Property(x => x.OutboundId).ValueGeneratedOnAdd();
 
+        // 阶段 2：跨境字段外挂表，OutboundId 既主键又外键（一对一）
+        b.Entity<WmsOutboundCustomsInfo>().ToTable("wms_outbound_customs_info");
+        b.Entity<WmsOutboundCustomsInfo>().HasKey(x => x.OutboundId);
+        b.Entity<WmsOutboundCustomsInfo>().Property(x => x.OutboundId).ValueGeneratedNever();
+        b.Entity<WmsOutboundCustomsInfo>().Property(x => x.PackageWeight).HasColumnType("decimal(18,4)");
+        b.Entity<WmsOutboundCustomsInfo>().Property(x => x.PackageVolume).HasColumnType("decimal(18,4)");
+        b.Entity<WmsOutboundCustomsInfo>().Property(x => x.EstimatedTaxAmount).HasColumnType("decimal(18,4)");
+        b.Entity<WmsOutboundCustomsInfo>()
+            .HasOne(x => x.Outbound)
+            .WithOne()
+            .HasForeignKey<WmsOutboundCustomsInfo>(x => x.OutboundId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         b.Entity<WmsOutboundItem>().HasKey(x => x.ItemId);
         b.Entity<WmsOutboundItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
         b.Entity<WmsOutboundItem>().Property(x => x.RequestedQty).HasColumnType("decimal(18,4)");
@@ -442,5 +457,67 @@ public class WmsDbContext : DbContext
         b.Entity<WmsFabricArrival>().HasIndex(x => x.ArrivalCode).IsUnique();
         b.Entity<WmsFabricArrival>().HasIndex(x => x.MesScheduleId);
         b.Entity<WmsFabricArrival>().HasIndex(x => x.MesOrderId);
+    }
+
+    // ── 阶段 2：跨境字段外挂双写 ─────────────────────────────────────────────
+    // 出库单的跨境字段在 SaveChanges 时自动镜像到 wms_outbound_customs_info，
+    // 一处生效覆盖所有写入路径（服务/种子/合拆单/未来新服务），避免逐个写入点遗漏。
+    // 核心字段保留不动，读取与前端契约零破坏；外挂表是过渡期的权威副本。
+    private bool _mirroringCustoms;
+
+    public override int SaveChanges()
+    {
+        MirrorOutboundCustoms();
+        return base.SaveChanges();
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        MirrorOutboundCustoms();
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    private void MirrorOutboundCustoms()
+    {
+        if (_mirroringCustoms) return;
+        var changed = ChangeTracker.Entries<WmsOutboundOrder>()
+            .Where(e => e.State == EntityState.Added || e.State == EntityState.Modified)
+            .Select(e => e.Entity)
+            .ToList();
+        if (changed.Count == 0) return;
+
+        _mirroringCustoms = true;
+        try
+        {
+            foreach (var order in changed)
+            {
+                // Added 单的 OutboundId 尚未生成，用导航属性让 EF 传播键；
+                // 已存在的外挂记录按 OutboundId 查（Local 优先，避免多余往返）。
+                var info = OutboundCustomsInfos.Local.FirstOrDefault(x => x.Outbound == order)
+                    ?? (order.OutboundId > 0
+                        ? OutboundCustomsInfos.Local.FirstOrDefault(x => x.OutboundId == order.OutboundId)
+                          ?? OutboundCustomsInfos.Find(order.OutboundId)
+                        : null);
+                if (info is null)
+                {
+                    info = new WmsOutboundCustomsInfo { Outbound = order };
+                    OutboundCustomsInfos.Add(info);
+                }
+                info.DeclareInfoJson = order.DeclareInfoJson;
+                info.PackageWeight = order.PackageWeight;
+                info.PackageVolume = order.PackageVolume;
+                info.ParcelCount = order.ParcelCount;
+                info.DestinationCountry = order.DestinationCountry;
+                info.Incoterm = order.Incoterm;
+                info.CurrencyCode = order.CurrencyCode;
+                info.EstimatedTaxAmount = order.EstimatedTaxAmount;
+                info.TaxQuoteJson = order.TaxQuoteJson;
+                info.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+        finally
+        {
+            _mirroringCustoms = false;
+        }
     }
 }

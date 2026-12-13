@@ -15,9 +15,22 @@ namespace OctopusWMS.Api.Controllers;
 public class OutboundController(
     OutboundService svc,
     OutboundInterceptService interceptSvc,
+    OutboundCustomsInfoService customsInfoSvc,
     WmsDbContext db) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
+
+    /// <summary>
+    /// 阶段 2：读取出库单跨境信息（外挂表优先、主表回退）。
+    /// 独立端点，不改现有详情契约；后续前端可迁到此端点，最终移除主表跨境字段。
+    /// </summary>
+    [HttpGet("{id}/customs-info")]
+    public async Task<IActionResult> GetCustomsInfo(long id)
+    {
+        var data = await customsInfoSvc.GetAsync(id);
+        if (data is null) return Ok(new { code = 404, msg = "出库单不存在", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data });
+    }
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)

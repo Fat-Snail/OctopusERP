@@ -300,7 +300,7 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 | 0.2 消除 `StockType` 硬编码 | ✅ 已完成 | `0cb0db9` |
 | 0.3 履约规则配置化 | ✅ 已完成（确认口径：演示值兜底 + 规则覆盖 + 维度统一） | 本次提交 |
 | 1 仓类型→能力集 | ✅ 已完成（能力映射 + 补货能力驱动 + 能力目录端点） | 本次提交 |
-| 2 跨境字段外挂 | ⏳ 待办（跨实体迁移 + 前端联动） | — |
+| 2 跨境字段外挂 | ✅ 已完成阶段一（外挂表 + SaveChanges 双写 + 存量回填，核心字段保留） | 本次提交 |
 | 3 库存状态正交化 | ⛔ 不提前做（业务口径未定，改动分账键） | — |
 
 0.1/0.2 实测：新增 `WarehouseTypeTests` 17 例，WMS 全量 **350/350** 通过。
@@ -320,6 +320,16 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 - **边界判断**：跨境发货 `ShipAsync` 仍以「目的国字段」触发——这是**单据级**跨境标记（保税仓也发国内单），故意不改仓型能力门禁；能力集只用于「仓型决定仓库能力」的场景，避免误伤。
 - **能力可见化**：新增 `GET /api/warehouse/capabilities` 暴露能力项/仓型映射/补货优先级，前端仓库列表加「能力集」列从该端点按仓型展示（单一真相源在后端，前端只做中文标签）。列设置 localStorage key 升 v2。
 - 实测：新增 `WarehouseCapabilityTests` 10 例，WMS 全量 **376/376** 通过；前端 `vue-tsc` 通过。
+
+### 阶段 2 落地说明（已完成阶段一，双写过渡期）
+
+- **边界确认（用户拍板）**：8 个跨境字段被 8+ 服务 / 多 Controller 响应 / 种子 / 十几处测试直接读写，物理搬迁是大爆炸式改动。选择**建外挂表 + 双写 + 核心字段保留**，达成「数据有独立归属」目标且零破坏。彻底删字段留后续批次。
+- **外挂实体**：新增 `WmsOutboundCustomsInfo`（OutboundId 既主键又外键，一对一），镜像 9 个跨境字段（含 CurrencyCode/ParcelCount）。
+- **一处双写**：`WmsDbContext.SaveChanges(Async)` override 扫描 Added/Modified 的出库单，自动 upsert 外挂记录——覆盖所有写入路径（服务/种子/合拆单/未来新服务），不逐个改写入点。外键级联删除。
+- **存量回填**：ADR-007 `EnsureSchema` 加外挂表 `CREATE TABLE IF NOT EXISTS`（新库靠 EnsureCreated）；`Seed` 末尾 `BackfillOutboundCustomsInfo` 用 `INSERT...SELECT...WHERE NOT EXISTS` 幂等回填，不覆盖已镜像数据。
+- **统一读取入口**：`OutboundCustomsInfoService.GetAsync` 外挂优先、主表回退，供后续读取点逐点迁移；现有流程仍直读主表字段（零破坏）。
+- **未做**：前端契约不变（字段保留）；读取点迁移 + 主表删字段留待所有读取点迁完后收尾。
+- 实测：新增 `OutboundCustomsInfoTests` 6 例（自动双写/更新镜像/外挂优先/缺失回退/幂等回填/种子全覆盖），WMS 全量 **382/382** 通过。
 
 ---
 

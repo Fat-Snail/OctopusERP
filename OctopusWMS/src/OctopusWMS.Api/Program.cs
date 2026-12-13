@@ -124,6 +124,7 @@ builder.Services.AddScoped<CustomsClearanceService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<InboundService>();
 builder.Services.AddScoped<OutboundService>();
+builder.Services.AddScoped<OutboundCustomsInfoService>();
 builder.Services.AddScoped<StocktakeService>();
 builder.Services.AddScoped<WmsStatsService>();
 builder.Services.AddScoped<CrossBorderDashboardService>();

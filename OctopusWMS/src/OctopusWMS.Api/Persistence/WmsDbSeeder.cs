@@ -55,6 +55,37 @@ public static class WmsDbSeeder
         // CB-29 退货授权 RMA：关联 OMS 售后单的海外仓退货案例。
         SeedRmaDemo(db);
         db.SaveChanges();
+        // 阶段 2：存量库回填——把主表已有的跨境字段补进外挂表（幂等，不覆盖已镜像记录）。
+        BackfillOutboundCustomsInfo(db);
+    }
+
+    /// <summary>
+    /// 阶段 2 存量回填：外包表缺失的记录，从出库单主表镜像一份跨境字段。
+    /// WHERE NOT EXISTS 保证幂等：新库数据已由 SaveChanges 双写入表，不会被覆盖。
+    /// </summary>
+    public static void BackfillOutboundCustomsInfo(WmsDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+INSERT INTO wms_outbound_customs_info
+    (OutboundId, DeclareInfoJson, PackageWeight, PackageVolume, ParcelCount,
+     DestinationCountry, Incoterm, CurrencyCode, EstimatedTaxAmount, TaxQuoteJson, UpdatedAt)
+SELECT o.OutboundId, o.DeclareInfoJson, o.PackageWeight, o.PackageVolume, o.ParcelCount,
+       o.DestinationCountry, o.Incoterm, o.CurrencyCode, o.EstimatedTaxAmount, o.TaxQuoteJson, o.CreatedAt
+FROM wms_outbound_order o
+WHERE NOT EXISTS (SELECT 1 FROM wms_outbound_customs_info c WHERE c.OutboundId = o.OutboundId);";
+            cmd.ExecuteNonQuery();
+        }
+        finally
+        {
+            if (!wasOpen) conn.Close();
+        }
     }
 
     /// <summary>
@@ -2428,6 +2459,27 @@ CREATE TABLE IF NOT EXISTS wms_tracking_alert (
     CreatedAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS IX_wms_tracking_alert_status ON wms_tracking_alert(Status, AlertType);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // 阶段 2：出库单跨境字段外挂表（存量库补建；新库 EnsureCreated 已按模型建表）
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_outbound_customs_info (
+    OutboundId INTEGER PRIMARY KEY,
+    DeclareInfoJson TEXT NULL,
+    PackageWeight DECIMAL(18,4) NOT NULL DEFAULT 0,
+    PackageVolume DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ParcelCount INTEGER NOT NULL DEFAULT 1,
+    DestinationCountry TEXT NULL,
+    Incoterm TEXT NOT NULL DEFAULT 'DDP',
+    CurrencyCode TEXT NULL,
+    EstimatedTaxAmount DECIMAL(18,4) NOT NULL DEFAULT 0,
+    TaxQuoteJson TEXT NULL,
+    UpdatedAt TEXT NULL,
+    FOREIGN KEY (OutboundId) REFERENCES wms_outbound_order(OutboundId) ON DELETE CASCADE
+);";
                 cmd.ExecuteNonQuery();
             }
 

@@ -399,6 +399,42 @@ public class WmsOutboundOrder : IOperatorStamped
     public List<WmsOutboundItem> Items { get; set; } = new();
 }
 
+/// <summary>
+/// 阶段 2：出库单跨境字段外挂（一对一，仅跨境单才有）。
+///
+/// 设计：跨境字段从 WmsOutboundOrder 外挂到独立实体，核心单据回归通用字段。
+/// 当前处于双写过渡期——核心字段保留以兼容现有读取/前端契约/存量数据，
+/// WmsDbContext.SaveChanges 会把出库单的跨境字段自动镜像到本表；
+/// 读取统一走 OutboundCustomsInfoService（外挂优先、核心回退），
+/// 待所有读取点迁移后再删除核心字段。
+/// OutboundId 既是主键也是外键，天然一对一，避免额外代理键。
+/// </summary>
+public class WmsOutboundCustomsInfo
+{
+    public long OutboundId { get; set; }
+    /// <summary>申报要素快照 JSON（HS Code / 中英文申报名 / 申报价值 / 重量）</summary>
+    public string? DeclareInfoJson { get; set; }
+    /// <summary>实重（kg）</summary>
+    public decimal PackageWeight { get; set; }
+    /// <summary>体积（m³）</summary>
+    public decimal PackageVolume { get; set; }
+    /// <summary>包裹件数</summary>
+    public int ParcelCount { get; set; } = 1;
+    /// <summary>目的国 ISO 两位码</summary>
+    public string? DestinationCountry { get; set; }
+    /// <summary>贸易术语 DDP / DDU</summary>
+    public string Incoterm { get; set; } = "DDP";
+    /// <summary>税费原币</summary>
+    public string? CurrencyCode { get; set; }
+    /// <summary>预估税费</summary>
+    public decimal EstimatedTaxAmount { get; set; }
+    /// <summary>税费报价快照 JSON</summary>
+    public string? TaxQuoteJson { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public WmsOutboundOrder? Outbound { get; set; }
+}
+
 public class WmsOutboundItem
 {
     public long ItemId { get; set; }
