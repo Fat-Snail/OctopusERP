@@ -23,9 +23,19 @@ public class ReplenishmentService(WmsDbContext db, MovementService movements)
         int leadTimeDays, Dictionary<string, decimal>? avgDailySales, long? targetCountryWarehouseId)
     {
         leadTimeDays = Math.Clamp(leadTimeDays, 1, 365);
-        var target = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseId == targetCountryWarehouseId)
-            ?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == WarehouseTypes.Overseas)
-            ?? await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == WarehouseTypes.Bonded);
+        // 阶段 1：目标仓选择改为「能力驱动」——显式指定优先，否则按具备补货目标能力的
+        // 仓型优先级（overseas → bonded → forward）挑选，流程不再写死仓型链。
+        // 新增可补货仓型只需在 WarehouseCapabilities 映射里加一行，不必改这里。
+        var target = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseId == targetCountryWarehouseId);
+        if (target is null)
+        {
+            var candidateTypes = WarehouseCapabilities.ReplenishmentTargetPriority();
+            foreach (var type in candidateTypes)
+            {
+                target = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseType == type);
+                if (target is not null) break;
+            }
+        }
         if (target is null) return (0, []);
         // 源仓：选同库存属性、有可售库存的另一个仓
         var sources = await db.Inventories.Include(x => x.Warehouse)

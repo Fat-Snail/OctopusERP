@@ -299,7 +299,7 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 | 0.1 `WarehouseTypes` 常量 + 校验 | ✅ 已完成 | `0cb0db9` |
 | 0.2 消除 `StockType` 硬编码 | ✅ 已完成 | `0cb0db9` |
 | 0.3 履约规则配置化 | ✅ 已完成（确认口径：演示值兜底 + 规则覆盖 + 维度统一） | 本次提交 |
-| 1 仓类型→能力集 | ⏳ 待办（通用性关键一步） | — |
+| 1 仓类型→能力集 | ✅ 已完成（能力映射 + 补货能力驱动 + 能力目录端点） | 本次提交 |
 | 2 跨境字段外挂 | ⏳ 待办（跨实体迁移 + 前端联动） | — |
 | 3 库存状态正交化 | ⛔ 不提前做（业务口径未定，改动分账键） | — |
 
@@ -312,6 +312,14 @@ public class WmsOutboundCustomsInfo   // 一对一，仅跨境单才有
 - **维度统一**：三个指标统一为「仓型 × 目的国」。原时效按「仓库所在国 vs 目的国」，与其余两者维度不一致，0.3 起统一。
 - 打分逻辑：`rule.Override ?? FulfillmentDefaults.XXX(仓型, 目的国)`；覆盖值为空时行为与兜底一致。
 - 实测：新增 `FulfillmentDefaultsTests` + `FulfillmentOverrideTests` 共 16 例，WMS 全量 **366/366** 通过；前端 `vue-tsc` 通过。
+
+### 阶段 1 落地说明（已落地）
+
+- **能力集代码映射起步**：新增 `WarehouseCapabilities`（7 个文档能力 + `ReplenishmentTarget`），仓型→能力映射含规划中的 forward/line_side；`CapabilitiesOf`/`Has` 供流程门禁，未知仓型兜底 `[Batch]`。遵循约束 2，未落库、不过度设计。
+- **补货目标仓能力驱动**：`ReplenishmentService.GenerateAsync` 从写死 `overseas → bonded` 改为按 `ReplenishmentTargetPriority()`（overseas → bonded → forward）推导；新增可补货仓型只需改能力映射一行，流程代码不再出现仓型链。显式指定目标仓仍最优先，现有种子行为不变。
+- **边界判断**：跨境发货 `ShipAsync` 仍以「目的国字段」触发——这是**单据级**跨境标记（保税仓也发国内单），故意不改仓型能力门禁；能力集只用于「仓型决定仓库能力」的场景，避免误伤。
+- **能力可见化**：新增 `GET /api/warehouse/capabilities` 暴露能力项/仓型映射/补货优先级，前端仓库列表加「能力集」列从该端点按仓型展示（单一真相源在后端，前端只做中文标签）。列设置 localStorage key 升 v2。
+- 实测：新增 `WarehouseCapabilityTests` 10 例，WMS 全量 **376/376** 通过；前端 `vue-tsc` 通过。
 
 ---
 

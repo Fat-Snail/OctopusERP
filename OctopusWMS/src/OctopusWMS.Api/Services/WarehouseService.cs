@@ -5,6 +5,25 @@ namespace OctopusWMS.Api.Services;
 
 public class WarehouseService(WmsDbContext db)
 {
+    /// <summary>
+    /// 能力目录（阶段 1）：暴露能力项白名单、仓型→能力映射、补货目标仓优先级。
+    /// 供前端展示「仓型具备哪些能力」，避免在 UI 侧硬编码能力逻辑（单一真相源在后端）。
+    /// </summary>
+    public object GetCapabilityCatalog()
+    {
+        var byType = WarehouseTypes.All
+            .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                t => t,
+                t => WarehouseCapabilities.CapabilitiesOf(t).OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList());
+        return new
+        {
+            capabilities = WarehouseCapabilities.All.OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList(),
+            byType,
+            replenishmentTargetPriority = WarehouseCapabilities.ReplenishmentTargetPriority(),
+        };
+    }
+
     public async Task<object> GetListAsync(string? keyword, string? status, string? warehouseType, string? countryCode)
     {
         var q = db.Warehouses.AsQueryable();

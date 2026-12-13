@@ -1,5 +1,5 @@
 import type { ApiResponse, PagedResult, PageQuery } from '../types'
-import type { WarehouseListRow, WarehouseDetail, CreateWarehouseRequest, UpdateWarehouseRequest, WarehouseQuery } from './types'
+import type { WarehouseListRow, WarehouseDetail, CreateWarehouseRequest, UpdateWarehouseRequest, WarehouseQuery, CapabilityCatalog } from './types'
 import { createAuthedHttp } from '@/utils/http'
 
 const http = createAuthedHttp('/api/warehouse')
@@ -11,6 +11,10 @@ function unwrap<T>(res: { data: ApiResponse<T> }): T {
 
 export async function getWarehouseList(params: WarehouseQuery & PageQuery): Promise<PagedResult<WarehouseListRow>> {
   return unwrap(await http.get<ApiResponse<PagedResult<WarehouseListRow>>>('', { params }))
+}
+
+export async function getCapabilityCatalog(): Promise<CapabilityCatalog> {
+  return unwrap(await http.get<ApiResponse<CapabilityCatalog>>('/capabilities'))
 }
 
 export async function getWarehouseById(id: number): Promise<WarehouseDetail> {

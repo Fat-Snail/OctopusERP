@@ -11,6 +11,14 @@ namespace OctopusWMS.Api.Controllers;
 [Route("api/warehouse")]
 public class WarehouseController(WarehouseService svc) : ControllerBase
 {
+    /// <summary>阶段 1：能力目录（能力项 / 仓型→能力映射 / 补货目标优先级）。</summary>
+    [HttpGet("capabilities")]
+    public IActionResult Capabilities()
+    {
+        var data = svc.GetCapabilityCatalog();
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? keyword, [FromQuery] string? status,
         [FromQuery] string? warehouseType, [FromQuery] string? countryCode)

@@ -16,9 +16,9 @@ const perms = useWmsPermsStore()
 
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
-import { getWarehouseList, createWarehouse, updateWarehouse, deleteWarehouse } from '@/api/warehouse'
-import type { WarehouseListRow, CreateWarehouseRequest, WarehouseStatus, WarehouseType } from '@/api/warehouse/types'
-import { WAREHOUSE_TYPE_LABEL } from '@/api/warehouse/types'
+import { getWarehouseList, getCapabilityCatalog, createWarehouse, updateWarehouse, deleteWarehouse } from '@/api/warehouse'
+import type { WarehouseListRow, CreateWarehouseRequest, WarehouseStatus, WarehouseType, CapabilityCatalog } from '@/api/warehouse/types'
+import { WAREHOUSE_TYPE_LABEL, CAPABILITY_LABEL } from '@/api/warehouse/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 
 const rows = ref<WarehouseListRow[]>([])
@@ -26,6 +26,13 @@ const total = ref(0)
 const loading = ref(false)
 const pageNum = ref(1)
 const pageSize = 20
+
+// 阶段 1：能力目录来自后端单一真相源，前端只做中文标签展示。
+const catalog = ref<CapabilityCatalog | null>(null)
+function capabilitiesOf(type: string): string[] {
+  const caps = catalog.value?.byType[type] ?? []
+  return caps.map(c => CAPABILITY_LABEL[c] ?? c)
+}
 
 const keyword = ref('')
 const statusFilter = ref<WarehouseStatus | ''>('')
@@ -55,12 +62,16 @@ async function loadData() {
 function search() { pageNum.value = 1; loadData() }
 function reset() { keyword.value = ''; statusFilter.value = ''; typeFilter.value = ''; countryFilter.value = ''; pageNum.value = 1; loadData() }
 
-onMounted(loadData)
+onMounted(() => {
+  loadData()
+  getCapabilityCatalog().then(c => { catalog.value = c }).catch(() => { /* 能力列留空 */ })
+})
 
-const STORAGE_KEY = 'wms-warehouse-list-cols-v1'
+const STORAGE_KEY = 'wms-warehouse-list-cols-v2'
 interface ColDef { key: string; label: string; defaultOn: boolean }
 const ALL_COL_DEFS: ColDef[] = [
   { key: 'warehouseType', label: '仓类型', defaultOn: true },
+  { key: 'capabilities',  label: '能力集', defaultOn: true },
   { key: 'countryCode',   label: '国家/币种', defaultOn: true },
   { key: 'customsRegime', label: '监管方式', defaultOn: false },
   { key: 'location',      label: '地址',   defaultOn: true },
@@ -125,6 +136,18 @@ const columns = columnHelper.columns([
       { class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${typeBadgeClass(info.getValue())}` },
       WAREHOUSE_TYPE_LABEL[info.getValue()] ?? info.getValue()
     ),
+  }),
+  columnHelper.display({
+    id: 'capabilities',
+    header: '能力集',
+    cell: ({ row }) => {
+      const caps = capabilitiesOf(row.original.warehouseType)
+      if (caps.length === 0) return h('span', { class: 'text-[11px] text-muted-foreground' }, '—')
+      return h('div', { class: 'flex flex-wrap gap-1' }, caps.map(c =>
+        h('span', {
+          class: 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--subtle)] text-muted-foreground',
+        }, c)))
+    },
   }),
   columnHelper.display({
     id: 'countryCode',
