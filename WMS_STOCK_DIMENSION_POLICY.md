@@ -1,0 +1,189 @@
+# WMS 库存状态维度正交化 — 业务口径梳理（待拍板）
+
+> 阶段 3 的前置产物。**本文不含实现代码**，只梳理现状、口径选项与决策点。
+> 架构方案见 `WMS_GENERAL_WAREHOUSE_ARCHITECTURE.md` 阶段 3。
+> 状态：✅ 口径已拍板（2026-12-13，4 个决策点见第 5 节），进入分阶段实现。
+
+---
+
+## 0. 结论先行
+
+`StockType` 当前是**一个字段混装两个正交维度**：海关监管状态（完税/保税）与质量可用状态（待检/不良/退运）。
+这不是纯理论问题，代码里已经出现三处实证冲突：
+
+1. `QcService.TargetStockType("resalable")` 返回 `duty_paid` —— 质量可再售被迫借用海关监管值表达。
+2. 一件「保税不良品」（bonded + defect）无法表示，`bonded` 与 `defect` 只能二选一。
+3. `StockLedgerService` 以 `StockType` 单值作为分账键并断言「绝不跨属性合并」，拆维度意味着分账键 1→2，全链路受影响。
+
+**核心判断**：这一步的难点不是加字段，而是**存量单值如何无损映射到双维度**，以及**分账键是否要扩成复合键**。
+这两点必须业务拍板，否则会重蹈阶段 0.3「把魔法数字搬进数据库」的覆辙。
+
+---
+
+## 1. 现状盘点（代码实证）
+
+### 1.1 `StockTypes` 取值与语义
+
+来源：`Services/StockLedgerService.cs:6-33`
+
+| 取值 | 常量 | 实际语义维度 | 说明 |
+| --- | --- | --- | --- |
+| `duty_paid` | `DutyPaid` | 海关监管 | 完税可售，也是 `Normalize()` 的默认兜底值 |
+| `bonded` | `Bonded` | 海关监管 | 保税库存 |
+| `inspect` | `Inspect` | 质量可用 | 待检（换标/维修质检分级目标） |
+| `defect` | `Defect` | 质量可用 | 不良/报废 |
+| `return` | `Return` | 质量可用 | 退货待质检 |
+| `unknown` | `Unknown` | 占位 | FIX-09 头程在途未声明属性，**不在 `All` 白名单** |
+
+### 1.2 承载实体（11 个）
+
+| 实体 | 字段语义 | 注释实证 |
+| --- | --- | --- |
+| `WmsInventory` | 库存分账主维度 | `duty_paid / bonded / inspect / defect / return` |
+| `WmsBondedLedger` | 台账记录的属性快照 | — |
+| `WmsAsn` | ASN 预约到货属性 | CB-11 库存属性 |
+| `WmsHeadwayShipment` | 头程在途属性（权威来源） | FIX-09 空/unknown 不误标完税 |
+| `WmsTransfer` | 调拨目标属性 | 「调拨不得跨库存属性」 |
+| `WmsInboundOrder` | 入库过账目标属性 | 「过账到哪一类库存」 |
+| `WmsOutboundOrder` | 出库消耗属性 | 「只能消耗同类库存」 |
+| `WmsStocktake` / `WmsStocktakeItem` | 盘点范围 | 「盘点只覆盖同一库存属性」 |
+| `WmsSerialNumber` | 序列号库存属性 | — |
+| `WmsReplenishmentSuggestion` | 补货建议属性 | — |
+
+### 1.3 依赖 StockType 的服务（18 个）
+
+按角色分类：
+
+- **分账核心**：`StockLedgerService`（`FindAsync` 按属性定位、`AssertType` 跨属性拦截、`AdjustAsync` 写台账）
+- **质量流转**：`QcService`（退货→分级→二次上架）、`RmaService`
+- **海关监管**：`CustomsClearanceService`（FIX-05 放行时 bonded→duty_paid）、`AsnService`（FIX-06 清关门禁）
+- **库存视图**：`InventoryService`、`CrossBorderStockService`（按 国家+仓+货主+StockType 分组汇总）、`CrossBorderDashboardService`
+- **单据流转**：`InboundService`、`OutboundService`、`MovementService`、`StocktakeService`、`OutboundInterceptService`
+- **其他**：`HeadwayService`、`ReplenishmentService`、`SerialLabelService`、`InventoryPushService`、`WarehouseTypes`
+
+### 1.4 前端契约
+
+`stock-ledger/types.ts:20`、`cross-border-stock/types.ts:15` 各有一份硬编码标签：
+`duty_paid 完税 / bonded 保税 / inspect 待检 / defect 不良 / return 退运 / unknown 待确认`。
+拆维度后这两处需同步改造。
+
+### 1.5 测试锁定
+
+约 30 个测试文件直接断言 `StockTypes.*` 或跨境/质量语义字符串，其中与本阶段强相关：
+`StockLedgerTests`、`QcGradingTests`、`BondedClearanceConversionTests`、`AsnClearanceGateTests`、
+`HeadwayStockTypeTests`、`CrossBorderStockTests`、`CrossBorderE2ETests`、`StockOperationTests` 等。
+
+---
+
+## 2. 正交化后的目标模型（候选）
+
+架构方案建议的两个维度：
+
+| 维度 | 字段名（候选） | 取值域 | 语义 |
+| --- | --- | --- | --- |
+| 质量/可用状态 | `StockStatus` | `available` / `inspect` / `defect` / `return` / `in_production` | 通用仓储语义，非跨境仓也有 |
+| 海关监管状态 | `CustomsStatus` | `duty_paid` / `bonded` / `none` | 跨境语义，非跨境仓恒为 `none` |
+
+正交表达能力示例：
+
+| 业务场景 | StockStatus | CustomsStatus | 当前单值能否表示 |
+| --- | --- | --- | --- |
+| 完税可售 | available | duty_paid | ✅ duty_paid |
+| 保税可售 | available | bonded | ✅ bonded |
+| 保税不良品 | defect | bonded | ❌ 无法表示 |
+| 完税待检 | inspect | duty_paid | ❌ 只能写 inspect，监管信息丢失 |
+| 退货待质检 | return | ? | ⚠️ 当前 return 不携带监管信息 |
+| 在制品（线边仓） | in_production | none | ❌ 无此值 |
+
+---
+
+## 3. 存量单值 → 双维度映射（关键难题）
+
+这是本阶段**最需要业务判断**的部分。当前 5 个真实值里，只有 2 个明确属于监管维度，3 个属于质量维度且**不含监管信息**：
+
+| 存量值 | → StockStatus | → CustomsStatus | 判断依据 / 疑点 |
+| --- | --- | --- | --- |
+| `duty_paid` | available | duty_paid | 明确 |
+| `bonded` | available | bonded | 明确 |
+| `inspect` | inspect | **？** | 待检品是完税还是保税？现有数据无此信息 |
+| `defect` | defect | **？** | 不良品监管状态未知 |
+| `return` | return | **？** | 退货来源可能是国内或跨境 |
+
+三种可选口径：
+
+- **A. 质量类存量统一 `CustomsStatus = none`**：简单、不臆造数据，但跨境仓里的待检/不良会丢失监管归属，可能导致保税台账对不上。
+- **B. 按仓库的 `CustomsRegime` 推断**：保税仓的库存一律 `bonded`，否则 `duty_paid`/`none`。更贴近业务，但仓库监管模式变更多，历史快照未必准确。
+- **C. 质量类存量按 `duty_paid` 兜底**：与当前 `Normalize()` 默认一致，兼容旧行为，但会把待检保税品错标为完税——FIX-09 刚修过同类问题，需谨慎。
+
+---
+
+## 4. 影响面与迁移策略
+
+### 4.1 分账键决策（结构性影响）
+
+`StockLedgerService.FindAsync` 现按 `WarehouseId + 商品 + StockType + LocationId` 定位库存记录。
+拆维度后有三种键策略：
+
+- **键策略 1：复合键** —— 分账键变为 `WarehouseId + 商品 + StockStatus + CustomsStatus + LocationId`。
+  语义最正确，但要改动所有 `FindAsync` 调用、台账查询、盘点范围、调拨约束、ASN 过账目标。
+- **键策略 2：仅 StockStatus 进键** —— `CustomsStatus` 降为库存记录的附加属性，不参与分账。
+  改动最小，但同一商品同一质量状态在完税/保税间无法分账，等于没解决核心问题。
+- **键策略 3：合成复合维度值（不拆字段）** —— 保持单字段，取值改为 `bonded:available` 这类复合串。
+  零结构改动，但语义没真正正交，只是换了个编码方式，属于换汤不换药。
+
+### 4.2 迁移策略（参考阶段 2 成功经验）
+
+阶段 2 用「外挂表 + SaveChanges 双写 + 存量回填 + 读取点逐点迁移」做到了零破坏，本阶段可复用同一模式：
+
+1. 新增 `StockStatus` / `CustomsStatus` 两列（ADR-007 自愈），`StockType` 保留为兼容列；
+2. SaveChanges 时由 `StockType` 自动派生两列（或反过来，取决于哪边是权威）；
+3. 存量按第 3 节选定口径回填；
+4. 分账/查询/展示逐点迁到双维度；
+5. 全部迁移稳定后，再移除 `StockType`。
+
+但本阶段比阶段 2 多一层风险：**阶段 2 是 1:1 字段镜像，本阶段是 1:2 且有信息损失（质量类存量无监管信息）**，不可逆性更高。
+
+---
+
+## 5. 待拍板的决策点
+
+| # | 决策点 | 拍板结果 |
+| --- | --- | --- |
+| D1 | 是否现在启动阶段 3 实现？ | ✅ **定口径后分阶段实现**——按阶段 2 双写过渡模式落地 |
+| D2 | 维度命名与取值域 | ✅ **`StockStatus`+`CustomsStatus`，本期即纳入 `in_production`**（线边仓在制状态提前纳入） |
+| D3 | 质量类存量的 `CustomsStatus` 映射 | ✅ **按仓库 `CustomsRegime` 推断**（保税仓→bonded，其余→none），需产出人工复核清单 |
+| D4 | 分账键策略 | ✅ **复合键（StockStatus+CustomsStatus）**——仓库+商品+两维度+库位 |
+
+### 5.1 拍板后的执行契约
+
+- **维度取值域（最终）**：
+  - `StockStatus`：`available` / `inspect` / `defect` / `return` / `in_production`
+  - `CustomsStatus`：`duty_paid` / `bonded` / `none`
+- **分账键（最终）**：`WarehouseId + 商品 + StockStatus + CustomsStatus + LocationId`（复合键）
+- **存量映射规则（最终）**：
+  - `duty_paid` → (available, duty_paid)；`bonded` → (available, bonded)
+  - `inspect` → (inspect, 按仓库 CustomsRegime 推断)；`defect` → (defect, 推断)；`return` → (return, 推断)
+  - 推断口径：仓库 `CustomsRegime` 为保税类 → `bonded`，否则 → `none`
+  - **必须产出人工复核清单**：所有被推断为 bonded 的存量库存记录，供业务核对
+- **迁移方式**：复用阶段 2 的 strangler 模式——加列（ADR-007 自愈）→ 双写/派生 → 存量回填 → 读取点逐点迁移 → 分账键切换 → 最终移除 `StockType`。
+
+### 5.2 实现阶段拆分建议（供后续排期）
+
+| 阶段 | 内容 | 风险 |
+| --- | --- | --- |
+| 3.0 | 常量类 `StockStatuses` / `CustomsStatuses` + 映射函数 `StockDimensionMapper`（单值↔双维度）+ 单元测试 | 低 |
+| 3.1 | 实体加两列 + ADR-007 自愈 + SaveChanges 从 `StockType` 派生双维度（双写）+ 存量回填 + 复核清单 | 中 |
+| 3.2 | 读取点逐点迁到双维度（库存视图/台账/前端标签），保持 `StockType` 写入兼容 | 中 |
+| 3.3 | 分账键切换到复合键（`StockLedgerService.FindAsync`/台账/盘点/调拨/ASN），双维度成为权威 | 高 |
+| 3.4 | 移除 `StockType` 字段 + 前端契约切换 | 高 |
+
+> 3.3 是全局最高风险点，须在 3.0-3.2 全部稳定、复核清单确认后单独排期。
+
+---
+
+## 6. 为什么这一步此前被标注「不提前做」
+
+架构方案原文：现有 `StockType` 是单值字段，拆维度意味着库存分账键从 1 个变 2 个——
+`StockLedgerService` 的「按属性定位库存、绝不跨属性合并」逻辑、盘点范围、调拨约束、ASN 过账目标全部受影响。
+且前置仓/线边仓的真实状态需求尚未明确（`in_production` 等取值是否必要仍待定）。
+因此必须用业务口径先行，避免把技术重构做成无依据的猜测。
