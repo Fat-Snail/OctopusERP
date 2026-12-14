@@ -3,33 +3,28 @@ using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
+/// <summary>
+/// 兼容 shim（阶段 3.5.3）：库存属性口径已迁至 <see cref="StockTypeAuthority"/>，
+/// 本类保留为 facade 供调用方与测试分批迁移，待引用清零后在 3.5.4 物理删除。
+/// 所有成员均为编译期/运行时委托，**不得在此新增逻辑或新口径**——
+/// FIX-09 头程权威口径的唯一实现在 StockTypeAuthority.NormalizeForHeadway。
+/// </summary>
 public static class StockTypes
 {
-    public const string DutyPaid = "duty_paid";
-    public const string Bonded = "bonded";
-    public const string Inspect = "inspect";
-    public const string Defect = "defect";
-    public const string Return = "return";
-    /// <summary>FIX-09：无法确定库存属性时的显式占位，避免把未知头程在途错标为完税。</summary>
-    public const string Unknown = "unknown";
+    public const string DutyPaid = StockTypeAuthority.DutyPaid;
+    public const string Bonded = StockTypeAuthority.Bonded;
+    public const string Inspect = StockTypeAuthority.Inspect;
+    public const string Defect = StockTypeAuthority.Defect;
+    public const string Return = StockTypeAuthority.Return;
+    public const string Unknown = StockTypeAuthority.Unknown;
 
-    public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
-        { DutyPaid, Bonded, Inspect, Defect, Return };
+    public static readonly HashSet<string> All = StockTypeAuthority.All;
 
-    public static string Normalize(string? type) =>
-        string.IsNullOrWhiteSpace(type) ? DutyPaid : type.Trim().ToLowerInvariant();
+    public static string Normalize(string? type) => StockTypeAuthority.Normalize(type);
 
-    public static bool IsValid(string? type) => All.Contains(Normalize(type));
+    public static bool IsValid(string? type) => StockTypeAuthority.IsValid(type);
 
-    /// <summary>
-    /// FIX-09 头程在途库存属性的**唯一权威口径**：头程单自身声明优先，
-    /// 未声明或非法值一律归 Unknown，绝不默认完税，也不用关联 ASN 反推。
-    ///
-    /// 所有在途归集点（CrossBorderStockService / InventoryService / HeadwayService）
-    /// 必须统一走本方法，避免同一批头程在不同视图里落到不同库存属性。
-    /// </summary>
-    public static string NormalizeForHeadway(string? type) =>
-        !string.IsNullOrWhiteSpace(type) && IsValid(type) ? Normalize(type) : Unknown;
+    public static string NormalizeForHeadway(string? type) => StockTypeAuthority.NormalizeForHeadway(type);
 }
 
 /// <summary>

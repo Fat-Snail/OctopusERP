@@ -234,7 +234,8 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
         {
             // FIX-09：头程单自身属性为权威来源，未声明归 unknown——此前此处硬编码 duty_paid，
             // 会把保税/未声明头程在途错标为完税，与跨境库存总览口径不一致。
-            var type = StockTypes.NormalizeForHeadway(t.StockType);
+            // 统一走 StockTypeAuthority.NormalizeForHeadway（FIX-09 唯一权威口径）。
+            var type = StockTypeAuthority.NormalizeForHeadway(t.StockType);
             var row = details.FirstOrDefault(x => x.WarehouseId == t.WarehouseId && x.StockType == type);
             if (row is null)
             {

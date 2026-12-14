@@ -15,6 +15,47 @@ public interface IStockTyped
 }
 
 /// <summary>
+/// 单值库存属性的权威口径（阶段 3.5.3 从 StockTypes 迁入）。
+///
+/// 承载：①白名单常量；②归一化/校验；③FIX-09 头程在途唯一权威口径 NormalizeForHeadway。
+/// StockTypes 保留为兼容 shim（facade 委托到本类），调用方与测试可分批迁移，
+/// 待全部引用清零后再物理删除 shim（阶段 3.5.4）。
+///
+/// 注意：本类是"单值属性快照"语义——B/C 类单据（盘点/序列号/补货建议/头程）保留该口径；
+/// 库存分账的权威仍是双维度 (StockStatus, CustomsStatus)，见 StockDimensionMapper。
+/// </summary>
+public static class StockTypeAuthority
+{
+    public const string DutyPaid = "duty_paid";
+    public const string Bonded = "bonded";
+    public const string Inspect = "inspect";
+    public const string Defect = "defect";
+    public const string Return = "return";
+    /// <summary>FIX-09：无法确定库存属性时的显式占位，不进 All 白名单。</summary>
+    public const string Unknown = "unknown";
+
+    public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
+        { DutyPaid, Bonded, Inspect, Defect, Return };
+
+    public static string Normalize(string? type) =>
+        string.IsNullOrWhiteSpace(type) ? DutyPaid : type.Trim().ToLowerInvariant();
+
+    public static bool IsValid(string? type) => All.Contains(Normalize(type));
+
+    /// <summary>
+    /// FIX-09 头程在途库存属性的**唯一权威口径**：头程单自身声明优先，
+    /// 未声明或非法值一律归 Unknown，绝不默认完税，也不用关联 ASN 反推。
+    ///
+    /// 所有在途归集点（CrossBorderStockService / InventoryService / HeadwayService）
+    /// 必须统一走本方法，避免同一批头程在不同视图里落到不同库存属性。
+    /// 与 StockDimensionMapper.NormalizeHeadway 同源：有效单值 → 归一化单值，
+    /// 空/非法/unknown → Unknown（双维度侧对应 (available, none)）。
+    /// </summary>
+    public static string NormalizeForHeadway(string? type) =>
+        !string.IsNullOrWhiteSpace(type) && IsValid(type) ? Normalize(type) : Unknown;
+}
+
+/// <summary>
 /// 质量/可用状态维度（阶段 3 正交化）。与海关监管状态正交：
 /// 通用仓储语义，非跨境仓同样有 inspect / defect / return / in_production。
 /// </summary>
@@ -183,14 +224,11 @@ public static class StockDimensionMapper
 
     /// <summary>
     /// FIX-09 头程属性归一化的双维度版本：有效单值 → 双维度；空/非法/unknown →
-    /// (available, none)，绝不默认完税。替代 StockTypes.NormalizeForHeadway 在新代码中的使用。
+    /// (available, none)，绝不默认完税。单值权威口径委托 StockTypeAuthority.NormalizeForHeadway，
+    /// 与三个单值归集点同源，避免两条路径漂移。
     /// </summary>
-    public static (string StockStatus, string CustomsStatus) NormalizeHeadway(string? stockType)
-    {
-        if (!string.IsNullOrWhiteSpace(stockType) && StockTypes.IsValid(stockType))
-            return FromStockType(stockType);
-        return (StockStatuses.Available, CustomsStatuses.None);
-    }
+    public static (string StockStatus, string CustomsStatus) NormalizeHeadway(string? stockType) =>
+        FromStockType(StockTypeAuthority.NormalizeForHeadway(stockType));
 
     /// <summary>两维度是否与给定单值兼容（用于校验派生结果、回退判断）。</summary>
     public static bool Matches(string? stockType, string? stockStatus, string? customsStatus)

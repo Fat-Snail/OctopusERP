@@ -2,8 +2,10 @@
 
 > **编制日期**：2026-12-14
 > **范围**：阶段 3.4 核心收尾后明确延后的三项——①9 个单据实体的 `StockType` 快照列；②`StockTypes` 常量类；③前端单据写入表单。
-> **定位**：**本轮只排期、不改代码**。三项均为「低收益 + 高风险」，须在业务口径拍板后按阶段推进，沿用 strangler + 双写 + 兼容 shim 的既有迁移模式。
+> **定位**：三项均为「低收益 + 高风险」，须按阶段推进，沿用 strangler + 双写 + 兼容 shim 的既有迁移模式。
 > **前置已完成**：阶段 3.4 已把分账核心 `WmsInventory.StockType` 降级为 `[NotMapped]` 双维度计算视图，`(StockStatus, CustomsStatus)` 成为唯一权威列；451/451 绿，vue-tsc 通过。
+> **口径已拍板（2026-12-14）**：A/B/C 三分法全部认可；**B 类纳入本专项**；先启动 3.5.3 shim。
+> **进展（2026-12-14）**：**3.5.3 shim 已落地**——新增 `StockTypeAuthority` 权威类，`StockTypes` 降级为 facade（50 处测试引用零改动），三个头程归集点 + 双维度 `NormalizeHeadway` 统一走新权威，FIX-09 单值/双维度同源；配套 `StockTypeAuthorityShimTests`。见 §5.3。
 
 ---
 
@@ -73,7 +75,7 @@
 - **C 类·特殊（1 个）：头程 `WmsHeadwayShipment`**
   `unknown` 是业务语义（未声明 ≠ 完税），不是维度缺失。双维度化必须先定义「头程未声明属性」在 `(StockStatus, CustomsStatus)` 下的落点，否则会破坏 FIX-09。**建议保留 `StockType` 作为头程权威字段，仅把 `NormalizeForHeadway` 迁到新权威类**，不做双维度拆分。
 
-> **需要拍板**：是否认可 A/B/C 三分法？尤其 C 类是否接受「头程永久保留单值权威」。这是整个专项的口径前提，未定之前不启动 3.5.1。
+> **口径结论（2026-12-14 已拍板）**：A/B/C 三分法**全部认可**；C 类接受头程永久保留单值权威；**B 类纳入本专项**（虽保留单值快照，但常量来源统一到权威类、纳入迁移管理）。口径前提已满足，3.5.3 先行完成，后续 3.5.1/3.5.2 按里程碑推进。
 
 ---
 
@@ -112,12 +114,20 @@
 | 前端表单 | ASN 表单提交双维度；头程表单保留 `unknown` 选项并迁权威方法；盘点追加双维度筛选 | vue-tsc 通过；头程未声明属性仍落 `unknown` |
 | DTO | `api/*/types.ts` 加双维度可选字段，`stockType` 保留兼容 | 旧数据回退单值标签 |
 
-### 3.5.3 StockTypes 降级为 shim（低风险）
+### 3.5.3 StockTypes 降级为 shim（低风险）— ✅ 已完成（2026-12-14）
 
 | 交付物 | 内容 | 验收标准 |
 | --- | --- | --- |
-| 新权威类 | `NormalizeForHeadway` 等迁至独立权威类；`StockTypes` 保留 facade 委托 | 三个头程归集点统一走新权威方法 |
-| 测试迁移（可选） | 逐批把 50 处引用改指新类，shim 仍可用 | 分批提交，每批全绿 |
+| 新权威类 | `Services/StockDimensions.cs` 新增 `StockTypeAuthority`：6 常量 + `All` + `Normalize`/`IsValid`/`NormalizeForHeadway`（FIX-09 唯一权威口径） | 权威类独立承载全部语义 |
+| shim facade | `StockLedgerService.cs` 的 `StockTypes` 改为纯委托：常量用 `const` 别名、`All` 共享同一实例、方法转发；**不加 `[Obsolete]`**（避免 50 处引用触发编译警告/fail） | 50 处既有引用零改动即可编译 |
+| 归集点迁移 | `HeadwayService`（写入 2 处）、`InventoryService`、`CrossBorderStockService` 的 `NormalizeForHeadway` 改指 `StockTypeAuthority` | 三个头程归集点统一走新权威方法 |
+| 双维度同源 | `StockDimensionMapper.NormalizeHeadway` 改为委托 `FromStockType(Authority.NormalizeForHeadway(...))`，消除单值/双维度双口径 | 单值与双维度路径逐值同源 |
+| 测试 | 新增 `StockTypeAuthorityShimTests`：shim 常量/方法等价、FIX-09 未声明归 unknown 不回归、两条路径同源 | 全绿，451 基线不回归 |
+
+- **实测**：新增 29 例，WMS 全量 **480/480** 通过；前端本轮零改动，`vue-tsc` 通过（EXIT=0）。
+- **坑**：shim 常量等价性测试最初用反射按 `expected.ToUpperInvariant()` 取字段名（如 `duty_paid`→`DUTY_PAID`），但 C# 常量实际是 PascalCase（`DutyPaid`），6 例反射失败；改为直接逐对断言后全绿——生产代码始终是好的，仅测试反射键写错。
+
+> 本阶段零前端改动（仅后端权威类 + shim + 测试）。下一步 M2 启动 3.5.1 A 类四单据双维度。
 
 ### 3.5.4 物理删列 + 删 shim（高风险，终态）
 
