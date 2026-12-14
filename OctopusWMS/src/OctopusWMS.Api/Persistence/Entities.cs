@@ -255,7 +255,7 @@ public class WmsBatch
     public DateTime CreatedAt { get; set; }
 }
 
-public class WmsInventory
+public class WmsInventory : OctopusWMS.Api.Services.IStockTyped
 {
     public long InventoryId { get; set; }
     public long WarehouseId { get; set; }
@@ -268,6 +268,9 @@ public class WmsInventory
     public string? Spec { get; set; }
     public string? Unit { get; set; }
     public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：duty_paid / bonded / inspect / defect / return
+    // 阶段 3：正交双维度，默认与 StockType=duty_paid 一致（SaveChanges 会按 StockType 重新派生）
+    public string StockStatus { get; set; } = "available";
+    public string CustomsStatus { get; set; } = "duty_paid";
     public decimal Quantity { get; set; }
     public decimal LockedQuantity { get; set; }
     public decimal SafetyStock { get; set; }

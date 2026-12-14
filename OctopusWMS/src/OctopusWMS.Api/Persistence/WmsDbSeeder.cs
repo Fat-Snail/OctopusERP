@@ -57,6 +57,8 @@ public static class WmsDbSeeder
         db.SaveChanges();
         // 阶段 2：存量库回填——把主表已有的跨境字段补进外挂表（幂等，不覆盖已镜像记录）。
         BackfillOutboundCustomsInfo(db);
+        // 阶段 3.1：库存双维度回填——存量库存按 StockType 派生，质量类按仓库监管方式推断（D3）。
+        BackfillStockDimensions(db);
     }
 
     /// <summary>
@@ -80,6 +82,47 @@ SELECT o.OutboundId, o.DeclareInfoJson, o.PackageWeight, o.PackageVolume, o.Parc
        o.DestinationCountry, o.Incoterm, o.CurrencyCode, o.EstimatedTaxAmount, o.TaxQuoteJson, o.CreatedAt
 FROM wms_outbound_order o
 WHERE NOT EXISTS (SELECT 1 FROM wms_outbound_customs_info c WHERE c.OutboundId = o.OutboundId);";
+            cmd.ExecuteNonQuery();
+        }
+        finally
+        {
+            if (!wasOpen) conn.Close();
+        }
+    }
+
+    /// <summary>
+    /// 阶段 3.1 存量回填：按 StockType 派生双维度。只填 StockStatus/CustomsStatus 为空的存量行，
+    /// 不覆盖新数据或已回填记录（幂等）。质量类（inspect/defect/return）本身不含监管信息，
+    /// 按 D3 口径用仓库 CustomsRegime 推断：1210 保税仓 → bonded，其余 → none。
+    /// 注意：本方法产出使所有被推断为 bonded 的质量类库存可被复核清单查询（见 InventoryController.review）。
+    /// </summary>
+    public static void BackfillStockDimensions(WmsDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+UPDATE wms_inventory
+SET StockStatus = CASE StockType
+        WHEN 'duty_paid' THEN 'available'
+        WHEN 'bonded' THEN 'available'
+        WHEN 'inspect' THEN 'inspect'
+        WHEN 'defect' THEN 'defect'
+        WHEN 'return' THEN 'return'
+        ELSE 'available' END,
+    CustomsStatus = CASE
+        WHEN StockType = 'duty_paid' THEN 'duty_paid'
+        WHEN StockType = 'bonded' THEN 'bonded'
+        WHEN StockType IN ('inspect','defect','return') THEN
+            CASE WHEN COALESCE((SELECT w.CustomsRegime FROM wms_warehouse w
+                                WHERE w.WarehouseId = wms_inventory.WarehouseId), '') = '1210'
+                 THEN 'bonded' ELSE 'none' END
+        ELSE 'none' END
+WHERE StockStatus IS NULL OR StockStatus = '' OR CustomsStatus IS NULL OR CustomsStatus = '';";
             cmd.ExecuteNonQuery();
         }
         finally
@@ -2495,6 +2538,9 @@ CREATE TABLE IF NOT EXISTS wms_outbound_customs_info (
                 ("wms_inbound_order", "AsnId", "INTEGER NULL"),
                 ("wms_asn_item", "DamageQty", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
                 ("wms_inventory", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
+                // 阶段 3：库存双维度。存量库默认空串，便于回填 WHERE 命中；新库由实体初始化器+SaveChanges 派生填值。
+                ("wms_inventory", "StockStatus", "TEXT NOT NULL DEFAULT ''"),
+                ("wms_inventory", "CustomsStatus", "TEXT NOT NULL DEFAULT ''"),
                 ("wms_inbound_order", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
                 ("wms_outbound_order", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),
                 ("wms_transfer", "StockType", "TEXT NOT NULL DEFAULT 'duty_paid'"),

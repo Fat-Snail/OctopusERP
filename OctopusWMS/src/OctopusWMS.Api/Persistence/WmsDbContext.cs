@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Persistence;
 
@@ -468,13 +469,47 @@ public class WmsDbContext : DbContext
     public override int SaveChanges()
     {
         MirrorOutboundCustoms();
+        DeriveStockDimensions();
         return base.SaveChanges();
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         MirrorOutboundCustoms();
+        DeriveStockDimensions();
         return base.SaveChangesAsync(cancellationToken);
+    }
+
+    // ── 阶段 3.1：StockType → 双维度集中派生 ─────────────────────────────────
+    // StockType 仍是本阶段的权威写入源（既有服务零改动）；双维度为派生副本。
+    // 只在新增或 StockType 本身被修改时派生——否则会冲掉 D3 存量回填按仓库
+    // CustomsRegime 推断出的 bonded 质量类库存。
+    private bool _derivingDimensions;
+
+    private void DeriveStockDimensions()
+    {
+        if (_derivingDimensions) return;
+        var entries = ChangeTracker.Entries<IStockTyped>()
+            .Where(e => e.State == EntityState.Added
+                || (e.State == EntityState.Modified && e.Property(x => x.StockType).IsModified))
+            .ToList();
+        if (entries.Count == 0) return;
+
+        _derivingDimensions = true;
+        try
+        {
+            foreach (var entry in entries)
+            {
+                var entity = entry.Entity;
+                var (quality, customs) = StockDimensionMapper.FromStockType(entity.StockType);
+                entity.StockStatus = quality;
+                entity.CustomsStatus = customs;
+            }
+        }
+        finally
+        {
+            _derivingDimensions = false;
+        }
     }
 
     private void MirrorOutboundCustoms()

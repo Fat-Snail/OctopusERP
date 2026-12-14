@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Security;
 using OctopusWMS.Api.Services;
 
@@ -15,8 +16,34 @@ public class InventoryController(
     CrossBorderStockService crossBorderSvc,
     DataScopeService dataScope,
     IConfiguration config,
-    IHostEnvironment env) : ControllerBase
+    IHostEnvironment env,
+    OctopusWMS.Api.Persistence.WmsDbContext db) : ControllerBase
 {
+    /// <summary>
+    /// 阶段 3.1 人工复核清单：D3 回填时按仓库 CustomsRegime 推断为 bonded 的质量类库存。
+    /// 这些记录的监管归属是推断值，需业务核对。只读，不改动数据。
+    /// </summary>
+    [HttpGet("stock-dimension-review")]
+    public async Task<IActionResult> StockDimensionReview()
+    {
+        var rows = await db.Inventories
+            .Where(x => (x.StockStatus == StockStatuses.Inspect
+                      || x.StockStatus == StockStatuses.Defect
+                      || x.StockStatus == StockStatuses.Return)
+                      && x.CustomsStatus == CustomsStatuses.Bonded)
+            .Select(x => new
+            {
+                x.InventoryId, x.WarehouseId, x.ProductName, x.PlmProductId,
+                legacyStockType = x.StockType, x.StockStatus, x.CustomsStatus,
+                warehouseRegime = db.Warehouses.Where(w => w.WarehouseId == x.WarehouseId)
+                    .Select(w => w.CustomsRegime).FirstOrDefault(),
+                x.Quantity,
+            })
+            .OrderBy(x => x.WarehouseId).ThenBy(x => x.InventoryId)
+            .ToListAsync();
+        return Ok(new { code = 200, msg = "ok", data = rows, total = rows.Count });
+    }
+
     /// <summary>CB-13 多仓统一库存视图（在途单列，不进可售）。</summary>
     [HttpGet("cross-border-view")]
     public async Task<IActionResult> CrossBorderView(

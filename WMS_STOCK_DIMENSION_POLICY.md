@@ -187,3 +187,21 @@
 `StockLedgerService` 的「按属性定位库存、绝不跨属性合并」逻辑、盘点范围、调拨约束、ASN 过账目标全部受影响。
 且前置仓/线边仓的真实状态需求尚未明确（`in_production` 等取值是否必要仍待定）。
 因此必须用业务口径先行，避免把技术重构做成无依据的猜测。
+
+---
+
+## 7. 实现进度
+
+| 阶段 | 状态 | 落地内容 |
+| --- | --- | --- |
+| 3.0 常量+映射 | ✅ 已完成 | `Services/StockDimensions.cs`：`StockStatuses`/`CustomsStatuses`（含 `in_production`/`none`/保税监管白名单）、`IStockTyped` 契约、`StockDimensionMapper` 双向映射（单值↔双维度，D3 regime 推断）。40 例单测。 |
+| 3.1 加列+双写+回填 | ✅ 已完成（分账核心） | `WmsInventory` 加 `StockStatus`/`CustomsStatus` + ADR-007 自愈列；`WmsDbContext.SaveChanges` 集中派生（仅新增或 `StockType` 变更时触发，保护 D3 回填值）；`WmsDbSeeder.BackfillStockDimensions` 按仓库 `CustomsRegime` 推断回填（幂等）；`GET /api/inventory/stock-dimension-review` 人工复核清单。9 例测试。 |
+| 3.2 读取点迁移 | ⏳ 待办 | 库存视图/台账/前端标签逐点迁到双维度，`StockType` 写入保持兼容。 |
+| 3.3 分账键切换 | ⏳ 待办（高风险，单独排期） | `StockLedgerService.FindAsync`/台账/盘点/调拨/ASN 切到复合键，双维度成为权威。须在 3.2 稳定 + 复核清单确认后启动。 |
+| 3.4 移除 StockType | ⏳ 待办（高风险） | 删单字段 + 前端契约切换。 |
+
+> 范围说明：3.1 只对分账核心 `WmsInventory` 加列实现双写；其余 10 个承载 `StockType` 的单据实体
+> （ASN/调拨/入出库/盘点/序列号/补货建议等）的 `StockType` 是属性快照而非分账键，
+> 在 3.2/3.3 逐点铺开时按需要实现 `IStockTyped`。这样把 3.1 的风险面压到最低。
+
+实测：3.0 + 3.1 共新增 49 例，WMS 全量 **435/435** 通过。
