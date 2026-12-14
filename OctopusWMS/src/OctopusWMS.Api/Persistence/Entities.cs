@@ -278,6 +278,11 @@ public class WmsInventory : OctopusWMS.Api.Services.IStockTyped
     // 阶段 3：正交双维度，默认与 StockType=duty_paid 一致（SaveChanges 会按 StockType 重新派生）
     public string StockStatus { get; set; } = "available";
     public string CustomsStatus { get; set; } = "duty_paid";
+    // 阶段 3.3：FindByDimensionsAsync 精确复合键创建时置位，标记双维度为显式权威值，
+    // 使 SaveChanges 派生不覆盖（如 in_production、inspect/duty_paid 等单值无法无损表达的组合）。
+    // 内存标记不落库；重新加载后为 false，StockType 变更时仍照常重派生（符合 3.1 契约）。
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool StockDimensionsPinned { get; set; }
     public decimal Quantity { get; set; }
     public decimal LockedQuantity { get; set; }
     public decimal SafetyStock { get; set; }

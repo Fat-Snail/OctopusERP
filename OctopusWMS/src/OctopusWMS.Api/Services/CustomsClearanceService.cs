@@ -113,15 +113,19 @@ public class CustomsClearanceService(WmsDbContext db, StockLedgerService ledger)
         foreach (var line in shipment.Items)
         {
             if (line.Quantity <= 0) continue;
-            // 严格按头程明细定位 bonded 库存，不跨仓库、不跨商品、不跨库存属性。
-            var bonded = await ledger.FindAsync(
-                shipment.DestinationWarehouseId, line.PlmProductId, line.ProductName, StockTypes.Bonded);
+            // 阶段 3.3：清关放行是「同仓同商品在两种监管态间切换」，正是复合分账键的核心场景。
+            // 用精确复合键入口定位 (available,bonded) / (available,duty_paid)，显式声明监管维度，
+            // 不依赖单值隐式映射；未回填存量行由入口内部回退到 StockType=bonded/duty_paid 命中。
+            var bonded = await ledger.FindByDimensionsAsync(
+                shipment.DestinationWarehouseId, line.PlmProductId, line.ProductName,
+                StockStatuses.Available, CustomsStatuses.Bonded);
             if (bonded is null || bonded.Quantity <= 0) continue;
 
             var qty = Math.Min(line.Quantity, bonded.Quantity);
-            var dutyPaid = await ledger.FindAsync(
+            var dutyPaid = await ledger.FindByDimensionsAsync(
                 shipment.DestinationWarehouseId, line.PlmProductId, line.ProductName,
-                StockTypes.DutyPaid, productCode: bonded.ProductCode, createIfMissing: true);
+                StockStatuses.Available, CustomsStatuses.DutyPaid,
+                productCode: bonded.ProductCode, createIfMissing: true);
             if (dutyPaid is null) return (0, $"无法定位完税库存：{line.ProductName}");
 
             var refNo = clearance.ClearanceNo;

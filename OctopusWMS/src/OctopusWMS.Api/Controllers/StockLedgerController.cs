@@ -13,9 +13,10 @@ public class StockLedgerController(StockLedgerService svc) : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List(
         [FromQuery] long? warehouseId, [FromQuery] string? stockType,
-        [FromQuery] long? plmProductId, [FromQuery] string? refNo, [FromQuery] int take = 200)
+        [FromQuery] long? plmProductId, [FromQuery] string? refNo, [FromQuery] int take = 200,
+        [FromQuery] string? stockStatus = null, [FromQuery] string? customsStatus = null)
     {
-        var data = await svc.QueryAsync(warehouseId, stockType, plmProductId, refNo, take);
+        var data = await svc.QueryAsync(warehouseId, stockType, plmProductId, refNo, take, stockStatus, customsStatus);
         return Ok(new { code = 200, msg = "ok", data = new { rows = data, total = data.Count } });
     }
 

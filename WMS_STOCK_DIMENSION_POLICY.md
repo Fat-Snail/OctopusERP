@@ -197,14 +197,14 @@
 | 3.0 常量+映射 | ✅ 已完成 | `Services/StockDimensions.cs`：`StockStatuses`/`CustomsStatuses`（含 `in_production`/`none`/保税监管白名单）、`IStockTyped` 契约、`StockDimensionMapper` 双向映射（单值↔双维度，D3 regime 推断）。40 例单测。 |
 | 3.1 加列+双写+回填 | ✅ 已完成（分账核心） | `WmsInventory` 加 `StockStatus`/`CustomsStatus` + ADR-007 自愈列；`WmsDbContext.SaveChanges` 集中派生（仅新增或 `StockType` 变更时触发，保护 D3 回填值）；`WmsDbSeeder.BackfillStockDimensions` 按仓库 `CustomsRegime` 推断回填（幂等）；`GET /api/inventory/stock-dimension-review` 人工复核清单。9 例测试。 |
 | 3.2 读取点迁移 | ✅ 已完成 | 统一读取口径 `StockDimensionReader`（双维度列均回填才采用、否则整对回退 StockType）；库存列表/低库存/跨境总览/商品详情/台账输出双维度；新增 stockStatus/customsStatus 筛选（旧 stockType 兼容）；前端三页标签双维度化。8 例迁移测试。 |
-| 3.3 分账键切换 | ⏳ 待办（高风险，单独排期） | `StockLedgerService.FindAsync`/台账/盘点/调拨/ASN 切到复合键，双维度成为权威。须在 3.2 稳定 + 复核清单确认后启动。 |
+| 3.3 分账键切换 | ✅ 已完成 | `StockLedgerService.FindAsync` 切到复合键（双维度列精确匹配 + 未回填行回退 StockType），调用方仍传单值零改动；新增 `FindByDimensionsAsync` 精确入口（清关放行已迁）；派生按仓库 regime + pinned 保护显式维度；台账查询支持双维度筛选。8 例迁移测试。 |
 | 3.4 移除 StockType | ⏳ 待办（高风险） | 删单字段 + 前端契约切换。 |
 
 > 范围说明：3.1 只对分账核心 `WmsInventory` 加列实现双写；其余 10 个承载 `StockType` 的单据实体
 > （ASN/调拨/入出库/盘点/序列号/补货建议等）的 `StockType` 是属性快照而非分账键，
 > 在 3.2/3.3 逐点铺开时按需要实现 `IStockTyped`。这样把 3.1 的风险面压到最低。
 
-实测：3.0 + 3.1 共新增 49 例，WMS 全量 **435/435** 通过。
+实测：3.0 + 3.1 共新增 49 例；3.2 起累计至 **451/451** 通过（详见各阶段落地说明）。
 
 ### 3.2 落地说明（读取点迁移，已完成）
 
@@ -217,3 +217,18 @@
 - **前端**：库存/跨境库存/库存流水三页的「库存属性」列改为展示「质量 · 监管」双维度（如「不良 · 保税」），缺字段旧数据回退单值标签；列表/跨境页加质量状态、监管状态两个筛选下拉；types 增加双维度字段与标签常量，`stockType` 保留兼容。
 - **迁移验证**：新增 `StockDimensionReadMigrationTests` 8 例——raw SQL 制造 `(StockType=defect)` 与 `(StockStatus=inspect, CustomsStatus=bonded)` 不一致，断言列表/低库存/跨境/详情四个读取点取双维度列；覆盖未回填整对回退、新维度筛选与旧筛选并存、台账按监管方式派生、兼容筛选匹配。
 - 实测：新增 8 例，WMS 全量 **443/443** 通过；前端 `vue-tsc` 通过。
+
+### 3.3 落地说明（复合分账键，已完成）
+
+沿用 strangler 兼容模式：**分账定位键切换，但调用方与写入契约零破坏**。
+
+- **FindAsync 切复合键**：定位条件从 `WarehouseId + 商品 + StockType + LocationId` 改为 `WarehouseId + 商品 + (StockStatus, CustomsStatus) + LocationId`。10 处调用方仍传单值 `StockType`，服务内部按仓库 `CustomsRegime` 用 D3 口径派生期望双维度（与 3.1 回填同源，避免保税仓新建质量类库存派生为 none、与回填 bonded 分裂成两条账）。**未回填存量行**（双维度列空）回退按 `StockType` 命中，过渡期不漏账。
+- **精确复合键入口**：新增 `FindByDimensionsAsync(stockStatus, customsStatus)`，可表达单值无法无损表达的组合（`(inspect, duty_paid)`、`in_production` 等）。清关放行 `bonded→duty_paid` 已迁到此入口，显式声明监管维度。
+- **派生权威源处理**：`DeriveStockDimensions` 改为按仓库 regime 派生；新增行由精确入口写入的显式双维度用 `[NotMapped] StockDimensionsPinned` 标记保护，不被 SaveChanges 从 `StockType` 重派生覆盖（`in_production` 等无单值对应的组合必须如此）。**保留 3.1 契约**：`StockType` 变更仍重派生、非 `StockType` 变更不覆盖回填值。
+- **AdjustAsync / AssertType**：均改以统一双维度口径校验与拦截，兼容 `in_production` 等新取值。
+- **台账查询**：`QueryAsync` 增加可选 `stockStatus`/`customsStatus` 筛选（`[NotMapped]` 派生列无法下推 SQL，故内存过滤后 take；旧 `stockType` 筛选不变）。台账保持 3.2 的 `[NotMapped]` 派生而非加真实列——它是 append-only 流水快照、不参与库存定位，加真实列会牵动 seed 8 处并破坏 3.2 测试假设，收益不抵风险。
+- **未触碰（留待 3.4）**：`StockType` 字段本身、单据实体的属性快照、前端契约——3.4 统一移除。
+- **迁移验证**：新增 `StockDimensionKeyMigrationTests` 8 例——同仓不同单值分账、`(inspect,duty_paid)` 与 `(inspect,bonded)` 精确分离、`in_production` 不被派生覆盖、未回填回退、D3 regime 派生一致性、`AssertType` 双维度比较、`AdjustAsync` 接受新维度、台账双维度筛选。
+- 实测：新增 8 例，WMS 全量 **451/451** 通过。本阶段无前端改动（仅加可选查询参数，契约兼容）。
+
+> 3.4 移除 `StockType` 时，需把 10 处单值调用方与单据实体快照迁到显式双维度，并切换前端契约后删列。
