@@ -153,8 +153,8 @@ public class WmsDbContext : DbContext
         b.Entity<WmsReceivingDiff>().Property(x => x.DiffId).ValueGeneratedOnAdd();
         b.Entity<WmsReceivingDiff>().Property(x => x.DiffQty).HasColumnType("decimal(18,4)");
 
-        // CB-11 库存属性分账与流水账
-        b.Entity<WmsInventory>().HasIndex(x => new { x.WarehouseId, x.PlmProductId, x.StockType });
+        // 阶段 3.4：库存分账索引改用双维度（StockType 已降级为计算属性，不可入索引）
+        b.Entity<WmsInventory>().HasIndex(x => new { x.WarehouseId, x.PlmProductId, x.StockStatus, x.CustomsStatus });
         b.Entity<WmsBondedLedger>().ToTable("wms_bonded_ledger");
         b.Entity<WmsBondedLedger>().HasKey(x => x.LedgerId);
         b.Entity<WmsBondedLedger>().Property(x => x.LedgerId).ValueGeneratedOnAdd();
@@ -480,21 +480,25 @@ public class WmsDbContext : DbContext
         return base.SaveChangesAsync(cancellationToken);
     }
 
-    // ── 阶段 3.1/3.3：StockType → 双维度集中派生 ──────────────────────────────
-    // StockType 仍是权威写入源（既有服务零改动）；双维度为派生副本。
-    // 只在新增或 StockType 本身被修改时派生——否则会冲掉 D3 存量回填按仓库
-    // CustomsRegime 推断出的 bonded 质量类库存。
-    // 阶段 3.3：派生时按仓库 CustomsRegime 推断监管维度，与 FindAsync 新建口径及
-    // BackfillStockDimensions 存量回填保持同一套 D3 规则，避免保税仓新建质量类库存
-    // 被派生为 none、与回填的 bonded 在复合分账键下分裂成两条账。
+    // ── 阶段 3.4：双维度是唯一权威存储，StockType 降级为兼容计算列 ──────────────
+    // StockType 已从 EF 映射移除（[NotMapped]），双维度列成为唯一写入/分账权威。
+    // 派生链不再从 StockType 重派生（属性已不映射，IsModified 也无法再检测）。
+    // 唯一职责：新增的质量类库存（inspect/defect/return）若 customs 仍为 none，
+    // 按仓库 CustomsRegime 修正为 bonded（D3）——保持与 3.1 存量回填、FindAsync 新建同源，
+    // 避免保税仓新建质量类库存落 none、与回填 bonded 在复合键下分裂成两条账。
+    // 显式双维度（StockDimensionsPinned）与已回填存量不受影响。
     private bool _derivingDimensions;
 
     private void DeriveStockDimensions()
     {
         if (_derivingDimensions) return;
-        var entries = ChangeTracker.Entries<IStockTyped>()
-            .Where(e => e.State == EntityState.Added
-                || (e.State == EntityState.Modified && e.Property(x => x.StockType).IsModified))
+        var entries = ChangeTracker.Entries<WmsInventory>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity)
+            .Where(inv => !inv.StockDimensionsPinned
+                && inv.StockStatus is StockStatuses.Inspect or StockStatuses.Defect or StockStatuses.Return
+                && inv.CustomsStatus == CustomsStatuses.None
+                && inv.WarehouseId > 0)
             .ToList();
         if (entries.Count == 0) return;
 
@@ -502,31 +506,17 @@ public class WmsDbContext : DbContext
         try
         {
             var regimeCache = new Dictionary<long, string>();
-            foreach (var entry in entries)
+            foreach (var inv in entries)
             {
-                var entity = entry.Entity;
-                // 阶段 3.3：精确复合键入口创建的显式双维度为权威，不从 StockType 重派生覆盖。
-                // StockType 变更场景（Modified）不受此保护——显式值来自新增，变更后仍按权威源重算。
-                if (entity is WmsInventory pinned && pinned.StockDimensionsPinned
-                    && entry.State == EntityState.Added)
-                    continue;
-                string regime;
-                if (entity is WmsInventory inv && inv.WarehouseId > 0)
+                if (!regimeCache.TryGetValue(inv.WarehouseId, out var regime))
                 {
-                    if (!regimeCache.TryGetValue(inv.WarehouseId, out var cached))
-                    {
-                        cached = Warehouses.AsNoTracking()
-                            .Where(w => w.WarehouseId == inv.WarehouseId)
-                            .Select(w => w.CustomsRegime ?? "").FirstOrDefault() ?? "";
-                        regimeCache[inv.WarehouseId] = cached;
-                    }
-                    regime = cached;
+                    regime = Warehouses.AsNoTracking()
+                        .Where(w => w.WarehouseId == inv.WarehouseId)
+                        .Select(w => w.CustomsRegime ?? "").FirstOrDefault() ?? "";
+                    regimeCache[inv.WarehouseId] = regime;
                 }
-                else regime = "";
-
-                var (quality, customs) = StockDimensionMapper.FromStockType(entity.StockType, regime);
-                entity.StockStatus = quality;
-                entity.CustomsStatus = customs;
+                if (CustomsStatuses.IsBondedRegime(regime))
+                    inv.CustomsStatus = CustomsStatuses.Bonded;
             }
         }
         finally

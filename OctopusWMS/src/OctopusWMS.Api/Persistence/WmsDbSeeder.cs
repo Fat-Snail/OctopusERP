@@ -340,7 +340,8 @@ WHERE StockStatus IS NULL OR StockStatus = '' OR CustomsStatus IS NULL OR Custom
                 });
             }
             // 退货库存供分级使用：按仓+商品+return 判重（与 RMA 入库共享同一池）
-            if (!db.Inventories.Any(x => x.WarehouseId == wh.WarehouseId && x.PlmProductId == p.ProductId && x.StockType == "return"))
+            // 阶段 3.4：StockType 已是计算属性，判重改按双维度（return → (return, none)）。
+            if (!db.Inventories.Any(x => x.WarehouseId == wh.WarehouseId && x.PlmProductId == p.ProductId && x.StockStatus == "return"))
             {
                 db.Inventories.Add(new WmsInventory
                 {
@@ -403,8 +404,10 @@ WHERE StockStatus IS NULL OR StockStatus = '' OR CustomsStatus IS NULL OR Custom
             var p = DemoPlmCatalog.RequireSku(chain.SkuCode);
             var target = db.Warehouses.First(x => x.WarehouseCode == DemoScenarioCatalog.WarehouseCode(chain));
             // 真实可售库存（目标仓 + 该 SKU + duty_paid/bonded）
+            // 阶段 3.4：StockType → 双维度（两者都是 available，按监管状态区分）。
             var available = db.Inventories.Where(x => x.WarehouseId == target.WarehouseId
-                    && x.ProductCode == p.SkuCode && (x.StockType == "duty_paid" || x.StockType == "bonded"))
+                    && x.ProductCode == p.SkuCode && x.StockStatus == "available"
+                    && (x.CustomsStatus == "duty_paid" || x.CustomsStatus == "bonded"))
                 .Sum(x => x.Quantity - x.LockedQuantity);
             // 真实在途头程（指向目标仓）
             var inTransit = db.HeadwayShipments.Where(x => x.DestinationWarehouseId == target.WarehouseId
@@ -456,7 +459,7 @@ WHERE StockStatus IS NULL OR StockStatus = '' OR CustomsStatus IS NULL OR Custom
             db.InboundOrders.Add(inbound);
             db.SaveChanges();
             var ret = db.Inventories.FirstOrDefault(x => x.WarehouseId == dWh.WarehouseId
-                && x.ProductCode == dProduct.SkuCode && x.StockType == "return");
+                && x.ProductCode == dProduct.SkuCode && x.StockStatus == "return");
             if (ret is null)
                 db.Inventories.Add(new WmsInventory
                 {
@@ -1378,7 +1381,12 @@ WHERE StockStatus IS NULL OR StockStatus = '' OR CustomsStatus IS NULL OR Custom
         {
             var wh = db.Warehouses.First(x => x.WarehouseCode == st.WarehouseCode);
             var product = DemoPlmCatalog.RequireSku(st.SkuCode);
-            if (db.Inventories.Any(x => x.WarehouseId == wh.WarehouseId && x.ProductCode == st.SkuCode && x.StockType == st.StockType)) continue;
+            // 阶段 3.4：StockType 计算属性不可入 EF 查询；按单值派生的双维度判重（st 为旧单值数据）。
+            // 必须传入仓库 regime——与 SaveChanges 派生链同源，否则保税仓质量类会派生 none、
+            // 与写入后被修正的 bonded 不一致，导致重复 Seed 误插入（幂等性被破坏）。
+            var (stQuality, stCustoms) = Services.StockDimensionMapper.FromStockType(st.StockType, wh.CustomsRegime);
+            if (db.Inventories.Any(x => x.WarehouseId == wh.WarehouseId && x.ProductCode == st.SkuCode
+                && x.StockStatus == stQuality && x.CustomsStatus == stCustoms)) continue;
             db.Inventories.Add(new WmsInventory
             {
                 WarehouseId = wh.WarehouseId, PlmProductId = product.ProductId,
@@ -1521,7 +1529,10 @@ WHERE StockStatus IS NULL OR StockStatus = '' OR CustomsStatus IS NULL OR Custom
             }
 
             // 库存流水：出库扣减，余额与库存自洽（BalanceAfter = 当前行数量）
-            var inv = db.Inventories.First(x => x.WarehouseId == wh.WarehouseId && x.ProductCode == chain.SkuCode && x.StockType == (warehouseCode == "WH-CN-NINGBO" ? "bonded" : "duty_paid"));
+            // 阶段 3.4：stockType 改为双维度判重（两者都是 available，按监管状态区分）。
+            var invCustoms = warehouseCode == "WH-CN-NINGBO" ? "bonded" : "duty_paid";
+            var inv = db.Inventories.First(x => x.WarehouseId == wh.WarehouseId && x.ProductCode == chain.SkuCode
+                && x.StockStatus == "available" && x.CustomsStatus == invCustoms);
             var ledgerRef = outboundCode;
             if (!db.BondedLedgers.Any(x => x.RefType == "OUTBOUND" && x.RefNo == ledgerRef))
             {

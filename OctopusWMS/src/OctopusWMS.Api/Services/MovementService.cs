@@ -28,12 +28,13 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
         if (outError is not null) return (null, outError);
 
         // 加目标（按 仓库+库位+商品+批次+库存属性 合并，保税/完税不混）
+        // 阶段 3.4：StockType 计算属性不可入 EF 查询，改按双维度匹配（不跨监管态合并）。
         var dst = await db.Inventories.FirstOrDefaultAsync(x =>
             x.WarehouseId == src.WarehouseId &&
             x.LocationId == toLocationId &&
             x.PlmProductId == src.PlmProductId &&
             x.BatchId == src.BatchId &&
-            x.StockType == src.StockType);
+            x.StockStatus == src.StockStatus && x.CustomsStatus == src.CustomsStatus);
 
         if (dst is null)
         {
@@ -51,7 +52,8 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
                 Quantity = quantity,
                 LockedQuantity = 0,
                 SafetyStock = src.SafetyStock,
-                StockType = src.StockType,
+                // 阶段 3.4：直接复制权威双维度（避免经 StockType 计算属性往返丢组合）。
+                StockStatus = src.StockStatus, CustomsStatus = src.CustomsStatus,
                 UpdatedAt = DateTime.UtcNow,
             };
             db.Inventories.Add(dst);
@@ -93,9 +95,11 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
         if (t is null) return (null, "调拨单不存在");
         if (t.Status != "pending") return (null, $"当前状态 {t.Status} 不能发货");
 
+        // 阶段 3.4：调拨单 StockType 是单值快照，派生为双维度后再入库存查询。
+        var (srcQuality, srcCustoms) = StockDimensionMapper.FromStockType(t.StockType);
         var src = await db.Inventories
             .Where(x => x.WarehouseId == t.FromWarehouseId && x.PlmProductId == t.PlmProductId
-                     && x.StockType == t.StockType)
+                     && x.StockStatus == srcQuality && x.CustomsStatus == srcCustoms)
             .OrderBy(x => x.Quantity)
             .ToListAsync();
 
@@ -125,8 +129,11 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
         if (t is null) return (null, "调拨单不存在");
         if (t.Status != "in_transit") return (null, $"当前状态 {t.Status} 不能收货");
 
+        // 阶段 3.4：调拨单 StockType 是单值快照，派生为双维度后再入库存查询/写入。
+        var (dstQuality, dstCustoms) = StockDimensionMapper.FromStockType(t.StockType);
         var dst = await db.Inventories.FirstOrDefaultAsync(x =>
-            x.WarehouseId == t.ToWarehouseId && x.PlmProductId == t.PlmProductId && x.StockType == t.StockType);
+            x.WarehouseId == t.ToWarehouseId && x.PlmProductId == t.PlmProductId
+            && x.StockStatus == dstQuality && x.CustomsStatus == dstCustoms);
 
         if (dst is null)
         {
@@ -135,7 +142,7 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
                 WarehouseId = t.ToWarehouseId,
                 PlmProductId = t.PlmProductId,
                 ProductName = t.ProductName,
-                StockType = t.StockType,
+                StockStatus = dstQuality, CustomsStatus = dstCustoms,
                 Quantity = 0,
                 LockedQuantity = 0,
                 SafetyStock = 0,

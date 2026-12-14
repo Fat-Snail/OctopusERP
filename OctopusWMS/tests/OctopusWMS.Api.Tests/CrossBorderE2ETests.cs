@@ -60,8 +60,8 @@ public class CrossBorderE2ETests : IClassFixture<WmsTestFactory>
         {
             var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
             var invs = db.Inventories.Where(i => i.WarehouseId == warehouseId).ToList();
-            bondedBefore = invs.Where(i => i.StockType == "bonded").Sum(i => i.Quantity);
-            dutyPaidBefore = invs.Where(i => i.StockType == "duty_paid").Sum(i => i.Quantity);
+            bondedBefore = invs.Where(i => i.StockStatus == "available" && i.CustomsStatus == "bonded").Sum(i => i.Quantity);
+            dutyPaidBefore = invs.Where(i => i.StockStatus == "available" && i.CustomsStatus == "duty_paid").Sum(i => i.Quantity);
         }
 
         // ④ 创建跨境出库单（PLM 5 法式碎花连衣裙已建档，见 DemoPlmCatalog）→ 申报校验 → 打包
@@ -102,8 +102,8 @@ public class CrossBorderE2ETests : IClassFixture<WmsTestFactory>
         {
             var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
             var invs = db.Inventories.Where(i => i.WarehouseId == warehouseId).ToList();
-            var bondedAfter = invs.Where(i => i.StockType == "bonded").Sum(i => i.Quantity);
-            var dutyPaidAfter = invs.Where(i => i.StockType == "duty_paid").Sum(i => i.Quantity);
+            var bondedAfter = invs.Where(i => i.StockStatus == "available" && i.CustomsStatus == "bonded").Sum(i => i.Quantity);
+            var dutyPaidAfter = invs.Where(i => i.StockStatus == "available" && i.CustomsStatus == "duty_paid").Sum(i => i.Quantity);
             bondedAfter.Should().Be(bondedBefore - 5m, "跨境出库只扣保税库存");
             dutyPaidAfter.Should().Be(dutyPaidBefore, "完税库存不得被扣减");
         }

@@ -138,6 +138,60 @@ public static class StockDimensionMapper
         };
     }
 
+    /// <summary>
+    /// 阶段 3.4 旧单值筛选：质量类单值（inspect/defect/return/in_production）只约束 StockStatus
+    /// （监管维度由仓库 regime 决定，筛选时未知，不能强行 none 而漏掉保税质量类库存）；
+    /// 监管类单值（duty_paid/bonded）约束 (available, 对应监管)。unknown/非法返回 false。
+    /// </summary>
+    public static bool MatchesLegacyCode(
+        string? stockType, string stockStatus, string customsStatus)
+    {
+        if (string.IsNullOrWhiteSpace(stockType) || !StockTypes.IsValid(stockType)) return false;
+        var type = StockTypes.Normalize(stockType);
+        var quality = StockStatuses.Normalize(stockStatus);
+        var customs = CustomsStatuses.Normalize(customsStatus);
+        return type switch
+        {
+            StockTypes.DutyPaid => quality == StockStatuses.Available && customs == CustomsStatuses.DutyPaid,
+            StockTypes.Bonded => quality == StockStatuses.Available && customs == CustomsStatuses.Bonded,
+            StockTypes.Inspect => quality == StockStatuses.Inspect,
+            StockTypes.Defect => quality == StockStatuses.Defect,
+            StockTypes.Return => quality == StockStatuses.Return,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// 阶段 3.4 兼容 getter：双维度 → 旧单值表示，供过渡期 StockType 计算属性使用。
+    /// 与 ToStockType 的唯一差异：available+none 返回 unknown 而非 duty_paid——
+    /// 这是 FIX-09 的核心承诺（未声明头程属性绝不误标完税），必须无损往返：
+    /// set unknown → (available, none) → get → unknown。
+    /// </summary>
+    public static string ToCompatStockType(string? stockStatus, string? customsStatus)
+    {
+        var quality = StockStatuses.Normalize(stockStatus);
+        if (quality != StockStatuses.Available) return quality;
+        var customs = CustomsStatuses.Normalize(customsStatus);
+        return customs switch
+        {
+            CustomsStatuses.Bonded => StockTypes.Bonded,
+            CustomsStatuses.DutyPaid => StockTypes.DutyPaid,
+            CustomsStatuses.None => StockTypes.Unknown,
+            _ => StockTypes.Unknown,
+        };
+    }
+
+    /// <summary>
+    /// FIX-09 头程属性归一化的双维度版本：有效单值 → 双维度；空/非法/unknown →
+    /// (available, none)，绝不默认完税。替代 StockTypes.NormalizeForHeadway 在新代码中的使用。
+    /// </summary>
+    public static (string StockStatus, string CustomsStatus) NormalizeHeadway(string? stockType)
+    {
+        if (!string.IsNullOrWhiteSpace(stockType) && StockTypes.IsValid(stockType))
+            return FromStockType(stockType);
+        return (StockStatuses.Available, CustomsStatuses.None);
+    }
+
     /// <summary>两维度是否与给定单值兼容（用于校验派生结果、回退判断）。</summary>
     public static bool Matches(string? stockType, string? stockStatus, string? customsStatus)
     {

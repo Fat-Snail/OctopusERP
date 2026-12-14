@@ -30,9 +30,19 @@ public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
             invQuery = invQuery.Where(x => x.Wh.CountryCode == countryCode.Trim().ToUpperInvariant());
         if (!string.IsNullOrWhiteSpace(warehouseType))
             invQuery = invQuery.Where(x => x.Wh.WarehouseType == warehouseType.Trim().ToLowerInvariant());
-        // 旧 stockType 筛选保持兼容；新维度筛选按需叠加。
-        if (!string.IsNullOrWhiteSpace(stockType))
-            invQuery = invQuery.Where(x => x.Inv.StockType == StockTypes.Normalize(stockType));
+        // 旧 stockType 筛选保持兼容：质量类只约束 StockStatus（监管维度由仓库决定），
+        // 监管类约束 (available, 对应监管)。3.4 StockType 已不可入 EF 查询。
+        if (!string.IsNullOrWhiteSpace(stockType) && StockTypes.IsValid(stockType))
+        {
+            var legacy = StockTypes.Normalize(stockType);
+            if (legacy is StockTypes.Inspect or StockTypes.Defect or StockTypes.Return)
+                invQuery = invQuery.Where(x => x.Inv.StockStatus == legacy);
+            else
+            {
+                var (lq, lc) = StockDimensionMapper.FromStockType(legacy);
+                invQuery = invQuery.Where(x => x.Inv.StockStatus == lq && x.Inv.CustomsStatus == lc);
+            }
+        }
         if (!string.IsNullOrWhiteSpace(stockStatus))
             invQuery = invQuery.Where(x => x.Inv.StockStatus == StockStatuses.Normalize(stockStatus));
         if (!string.IsNullOrWhiteSpace(customsStatus))
@@ -42,25 +52,25 @@ public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
                                         || x.Inv.ProductName.Contains(keyword)
                                         || (x.Inv.ProductCode != null && x.Inv.ProductCode.Contains(keyword)));
 
-        // 阶段 3.2：仍按 StockType 分组（复合分账键切换在 3.3），但双维度字段走统一读取口径。
-        // 同一 StockType 分组内派生值取代表性行（同源 StockType 且回填规则一致）。
+        // 阶段 3.4：分组键改用权威双维度（StockType 计算属性不可入 EF 查询）；
+        // DTO 的 stockType 兼容字段由双维度回推（ToCompatStockType，unknown 无损）。
         var aggregates = await invQuery
-            .GroupBy(x => new { x.Wh.CountryCode, x.Wh.WarehouseId, x.Wh.WarehouseName, x.Wh.WarehouseType, Owner = x.Inv.OwnerId ?? 0, x.Inv.StockType })
+            .GroupBy(x => new { x.Wh.CountryCode, x.Wh.WarehouseId, x.Wh.WarehouseName, x.Wh.WarehouseType, Owner = x.Inv.OwnerId ?? 0, x.Inv.StockStatus, x.Inv.CustomsStatus })
             .Select(g => new
             {
                 Key = g.Key,
                 AvailableQty = g.Sum(x => x.Inv.Quantity - x.Inv.LockedQuantity),
                 LockedQty = g.Sum(x => x.Inv.LockedQuantity),
-                StockStatus = g.Select(x => x.Inv.StockStatus).FirstOrDefault() ?? "",
-                CustomsStatus = g.Select(x => x.Inv.CustomsStatus).FirstOrDefault() ?? "",
             })
             .ToListAsync();
         var rows = aggregates.Select(g =>
         {
-            var (quality, customs) = StockDimensionReader.Read(g.Key.StockType, g.StockStatus, g.CustomsStatus);
+            var quality = StockStatuses.Normalize(g.Key.StockStatus);
+            var customs = CustomsStatuses.Normalize(g.Key.CustomsStatus);
             return new CrossBorderStockRow(
                 g.Key.CountryCode ?? "", g.Key.WarehouseId, g.Key.WarehouseName, g.Key.WarehouseType ?? "",
-                g.Key.Owner, g.Key.StockType, g.AvailableQty, g.LockedQty, 0, 0, quality, customs);
+                g.Key.Owner, StockDimensionMapper.ToCompatStockType(quality, customs),
+                g.AvailableQty, g.LockedQty, 0, 0, quality, customs);
         }).ToList();
 
         // 头程已发运未收货的数量，按目的仓 + 头程单自身库存属性归属；不计入可售。

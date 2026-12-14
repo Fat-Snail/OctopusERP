@@ -30,8 +30,10 @@ public class StockDimensionReadMigrationTests : IClassFixture<WmsTestFactory>
 
     private WmsDbContext NewDb() => _factory.Services.CreateScope().ServiceProvider.GetRequiredService<WmsDbContext>();
 
-    /// <summary>造一条库存：StockType=defect 但双维度被回填为 (inspect, bonded)。
-    /// 这是单值 StockType 无法表达、只有双维度能表达的组合，是验证读取点是否真正迁移的关键样本。</summary>
+    /// <summary>造一条库存并直接写权威双维度 (inspect, bonded)——这是单值 StockType 无法表达的组合
+    /// （保税待检）。阶段 3.4：StockType 是双维度的计算视图，由 (inspect,bonded) 回推为 inspect，
+    /// 不再有"单值与双维度不一致"的过渡状态。这里用 raw SQL 绕过 setter 直接落双维度，
+    /// 验证读取点以双维度为唯一权威。</summary>
     private async Task<long> CreateInconsistentInventoryAsync(string productName)
     {
         using var db = NewDb();
@@ -39,14 +41,11 @@ public class StockDimensionReadMigrationTests : IClassFixture<WmsTestFactory>
         var inv = new WmsInventory
         {
             WarehouseId = wh.WarehouseId, ProductName = productName,
-            StockType = StockTypes.Defect, Quantity = 5, UpdatedAt = DateTime.UtcNow,
+            StockStatus = StockStatuses.Inspect, CustomsStatus = CustomsStatuses.Bonded,
+            StockDimensionsPinned = true, Quantity = 5, UpdatedAt = DateTime.UtcNow,
         };
         db.Inventories.Add(inv);
         await db.SaveChangesAsync();
-        // 绕过 SaveChanges 派生，模拟 D3 回填/人工修正后的权威双维度值。
-        await db.Database.ExecuteSqlRawAsync(
-            "UPDATE wms_inventory SET StockStatus='inspect', CustomsStatus='bonded' WHERE InventoryId={0}",
-            inv.InventoryId);
         return inv.InventoryId;
     }
 
@@ -61,7 +60,8 @@ public class StockDimensionReadMigrationTests : IClassFixture<WmsTestFactory>
         var rows = doc!.RootElement.GetProperty("data").GetProperty("rows").EnumerateArray().ToList();
         var row = rows.Single(x => x.GetProperty("productName").GetString() == name);
 
-        row.GetProperty("stockType").GetString().Should().Be(StockTypes.Defect, "写入兼容列保持原值");
+        // 阶段 3.4：stockType 是双维度的兼容计算视图，(inspect,bonded) 回推为 inspect。
+        row.GetProperty("stockType").GetString().Should().Be(StockStatuses.Inspect, "兼容列由权威双维度回推");
         row.GetProperty("stockStatus").GetString().Should().Be(StockStatuses.Inspect, "读取点应取已回填的质量维度");
         row.GetProperty("customsStatus").GetString().Should().Be(CustomsStatuses.Bonded, "读取点应取已回填的监管维度");
     }
@@ -103,9 +103,10 @@ public class StockDimensionReadMigrationTests : IClassFixture<WmsTestFactory>
         var doc = await (await _client.GetAsync($"/api/inventory/cross-border-view?keyword={Uri.EscapeDataString(name)}"))
             .Content.ReadFromJsonAsync<JsonDocument>(Json);
         var rows = doc!.RootElement.GetProperty("data").GetProperty("rows").EnumerateArray().ToList();
-        var row = rows.Single(x => x.GetProperty("stockType").GetString() == StockTypes.Defect);
-        row.GetProperty("stockStatus").GetString().Should().Be(StockStatuses.Inspect);
-        row.GetProperty("customsStatus").GetString().Should().Be(CustomsStatuses.Bonded);
+        // 阶段 3.4：跨境行按仓+货主+维度分组（无 productName），按权威双维度定位。
+        var row = rows.Single(x => x.GetProperty("stockStatus").GetString() == StockStatuses.Inspect
+            && x.GetProperty("customsStatus").GetString() == CustomsStatuses.Bonded);
+        row.GetProperty("stockType").GetString().Should().Be(StockStatuses.Inspect, "兼容列由双维度回推");
     }
 
     [Fact]
@@ -166,11 +167,19 @@ public class StockDimensionReadMigrationTests : IClassFixture<WmsTestFactory>
         byCustoms!.RootElement.GetProperty("data").GetProperty("rows").EnumerateArray()
             .Should().Contain(x => x.GetProperty("productName").GetString() == name);
 
+        // 阶段 3.4：旧 stockType 参数单值派生为双维度后过滤——(inspect,bonded) 的行
+        // 其兼容 stockType 视图为 inspect，故 stockType=inspect 命中；defect 不再命中。
         var legacy = await (await _client.GetAsync(
-            $"/api/inventory?keyword={Uri.EscapeDataString(name)}&stockType=defect"))
+            $"/api/inventory?keyword={Uri.EscapeDataString(name)}&stockType=inspect"))
             .Content.ReadFromJsonAsync<JsonDocument>(Json);
         legacy!.RootElement.GetProperty("data").GetProperty("rows").EnumerateArray()
             .Should().Contain(x => x.GetProperty("productName").GetString() == name);
+
+        var wrongLegacy = await (await _client.GetAsync(
+            $"/api/inventory?keyword={Uri.EscapeDataString(name)}&stockType=defect"))
+            .Content.ReadFromJsonAsync<JsonDocument>(Json);
+        wrongLegacy!.RootElement.GetProperty("data").GetProperty("rows").EnumerateArray()
+            .Should().NotContain(x => x.GetProperty("productName").GetString() == name);
     }
 
     [Fact]

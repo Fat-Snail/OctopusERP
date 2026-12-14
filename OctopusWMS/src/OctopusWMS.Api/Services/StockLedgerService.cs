@@ -53,7 +53,7 @@ public class StockLedgerService(WmsDbContext db)
 
         var regime = await GetRegimeAsync(warehouseId);
         var (quality, customs) = StockDimensionMapper.FromStockType(type, regime);
-        return await FindCoreAsync(warehouseId, plmProductId, productName, quality, customs, type,
+        return await FindCoreAsync(warehouseId, plmProductId, productName, quality, customs,
             locationId, createIfMissing, productCode, spec, unit);
     }
 
@@ -71,22 +71,20 @@ public class StockLedgerService(WmsDbContext db)
         var customs = CustomsStatuses.Normalize(customsStatus);
         if (!StockStatuses.IsValid(quality) || !CustomsStatuses.IsValid(customs)) return null;
 
-        var legacy = StockDimensionMapper.ToStockType(quality, customs);
-        return await FindCoreAsync(warehouseId, plmProductId, productName, quality, customs, legacy,
+        return await FindCoreAsync(warehouseId, plmProductId, productName, quality, customs,
             locationId, createIfMissing, productCode, spec, unit);
     }
 
-    /// <summary>复合键定位内核：双维度精确匹配；未回填存量行回退 StockType；新建时同时写入两维度列。</summary>
+    /// <summary>复合键定位内核：按双维度精确匹配；新建时写入双维度。
+    /// 阶段 3.4：StockType 物理列已移除，不再有单值回退分支——双维度是唯一权威。</summary>
     private async Task<WmsInventory?> FindCoreAsync(
         long warehouseId, long? plmProductId, string productName,
-        string quality, string customs, string legacyType,
+        string quality, string customs,
         long? locationId, bool createIfMissing,
         string? productCode, string? spec, string? unit)
     {
         var q = db.Inventories.Where(x => x.WarehouseId == warehouseId
-            && ((x.StockStatus == quality && x.CustomsStatus == customs)
-                || ((string.IsNullOrEmpty(x.StockStatus) || string.IsNullOrEmpty(x.CustomsStatus))
-                    && x.StockType == legacyType)));
+            && x.StockStatus == quality && x.CustomsStatus == customs);
         q = plmProductId.HasValue
             ? q.Where(x => x.PlmProductId == plmProductId.Value)
             : q.Where(x => x.PlmProductId == null);
@@ -100,8 +98,9 @@ public class StockLedgerService(WmsDbContext db)
         {
             WarehouseId = warehouseId, LocationId = locationId, PlmProductId = plmProductId,
             ProductName = productName, ProductCode = productCode, Spec = spec, Unit = unit,
-            StockType = legacyType, StockStatus = quality, CustomsStatus = customs,
-            StockDimensionsPinned = true,
+            // 阶段 3.4：StockType 已是双维度的计算视图，不再写入（写它会经 setter 反向覆盖双维度，
+            // 使 in_production 等无单值对应的组合被冲成 available）。双维度是唯一权威，直接赋值并 pinned。
+            StockStatus = quality, CustomsStatus = customs, StockDimensionsPinned = true,
             Quantity = 0, LockedQuantity = 0, SafetyStock = 0,
             UpdatedAt = DateTime.UtcNow,
         };

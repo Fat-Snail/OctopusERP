@@ -30,7 +30,10 @@ public class StocktakeService(WmsDbContext db, StockLedgerService ledger, UmcUse
     public async Task<WmsStocktake> CreateAsync(long warehouseId, string? remark, long userId, string? stockType = null)
     {
         var type = StockTypes.Normalize(stockType);
-        var inventories = await db.Inventories.Where(x => x.WarehouseId == warehouseId && x.StockType == type).ToListAsync();
+        // 阶段 3.4：库存表 StockType 已不可入查询，按单值派生的双维度筛选盘点范围。
+        var (takeQuality, takeCustoms) = StockDimensionMapper.FromStockType(type);
+        var inventories = await db.Inventories.Where(x => x.WarehouseId == warehouseId
+            && x.StockStatus == takeQuality && x.CustomsStatus == takeCustoms).ToListAsync();
         var task = new WmsStocktake
         {
             StocktakeCode = $"ST-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}",

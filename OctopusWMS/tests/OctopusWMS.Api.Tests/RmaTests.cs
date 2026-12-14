@@ -88,7 +88,7 @@ public class RmaTests : IClassFixture<WmsTestFactory>
             inbound.InboundType.Should().Be("return");
             inbound.StockType.Should().Be("return");
             db.Inventories.Any(x => x.WarehouseId == rma.WarehouseId
-                && x.ProductCode == "TS-RED-M" && x.StockType == "return").Should().BeTrue();
+                && x.ProductCode == "TS-RED-M" && x.StockStatus == "return").Should().BeTrue();
         }
     }
 }

@@ -22,7 +22,7 @@ public class AfterSaleSyncTests : IClassFixture<WmsTestFactory>
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var svc = scope.ServiceProvider.GetRequiredService<AfterSaleSyncService>();
-        var inv = db.Inventories.First(x => x.StockType == "duty_paid" && x.PlmProductId == 4);
+        var inv = db.Inventories.First(x => x.StockStatus == "available" && x.CustomsStatus == "duty_paid" && x.PlmProductId == 4);
         var before = inv.Quantity;
         var no = $"AS-SYNC-{Guid.NewGuid():N}";
 
@@ -44,7 +44,7 @@ public class AfterSaleSyncTests : IClassFixture<WmsTestFactory>
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var svc = scope.ServiceProvider.GetRequiredService<AfterSaleSyncService>();
-        var inv = db.Inventories.First(x => x.StockType == "duty_paid" && x.PlmProductId == 4);
+        var inv = db.Inventories.First(x => x.StockStatus == "available" && x.CustomsStatus == "duty_paid" && x.PlmProductId == 4);
         var before = inv.Quantity;
 
         await svc.ReceiveAsync(Webhook($"AS-SYNC-{Guid.NewGuid():N}", "supplement", 4, 2));
@@ -60,7 +60,7 @@ public class AfterSaleSyncTests : IClassFixture<WmsTestFactory>
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var svc = scope.ServiceProvider.GetRequiredService<AfterSaleSyncService>();
-        var inv = db.Inventories.First(x => x.StockType == "duty_paid" && x.PlmProductId == 4);
+        var inv = db.Inventories.First(x => x.StockStatus == "available" && x.CustomsStatus == "duty_paid" && x.PlmProductId == 4);
         var before = inv.Quantity;
 
         var (row, _, _) = await svc.ReceiveAsync(Webhook($"AS-SYNC-{Guid.NewGuid():N}", "refund", 4, 5));

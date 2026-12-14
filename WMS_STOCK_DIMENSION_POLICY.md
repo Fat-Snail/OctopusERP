@@ -198,7 +198,7 @@
 | 3.1 加列+双写+回填 | ✅ 已完成（分账核心） | `WmsInventory` 加 `StockStatus`/`CustomsStatus` + ADR-007 自愈列；`WmsDbContext.SaveChanges` 集中派生（仅新增或 `StockType` 变更时触发，保护 D3 回填值）；`WmsDbSeeder.BackfillStockDimensions` 按仓库 `CustomsRegime` 推断回填（幂等）；`GET /api/inventory/stock-dimension-review` 人工复核清单。9 例测试。 |
 | 3.2 读取点迁移 | ✅ 已完成 | 统一读取口径 `StockDimensionReader`（双维度列均回填才采用、否则整对回退 StockType）；库存列表/低库存/跨境总览/商品详情/台账输出双维度；新增 stockStatus/customsStatus 筛选（旧 stockType 兼容）；前端三页标签双维度化。8 例迁移测试。 |
 | 3.3 分账键切换 | ✅ 已完成 | `StockLedgerService.FindAsync` 切到复合键（双维度列精确匹配 + 未回填行回退 StockType），调用方仍传单值零改动；新增 `FindByDimensionsAsync` 精确入口（清关放行已迁）；派生按仓库 regime + pinned 保护显式维度；台账查询支持双维度筛选。8 例迁移测试。 |
-| 3.4 移除 StockType | ⏳ 待办（高风险） | 删单字段 + 前端契约切换。 |
+| 3.4 移除 StockType | ✅ 已完成（核心） | 库存主表 `StockType` 物理列从 EF 映射移除，降级为双维度计算视图；双维度成唯一权威；EF 查询/写入/seeder/测试全链路迁移；451/451 绿。单据实体快照列+常量类+前端表单保留为后续专项。 |
 
 > 范围说明：3.1 只对分账核心 `WmsInventory` 加列实现双写；其余 10 个承载 `StockType` 的单据实体
 > （ASN/调拨/入出库/盘点/序列号/补货建议等）的 `StockType` 是属性快照而非分账键，
@@ -231,4 +231,14 @@
 - **迁移验证**：新增 `StockDimensionKeyMigrationTests` 8 例——同仓不同单值分账、`(inspect,duty_paid)` 与 `(inspect,bonded)` 精确分离、`in_production` 不被派生覆盖、未回填回退、D3 regime 派生一致性、`AssertType` 双维度比较、`AdjustAsync` 接受新维度、台账双维度筛选。
 - 实测：新增 8 例，WMS 全量 **451/451** 通过。本阶段无前端改动（仅加可选查询参数，契约兼容）。
 
-> 3.4 移除 `StockType` 时，需把 10 处单值调用方与单据实体快照迁到显式双维度，并切换前端契约后删列。
+### 3.4 落地说明（移除 StockType 核心，已完成）
+
+沿用 strangler 兼容模式：**物理列从 EF 映射移除，双维度成为唯一权威，调用方与 DTO 契约保持兼容**。
+
+- **库存主表去 StockType**：`WmsInventory.StockType` 从物理列降级为 `[NotMapped]` 双向计算属性——getter 用 `ToCompatStockType`（`available+none → unknown` 保证 FIX-09 无损往返），setter 从单值派生双维度（兼容仍写单值的历史调用方）。EF 不再映射该属性（分账索引同步改双维度），EnsureCreated 新库不再建列；存量库物理列由 ADR-007 保留、EF 不读，兼容回滚。
+- **派生链收敛**：`DeriveStockDimensions` 不再从 `StockType` 派生（属性已不映射、`IsModified` 失效），职责缩减为对新增的质量类库存按仓库 `CustomsRegime` 修正监管维度（D3，与回填同源）；`FindCoreAsync` 删除未回填行的单值回退分支，双维度是唯一定位依据；新建行不再写 `StockType`（避免经 setter 反向覆盖 `in_production` 等无单值组合）。
+- **EF 查询全链路迁移**：所有针对 `WmsInventory` 的 LINQ 查询从 `x.StockType` 改为双维度——库存列表、跨境总览（分组键改双维度）、推送、移库、出库预检、盘点、分账台账查询、seeder 判重（6 处）。旧 `stockType` 筛选保留兼容：质量类单值只约束 `StockStatus`（监管维度由仓库决定，不强推 none 以免漏保税质量类库存），监管类约束 `(available, 对应监管)`。新增 `StockDimensionMapper.MatchesLegacyCode`/`NormalizeHeadway`/`ToCompatStockType` 作为双维度侧 API。
+- **种子幂等**：seeder 判重派生必须带仓库 regime（与 SaveChanges 派生链同源），否则保税仓质量类判重为 none、写入后被修正为 bonded，重复 Seed 会误插入——已修正并验证幂等。
+- **测试迁移**：7 个测试文件的 EF 查询从 `StockType == "..."` 迁到双维度；6 个 3.x 过渡期测试更新为 3.4 语义（StockType 是双维度回推视图、不再有单值/双维度不一致）；回退测试改为验证按双维度精确定位。
+- **未纳入本轮（后续专项，用户已确认）**：①9 个单据实体（ASN/头程/调拨/入出库/盘点/序列号/补货建议）的 `StockType` 是业务快照非分账键，删列需逐个补双维度列并重设 FIX-09 头程权威口径，收益低风险高；②`StockTypes` 常量类承载 `NormalizeForHeadway` 语义、被 200+ 测试引用，物理删除列为独立专项；③前端单据写入表单（ASN/头程/盘点）需在单据上声明库存属性，随单据实体列一并迁移。
+- **实测**：WMS 全量 **451/451** 通过；前端本轮零改动，`vue-tsc` 通过（EXIT=0）。

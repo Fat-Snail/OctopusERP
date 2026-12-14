@@ -101,29 +101,27 @@ public class StockDimensionKeyMigrationTests : IClassFixture<WmsTestFactory>
     }
 
     [Fact]
-    public async Task FindAsync_UnbackfilledLegacyRow_FallsBackToStockType()
+    public async Task FindAsync_LocatesByDualDimensions_AfterStockTypeRemoval()
     {
-        // 未回填存量行（双维度列为空）必须回退按 StockType 命中，避免过渡期漏账。
+        // 阶段 3.4：StockType 物理列已移除，回退分支删除——FindAsync 仅按权威双维度精确定位。
         using var scope = NewScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var ledger = scope.ServiceProvider.GetRequiredService<StockLedgerService>();
-        var name = Unique("Unbackfill");
+        var name = Unique("DualOnly");
 
         var inv = new WmsInventory
         {
-            WarehouseId = 1, ProductName = name, StockType = StockTypes.Defect,
-            StockStatus = "", CustomsStatus = "", Quantity = 3, UpdatedAt = DateTime.UtcNow,
+            WarehouseId = 1, ProductName = name,
+            StockStatus = StockStatuses.Defect, CustomsStatus = CustomsStatuses.None,
+            Quantity = 3, UpdatedAt = DateTime.UtcNow,
         };
         db.Inventories.Add(inv);
         await db.SaveChangesAsync();
-        // raw SQL 清空双维度列，模拟未回填存量（绕过派生）
-        await db.Database.ExecuteSqlRawAsync(
-            "UPDATE wms_inventory SET StockStatus='', CustomsStatus='' WHERE InventoryId={0}", inv.InventoryId);
-        db.ChangeTracker.Clear();
 
         var found = await ledger.FindAsync(1, null, name, StockTypes.Defect);
         found.Should().NotBeNull();
-        found!.InventoryId.Should().Be(inv.InventoryId, "未回填行应回退按 StockType 命中");
+        found!.InventoryId.Should().Be(inv.InventoryId, "按双维度精确定位");
+        found.StockType.Should().Be(StockTypes.Defect, "兼容视图由双维度回推");
     }
 
     [Fact]

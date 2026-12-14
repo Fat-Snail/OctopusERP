@@ -15,9 +15,19 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                 select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName };
         if (warehouseId.HasValue)
             q = q.Where(x => x.Inv.WarehouseId == warehouseId.Value);
-        // 旧 stockType 筛选保持兼容（3.2 不改筛选口径）；新维度筛选按需叠加。
-        if (!string.IsNullOrWhiteSpace(stockType))
-            q = q.Where(x => x.Inv.StockType == StockTypes.Normalize(stockType));
+        // 旧 stockType 筛选保持兼容：质量类只约束 StockStatus（监管维度由仓库决定），
+        // 监管类约束 (available, 对应监管)。3.4 StockType 已不可入 EF 查询。
+        if (!string.IsNullOrWhiteSpace(stockType) && StockTypes.IsValid(stockType))
+        {
+            var legacy = StockTypes.Normalize(stockType);
+            if (legacy is StockTypes.Inspect or StockTypes.Defect or StockTypes.Return)
+                q = q.Where(x => x.Inv.StockStatus == legacy);
+            else
+            {
+                var (lq, lc) = StockDimensionMapper.FromStockType(legacy);
+                q = q.Where(x => x.Inv.StockStatus == lq && x.Inv.CustomsStatus == lc);
+            }
+        }
         if (!string.IsNullOrWhiteSpace(stockStatus))
             q = q.Where(x => x.Inv.StockStatus == StockStatuses.Normalize(stockStatus));
         if (!string.IsNullOrWhiteSpace(customsStatus))

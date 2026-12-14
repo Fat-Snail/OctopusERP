@@ -154,12 +154,15 @@ public class OutboundService(
 
         // FIX-02：先做完整库存预检，任一行不足则整体拒绝，避免扣一半才发现缺货。
         var stockType = StockTypes.Normalize(order.StockType);
+        // 阶段 3.4：出库单 StockType 单值派生为双维度后入库存查询（不跨监管态消耗）。
+        var (outQuality, outCustoms) = StockDimensionMapper.FromStockType(stockType);
         var shortfalls = new List<string>();
         var plans = new List<(WmsOutboundItem Item, List<(WmsInventory Inv, decimal Qty)> Allocations)>();
         foreach (var item in order.Items)
         {
             var invs = await db.Inventories
-                .Where(x => x.WarehouseId == order.WarehouseId && x.StockType == stockType
+                .Where(x => x.WarehouseId == order.WarehouseId
+                    && x.StockStatus == outQuality && x.CustomsStatus == outCustoms
                     && ((x.PlmProductId == item.PlmProductId && (string.IsNullOrWhiteSpace(item.ProductName) || x.ProductName == item.ProductName))
                         || (x.PlmProductId == null && x.ProductName == item.ProductName)))
                 .ToListAsync();

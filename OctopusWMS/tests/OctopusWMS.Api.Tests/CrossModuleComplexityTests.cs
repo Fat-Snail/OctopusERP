@@ -114,7 +114,7 @@ public class CrossModuleComplexityTests : IClassFixture<WmsTestFactory>
         inbound.Should().NotBeNull();
         inbound!.InboundType.Should().Be("return");
         db.Inventories.Any(x => x.WarehouseId == rma.WarehouseId
-            && x.ProductCode == rma.SkuCode && x.StockType == "return")
+            && x.ProductCode == rma.SkuCode && x.StockStatus == "return")
             .Should().BeTrue("退货入库应过账到 return 库存（非可售）");
     }
 
@@ -127,7 +127,7 @@ public class CrossModuleComplexityTests : IClassFixture<WmsTestFactory>
             var rpl = db.ReplenishmentSuggestions.First(x => x.SuggestionNo == DemoScenarioCatalog.SuggestionNo(chain));
             var target = db.Warehouses.First(x => x.WarehouseCode == DemoScenarioCatalog.WarehouseCode(chain));
             var realAvailable = db.Inventories.Where(x => x.WarehouseId == target.WarehouseId
-                    && x.ProductCode == chain.SkuCode && (x.StockType == "duty_paid" || x.StockType == "bonded"))
+                    && x.ProductCode == chain.SkuCode && (x.StockStatus == "available" && x.CustomsStatus == "duty_paid" || x.StockStatus == "available" && x.CustomsStatus == "bonded"))
                 .Sum(x => x.Quantity - x.LockedQuantity);
             rpl.AvailableQty.Should().Be(realAvailable, "补货建议的可售量必须取真实库存，非硬编码 12");
             // 公式自洽：建议量 = max(0, 日均销量*提前期 + 安全库存 - 可售 - 在途)

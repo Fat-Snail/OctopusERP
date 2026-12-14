@@ -120,10 +120,15 @@ public class StockDimensionDualWriteTests : IClassFixture<WmsTestFactory>
         db.Inventories.AddRange(invBonded, invNormal);
         await db.SaveChangesAsync();
 
-        // 模拟存量：清空双维度。
+        // 模拟真实存量库：raw SQL 同时写入物理 StockType 兼容列并清空双维度。
+        // 3.4 后 StockType 是计算属性、setter 不再写物理列，故此处显式 SQL 造存量数据，
+        // 验证 3.1 的 BackfillStockDimensions 对历史库仍有价值。
         await db.Database.ExecuteSqlRawAsync(
-            "UPDATE wms_inventory SET StockStatus='', CustomsStatus='' WHERE InventoryId IN ({0},{1})",
-            invBonded.InventoryId, invNormal.InventoryId);
+            "UPDATE wms_inventory SET StockType='defect', StockStatus='', CustomsStatus='' WHERE InventoryId={0}",
+            invBonded.InventoryId);
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE wms_inventory SET StockType='inspect', StockStatus='', CustomsStatus='' WHERE InventoryId={0}",
+            invNormal.InventoryId);
 
         db.ChangeTracker.Clear();
         WmsDbSeeder.BackfillStockDimensions(db);

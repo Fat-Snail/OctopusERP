@@ -96,8 +96,11 @@ public class EndToEndScenarioTests : IClassFixture<WmsTestFactory>
         {
             var wh = db.Warehouses.FirstOrDefault(x => x.WarehouseCode == st.WarehouseCode);
             wh.Should().NotBeNull($"仓 {st.WarehouseCode} 应存在");
+            // 阶段 3.4：StockType 计算属性不可入 EF 查询，按单值派生的双维度定位。
+            // 带仓库 regime（与 SaveChanges 派生链同源），否则保税仓质量类落 none 查不到 bonded 行。
+            var (stQ, stC) = Services.StockDimensionMapper.FromStockType(st.StockType, wh!.CustomsRegime);
             var inv = db.Inventories.FirstOrDefault(x => x.WarehouseId == wh!.WarehouseId
-                && x.ProductCode == st.SkuCode && x.StockType == st.StockType);
+                && x.ProductCode == st.SkuCode && x.StockStatus == stQ && x.CustomsStatus == stC);
             inv.Should().NotBeNull($"{st.WarehouseCode}/{st.SkuCode}/{st.StockType} 应落库");
             inv!.ProductName.Should().Be(DemoPlmCatalog.RequireSku(st.SkuCode).ProductName, "名称必须锚定真实 PLM 主数据");
             inv.LockedQuantity.Should().Be(st.LockedQuantity);
@@ -106,7 +109,7 @@ public class EndToEndScenarioTests : IClassFixture<WmsTestFactory>
 
         // 多样化状态确实覆盖多种 StockType
         db.Inventories.Where(x => x.ProductCode != null && DemoPlmCatalog.All.Select(p => p.SkuCode).Contains(x.ProductCode))
-            .Select(x => x.StockType).Distinct().Count()
+            .AsEnumerable().Select(x => x.StockType).Distinct().Count()
             .Should().BeGreaterThanOrEqualTo(4, "库存状态应多样化（完税/保税/待检/不良/退货）");
     }
 
@@ -138,7 +141,10 @@ public class EndToEndScenarioTests : IClassFixture<WmsTestFactory>
             ["customs_doc"] = db.CustomsDocuments.Count(x => docNos.Contains(x.DocNo)),
             ["ledger"] = db.BondedLedgers.Count(x => chainKeys.Contains(x.RefNo)),
             ["currency_amount"] = db.CurrencyAmounts.Count(x => chainKeys.Contains(x.RefNo)),
-            ["stock_states"] = db.Inventories.Count(x => x.ProductCode != null && stockSkus.Contains(x.ProductCode) && stockTypes.Contains(x.StockType)),
+            // 阶段 3.4：StockType 已是计算属性，EF 无法翻译 Contains(x.StockType)；
+            // 改在内存按双维度回推的单值判断（语义等价）。
+            ["stock_states"] = db.Inventories.AsEnumerable().Count(x => x.ProductCode != null
+                && stockSkus.Contains(x.ProductCode) && stockTypes.Contains(x.StockType)),
         };
     }
 }

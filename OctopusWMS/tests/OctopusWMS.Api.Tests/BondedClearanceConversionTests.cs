@@ -72,9 +72,9 @@ public class BondedClearanceConversionTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var bonded = db.Inventories.First(x => x.WarehouseId == warehouseId
-            && x.PlmProductId == dressId && x.StockType == "bonded");
+            && x.PlmProductId == dressId && x.StockStatus == "available" && x.CustomsStatus == "bonded");
         var dutyPaid = db.Inventories.FirstOrDefault(x => x.WarehouseId == warehouseId
-            && x.PlmProductId == dressId && x.StockType == "duty_paid");
+            && x.PlmProductId == dressId && x.StockStatus == "available" && x.CustomsStatus == "duty_paid");
 
         bonded.Quantity.Should().Be(50m, "头程 150 件从保税库存 200 中转出");
         dutyPaid.Should().NotBeNull();
@@ -82,8 +82,8 @@ public class BondedClearanceConversionTests : IDisposable
 
         var ledgers = db.BondedLedgers.Where(x => x.RefType == "CLEARANCE" && x.RefNo == clearanceNo).ToList();
         ledgers.Should().HaveCount(2, "保税出账与完税入账各留一笔流水");
-        ledgers.Single(x => x.StockType == "bonded").Quantity.Should().Be(-150m);
-        ledgers.Single(x => x.StockType == "duty_paid").Quantity.Should().Be(150m);
+        ledgers.Single(x => x.StockStatus == "available" && x.CustomsStatus == "bonded").Quantity.Should().Be(-150m);
+        ledgers.Single(x => x.StockStatus == "available" && x.CustomsStatus == "duty_paid").Quantity.Should().Be(150m);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class BondedClearanceConversionTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var bonded = db.Inventories.First(x => x.WarehouseId == warehouseId
-            && x.PlmProductId == dressId && x.StockType == "bonded");
+            && x.PlmProductId == dressId && x.StockStatus == "available" && x.CustomsStatus == "bonded");
         bonded.Quantity.Should().Be(200m, "未放行的状态不得转换库存");
         db.BondedLedgers.Any(x => x.RefType == "CLEARANCE" && x.RefNo == clearanceNo).Should().BeFalse();
     }
@@ -115,7 +115,7 @@ public class BondedClearanceConversionTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var dutyPaid = db.Inventories.FirstOrDefault(x => x.WarehouseId == warehouseId
-            && x.PlmProductId == dressId && x.StockType == "duty_paid");
+            && x.PlmProductId == dressId && x.StockStatus == "available" && x.CustomsStatus == "duty_paid");
         dutyPaid.Should().NotBeNull();
         dutyPaid!.Quantity.Should().Be(150m);
         db.BondedLedgers.Count(x => x.RefType == "CLEARANCE" && x.RefNo == clearanceNo).Should().Be(2);
@@ -136,7 +136,7 @@ public class BondedClearanceConversionTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var dutyPaid = db.Inventories.FirstOrDefault(x => x.WarehouseId == warehouseId
-            && x.PlmProductId == dressId && x.StockType == "duty_paid");
+            && x.PlmProductId == dressId && x.StockStatus == "available" && x.CustomsStatus == "duty_paid");
         dutyPaid!.Quantity.Should().Be(150m, "重复放行被拒，不得二次转换");
     }
 
@@ -190,7 +190,7 @@ public class BondedClearanceConversionTests : IDisposable
         using var verifyScope = _factory.Services.CreateScope();
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<WmsDbContext>();
         var dutyPaid = verifyDb.Inventories.First(x => x.WarehouseId == warehouseId
-            && x.PlmProductId == dressId && x.StockType == "duty_paid");
+            && x.PlmProductId == dressId && x.StockStatus == "available" && x.CustomsStatus == "duty_paid");
         dutyPaid.Quantity.Should().Be(140m, "转换后的完税库存 150 应可被出库单扣减 10");
     }
 }

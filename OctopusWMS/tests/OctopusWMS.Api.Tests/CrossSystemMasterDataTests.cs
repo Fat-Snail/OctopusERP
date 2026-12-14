@@ -110,7 +110,7 @@ public class CrossSystemMasterDataTests : IClassFixture<WmsTestFactory>
         // 断言精确到「同仓同库存属性」：状态多样化后同一 SKU 合法存在 duty_paid/inspect/return 多行，
         // 但旧业务键就地迁移不得在 WH-DE01/duty_paid 产生重复行。
         db.Inventories.Count(x => x.ProductCode == DemoPlmCatalog.Tshirt.SkuCode
-            && x.WarehouseId == warehouse.WarehouseId && x.StockType == "duty_paid")
+            && x.WarehouseId == warehouse.WarehouseId && x.StockStatus == "available" && x.CustomsStatus == "duty_paid")
             .Should().Be(1, "不得重复插入同一仓同一库存属性");
     }
 

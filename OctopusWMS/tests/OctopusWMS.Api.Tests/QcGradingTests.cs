@@ -44,7 +44,7 @@ public class QcGradingTests : IClassFixture<WmsTestFactory>
     {
         using var db = NewDb();
         db.QcOrders.Count().Should().BeGreaterThanOrEqualTo(2);
-        db.Inventories.Any(x => x.StockType == "return" && x.Quantity > 0).Should().BeTrue();
+        db.Inventories.Any(x => x.StockStatus == "return" && x.Quantity > 0).Should().BeTrue();
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class QcGradingTests : IClassFixture<WmsTestFactory>
             var qc = db.QcOrders.First(x => x.QcNo == OctopusCommon.Seeding.DemoScenarioCatalog.QcNo(OctopusCommon.Seeding.DemoScenarioCatalog.Detained));
             qcId = qc.QcOrderId; qty = qc.Quantity; warehouseId = qc.WarehouseId; plmId = qc.PlmProductId;
             returnBefore = db.Inventories.First(x => x.WarehouseId == warehouseId
-                && x.PlmProductId == plmId && x.StockType == "return").Quantity;
+                && x.PlmProductId == plmId && x.StockStatus == "return").Quantity;
         }
 
         var (code, _) = await Read(await _client.PutAsJsonAsync($"/api/qc-orders/{qcId}/grade",
@@ -69,10 +69,10 @@ public class QcGradingTests : IClassFixture<WmsTestFactory>
 
         using var check = NewDb();
         var returnAfter = check.Inventories.First(x => x.WarehouseId == warehouseId
-            && x.PlmProductId == plmId && x.StockType == "return").Quantity;
+            && x.PlmProductId == plmId && x.StockStatus == "return").Quantity;
         returnAfter.Should().Be(returnBefore - qty);
         check.Inventories.Any(x => x.WarehouseId == warehouseId && x.PlmProductId == plmId
-            && x.StockType == "duty_paid").Should().BeTrue();
+            && x.StockStatus == "available" && x.CustomsStatus == "duty_paid").Should().BeTrue();
         check.BondedLedgers.Count(x => x.RefNo == OctopusCommon.Seeding.DemoScenarioCatalog.QcNo(OctopusCommon.Seeding.DemoScenarioCatalog.Detained)).Should().BeGreaterThanOrEqualTo(2);
         check.QcOrders.First(x => x.QcOrderId == qcId).Status.Should().Be("graded");
     }

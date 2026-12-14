@@ -274,14 +274,20 @@ public class WmsInventory : OctopusWMS.Api.Services.IStockTyped
     public string? ProductCode { get; set; }
     public string? Spec { get; set; }
     public string? Unit { get; set; }
-    public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：duty_paid / bonded / inspect / defect / return
-    // 阶段 3：正交双维度，默认与 StockType=duty_paid 一致（SaveChanges 会按 StockType 重新派生）
-    public string StockStatus { get; set; } = "available";
-    public string CustomsStatus { get; set; } = "duty_paid";
-    // 阶段 3.3：FindByDimensionsAsync 精确复合键创建时置位，标记双维度为显式权威值，
-    // 使 SaveChanges 派生不覆盖（如 in_production、inspect/duty_paid 等单值无法无损表达的组合）。
-    // 内存标记不落库；重新加载后为 false，StockType 变更时仍照常重派生（符合 3.1 契约）。
-    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    // 阶段 3.4：StockType 物理列已移除，降级为 [NotMapped] 兼容计算属性（双维度为唯一权威存储）。
+    // getter 用 ToCompatStockType 保证 unknown ↔ (available,none) 无损往返（FIX-09）；
+    // setter 从单值派生双维度，兼容仍写单值的历史调用方；SaveChanges 再按仓库 regime 修正监管维度。
+    [NotMapped]
+    public string StockType
+    {
+        get => StockDimensionMapper.ToCompatStockType(StockStatus, CustomsStatus);
+        set { var (quality, customs) = StockDimensionMapper.FromStockType(value); StockStatus = quality; CustomsStatus = customs; }
+    }
+    public string StockStatus { get; set; } = StockStatuses.Available;
+    public string CustomsStatus { get; set; } = CustomsStatuses.DutyPaid;
+    // 阶段 3.4：显式写入双维度（如清关精确入口）时置位，SaveChanges 不再按仓库 regime 修正；
+    // 经 StockType setter 写单值派生出的维度保持 false，由 SaveChanges 按 regime 修正监管维度（D3）。
+    [NotMapped]
     public bool StockDimensionsPinned { get; set; }
     public decimal Quantity { get; set; }
     public decimal LockedQuantity { get; set; }

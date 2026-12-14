@@ -29,7 +29,8 @@ public class InventoryPushService(
     {
         var rows = await (from inv in db.Inventories
                           join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId
-                          where inv.PlmProductId.HasValue && inv.StockType == StockTypes.DutyPaid
+                          where inv.PlmProductId.HasValue
+                              && inv.StockStatus == StockStatuses.Available && inv.CustomsStatus == CustomsStatuses.DutyPaid
                           select new
                           {
                               inv.PlmProductId, inv.ProductCode, inv.ProductName,
