@@ -13,6 +13,7 @@ const features = { ...coreFeatures, columnVisibilityFeature }
 import { AlertTriangle, Search, X, Settings2 } from '@lucide/vue'
 import { getInventoryList } from '@/api/inventory'
 import type { InventoryRow } from '@/api/inventory/types'
+import { STOCK_STATUS_LABEL, CUSTOMS_STATUS_LABEL } from '@/api/inventory/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 
@@ -32,8 +33,19 @@ const pageSize = 20
 
 const keyword = ref('')
 const stockTypeFilter = ref('')
+const stockStatusFilter = ref('')
+const customsStatusFilter = ref('')
 const STOCK_TYPES: Record<string, string> = {
   duty_paid: '完税', bonded: '保税', inspect: '待检', defect: '不良', return: '退运',
+}
+
+/** 阶段 3.2：双维度展示文案；缺字段的旧数据回退到单值 stockType 标签。 */
+function dimensionText(row: InventoryRow): string {
+  const quality = row.stockStatus ? STOCK_STATUS_LABEL[row.stockStatus] ?? row.stockStatus : null
+  const customs = row.customsStatus && row.customsStatus !== 'none'
+    ? CUSTOMS_STATUS_LABEL[row.customsStatus] ?? row.customsStatus : null
+  if (quality && customs) return `${quality} · ${customs}`
+  return STOCK_TYPES[row.stockType] ?? row.stockType
 }
 
 async function loadData() {
@@ -44,6 +56,8 @@ async function loadData() {
       pageSize,
       keyword: keyword.value || undefined,
       stockType: stockTypeFilter.value || undefined,
+      stockStatus: stockStatusFilter.value || undefined,
+      customsStatus: customsStatusFilter.value || undefined,
     })
     rows.value = result.rows
     total.value = result.total
@@ -55,7 +69,7 @@ async function loadData() {
 }
 
 function search() { pageNum.value = 1; loadData() }
-function reset() { keyword.value = ''; stockTypeFilter.value = ''; pageNum.value = 1; loadData() }
+function reset() { keyword.value = ''; stockTypeFilter.value = ''; stockStatusFilter.value = ''; customsStatusFilter.value = ''; pageNum.value = 1; loadData() }
 
 onMounted(loadData)
 
@@ -123,9 +137,10 @@ const columns = columnHelper.columns([
   columnHelper.accessor('stockType', {
     id: 'stockType',
     header: '库存属性',
-    cell: info => h('span', {
-      class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${info.getValue() === 'bonded' ? 'bg-primary-soft text-primary-soft-fg' : 'bg-muted text-muted-foreground'}`,
-    }, STOCK_TYPES[info.getValue()] ?? info.getValue()),
+    cell: ({ row }) => h('span', {
+      class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${row.original.customsStatus === 'bonded' || row.original.stockType === 'bonded' ? 'bg-primary-soft text-primary-soft-fg' : 'bg-muted text-muted-foreground'}`,
+      title: `质量：${row.original.stockStatus || '-'} / 监管：${row.original.customsStatus || '-'} / 旧属性：${row.original.stockType}`,
+    }, dimensionText(row.original)),
   }),
   columnHelper.accessor('sku', {
     id: 'sku',
@@ -198,6 +213,24 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
         >
           <option value="">全部库存属性</option>
           <option v-for="(label, key) in STOCK_TYPES" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select
+          v-model="stockStatusFilter"
+          class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-2 text-[12px] text-foreground focus-visible:outline-none"
+          title="按质量状态筛选"
+          @change="search"
+        >
+          <option value="">全部质量状态</option>
+          <option v-for="(label, key) in STOCK_STATUS_LABEL" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select
+          v-model="customsStatusFilter"
+          class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-2 text-[12px] text-foreground focus-visible:outline-none"
+          title="按监管状态筛选"
+          @change="search"
+        >
+          <option value="">全部监管状态</option>
+          <option v-for="(label, key) in CUSTOMS_STATUS_LABEL" :key="key" :value="key">{{ label }}</option>
         </select>
         <button
           class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent"

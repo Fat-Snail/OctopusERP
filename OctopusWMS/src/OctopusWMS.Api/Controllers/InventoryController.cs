@@ -48,17 +48,19 @@ public class InventoryController(
     [HttpGet("cross-border-view")]
     public async Task<IActionResult> CrossBorderView(
         [FromQuery] string? countryCode, [FromQuery] string? warehouseType,
-        [FromQuery] string? stockType, [FromQuery] string? keyword)
+        [FromQuery] string? stockType, [FromQuery] string? keyword,
+        [FromQuery] string? stockStatus, [FromQuery] string? customsStatus)
     {
-        var data = await crossBorderSvc.GetViewAsync(countryCode, warehouseType, stockType, keyword);
+        var data = await crossBorderSvc.GetViewAsync(countryCode, warehouseType, stockType, keyword, stockStatus, customsStatus);
         // V2 P3：scope 仅诊断当前用户范围，不过滤数据
         return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? keyword, [FromQuery] string? stockType, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? keyword, [FromQuery] string? stockType,
+        [FromQuery] string? stockStatus, [FromQuery] string? customsStatus, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
-        var data = await svc.GetListAsync(warehouseId, keyword, pageNum, pageSize, stockType);
+        var data = await svc.GetListAsync(warehouseId, keyword, pageNum, pageSize, stockType, stockStatus, customsStatus);
         return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 

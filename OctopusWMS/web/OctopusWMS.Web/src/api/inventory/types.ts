@@ -6,6 +6,10 @@ export interface InventoryRow {
   productName: string
   sku: string | null
   stockType: string
+  /** 阶段 3.2：质量/可用状态（后端统一口径，可能与 stockType 不同，如保税不良品） */
+  stockStatus: string
+  /** 阶段 3.2：海关监管状态 */
+  customsStatus: string
   quantity: number
   reservedQuantity: number
   availableQuantity: number
@@ -30,4 +34,15 @@ export interface InventoryQuery {
   warehouseId?: number
   keyword?: string
   stockType?: string
+  stockStatus?: string
+  customsStatus?: string
+}
+
+/** 阶段 3.2：双维度中文标签。取值域见后端 StockStatuses / CustomsStatuses。 */
+export const STOCK_STATUS_LABEL: Record<string, string> = {
+  available: '可用', inspect: '待检', defect: '不良', return: '退运', in_production: '在制',
+}
+
+export const CUSTOMS_STATUS_LABEL: Record<string, string> = {
+  duty_paid: '完税', bonded: '保税', none: '无监管',
 }

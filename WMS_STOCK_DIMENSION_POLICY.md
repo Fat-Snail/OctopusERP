@@ -196,7 +196,7 @@
 | --- | --- | --- |
 | 3.0 常量+映射 | ✅ 已完成 | `Services/StockDimensions.cs`：`StockStatuses`/`CustomsStatuses`（含 `in_production`/`none`/保税监管白名单）、`IStockTyped` 契约、`StockDimensionMapper` 双向映射（单值↔双维度，D3 regime 推断）。40 例单测。 |
 | 3.1 加列+双写+回填 | ✅ 已完成（分账核心） | `WmsInventory` 加 `StockStatus`/`CustomsStatus` + ADR-007 自愈列；`WmsDbContext.SaveChanges` 集中派生（仅新增或 `StockType` 变更时触发，保护 D3 回填值）；`WmsDbSeeder.BackfillStockDimensions` 按仓库 `CustomsRegime` 推断回填（幂等）；`GET /api/inventory/stock-dimension-review` 人工复核清单。9 例测试。 |
-| 3.2 读取点迁移 | ⏳ 待办 | 库存视图/台账/前端标签逐点迁到双维度，`StockType` 写入保持兼容。 |
+| 3.2 读取点迁移 | ✅ 已完成 | 统一读取口径 `StockDimensionReader`（双维度列均回填才采用、否则整对回退 StockType）；库存列表/低库存/跨境总览/商品详情/台账输出双维度；新增 stockStatus/customsStatus 筛选（旧 stockType 兼容）；前端三页标签双维度化。8 例迁移测试。 |
 | 3.3 分账键切换 | ⏳ 待办（高风险，单独排期） | `StockLedgerService.FindAsync`/台账/盘点/调拨/ASN 切到复合键，双维度成为权威。须在 3.2 稳定 + 复核清单确认后启动。 |
 | 3.4 移除 StockType | ⏳ 待办（高风险） | 删单字段 + 前端契约切换。 |
 
@@ -205,3 +205,15 @@
 > 在 3.2/3.3 逐点铺开时按需要实现 `IStockTyped`。这样把 3.1 的风险面压到最低。
 
 实测：3.0 + 3.1 共新增 49 例，WMS 全量 **435/435** 通过。
+
+### 3.2 落地说明（读取点迁移，已完成）
+
+沿用阶段 2「外挂表 strangler」的双写过渡经验，但双维度列就落在 `WmsInventory` 主表上（3.1 已加），故 3.2 是**读取口径切换**而非外挂表切换：
+
+- **统一读取口径**：新增 `StockDimensionReader.Read`。规则——`StockStatus`/`CustomsStatus` **两列都有效（非空且在取值域）才采用双维度列；任一列缺失则整对回退** `StockDimensionMapper.FromStockType(StockType)`。避免未回填存量行出现「一半新维度 + 一半兜底值」的半迁移状态；也已回填的 D3 bonded 质量类库存以双维度为准（单值 StockType 无法表达保税不良品）。
+- **后端读取点**（均输出 `StockStatus`/`CustomsStatus`，保留 `StockType` 兼容字段）：库存列表 `GetListAsync`、低库存 `GetLowStockAsync`、跨境总览 `CrossBorderStockService.GetRowsAsync`、商品详情 `ProductStockDetail`、库存台账（`WmsBondedLedger` 加 `[NotMapped]` 计算属性，按 `StockType + CustomsRegime` 派生，符合 D3 口径）。在途补行（头程/调拨）无双维度列，按单值派生。
+- **筛选**：新增可选 `stockStatus`/`customsStatus` 查询参数（列表 + 跨境视图），旧 `stockType` 筛选行为完全不变；`MatchesLegacyFilter` 用回推单值保证过渡期语义一致。
+- **未触碰（按计划留待后续）**：分账键（`StockLedgerService.FindAsync`）、按 StockType 的分组粒度、写入路径、`StockType` 字段本身——分别属 3.3/3.4 范围。`WmsBondedLedger` 等单据实体未加双维度列（快照属性，非分账键）。
+- **前端**：库存/跨境库存/库存流水三页的「库存属性」列改为展示「质量 · 监管」双维度（如「不良 · 保税」），缺字段旧数据回退单值标签；列表/跨境页加质量状态、监管状态两个筛选下拉；types 增加双维度字段与标签常量，`stockType` 保留兼容。
+- **迁移验证**：新增 `StockDimensionReadMigrationTests` 8 例——raw SQL 制造 `(StockType=defect)` 与 `(StockStatus=inspect, CustomsStatus=bonded)` 不一致，断言列表/低库存/跨境/详情四个读取点取双维度列；覆盖未回填整对回退、新维度筛选与旧筛选并存、台账按监管方式派生、兼容筛选匹配。
+- 实测：新增 8 例，WMS 全量 **443/443** 通过；前端 `vue-tsc` 通过。

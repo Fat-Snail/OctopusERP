@@ -10,7 +10,8 @@ function unwrap<T>(res: { data: ApiResponse<T> }): T {
 }
 
 export async function getCrossBorderStock(params: {
-  countryCode?: string; warehouseType?: string; stockType?: string; keyword?: string
+  countryCode?: string; warehouseType?: string; stockType?: string
+  stockStatus?: string; customsStatus?: string; keyword?: string
 }): Promise<{ rows: CrossBorderStockRow[]; total: number }> {
   return unwrap(await http.get<ApiResponse<{ rows: CrossBorderStockRow[]; total: number }>>('/cross-border-view', { params }))
 }

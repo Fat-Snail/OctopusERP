@@ -36,6 +36,13 @@ public static class StockStatuses
         string.IsNullOrWhiteSpace(status) ? Available : status.Trim().ToLowerInvariant();
 
     public static bool IsValid(string? status) => All.Contains(Normalize(status));
+
+    /// <summary>
+    /// 是否为「已落库的有效列值」。Normalize 会把空值兜底为 available，
+    /// 但空列代表「尚未回填」而非 available——3.2 读取口径据此判断是否回退 StockType。
+    /// </summary>
+    public static bool IsPersisted(string? status) =>
+        !string.IsNullOrWhiteSpace(status) && All.Contains(status!.Trim());
 }
 
 /// <summary>
@@ -58,6 +65,12 @@ public static class CustomsStatuses
         string.IsNullOrWhiteSpace(status) ? None : status.Trim().ToLowerInvariant();
 
     public static bool IsValid(string? status) => All.Contains(Normalize(status));
+
+    /// <summary>
+    /// 是否为「已落库的有效列值」。空列代表尚未回填，读取时须回退 StockType 派生。
+    /// </summary>
+    public static bool IsPersisted(string? status) =>
+        !string.IsNullOrWhiteSpace(status) && All.Contains(status!.Trim());
 
     /// <summary>
     /// 保税类海关监管方式。仓库 CustomsRegime 命中这些值时，
@@ -135,4 +148,45 @@ public static class StockDimensionMapper
 
     private static string InferCustoms(string? regime) =>
         CustomsStatuses.IsBondedRegime(regime) ? CustomsStatuses.Bonded : CustomsStatuses.None;
+}
+
+/// <summary>
+/// 阶段 3.2：库存读取点的统一双维度口径。
+///
+/// 过渡期 WmsInventory 同时存在 StockType（权威写入源）与 StockStatus/CustomsStatus（派生列）。
+/// 读取规则：**两列都已回填时才采用双维度列；任一列缺失则整对回退 StockType 派生**。
+/// 这样既让已回填记录（尤其 D3 按仓库监管方式推断的 bonded 质量类库存）以双维度为准，
+/// 又不会让未回填的存量行出现「一半维度是旧值、一半是兜底值」的半迁移状态。
+///
+/// 写入侧、筛选参数与分账键在 3.2 保持不变（仍走 StockType）；读取侧逐点迁到本口径，
+/// 分账键切换与 StockType 删除分别在 3.3 / 3.4 单独排期。
+/// </summary>
+public static class StockDimensionReader
+{
+    /// <summary>读取有效双维度：双维度列均有效则采用，否则从 StockType 派生。</summary>
+    public static (string StockStatus, string CustomsStatus) Read(
+        string? stockType, string? stockStatus, string? customsStatus)
+    {
+        if (StockStatuses.IsPersisted(stockStatus) && CustomsStatuses.IsPersisted(customsStatus))
+            return (StockStatuses.Normalize(stockStatus), CustomsStatuses.Normalize(customsStatus));
+        return StockDimensionMapper.FromStockType(stockType);
+    }
+
+    /// <summary>从实现 IStockTyped 的实体读取（当前为 WmsInventory）。</summary>
+    public static (string StockStatus, string CustomsStatus) Read(IStockTyped entity) =>
+        Read(entity.StockType, entity.StockStatus, entity.CustomsStatus);
+
+    /// <summary>
+    /// 旧 stockType 筛选值是否命中该双维度。用 ToStockType 回推单值比较，
+    /// 保证 3.2 过渡期既有 bonded / defect 等筛选参数行为不变；unknown 非法值不命中。
+    /// </summary>
+    public static bool MatchesLegacyFilter(string? stockTypeFilter, string stockStatus, string customsStatus)
+    {
+        if (string.IsNullOrWhiteSpace(stockTypeFilter)) return true;
+        var filter = StockTypes.Normalize(stockTypeFilter);
+        if (!StockTypes.IsValid(filter)) return false;
+        return string.Equals(
+            StockDimensionMapper.ToStockType(stockStatus, customsStatus), filter,
+            StringComparison.OrdinalIgnoreCase);
+    }
 }

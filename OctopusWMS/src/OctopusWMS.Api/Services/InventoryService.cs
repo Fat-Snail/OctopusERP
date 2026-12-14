@@ -5,7 +5,8 @@ namespace OctopusWMS.Api.Services;
 
 public class InventoryService(WmsDbContext db, StockLedgerService ledger)
 {
-    public async Task<object> GetListAsync(long? warehouseId, string? keyword, int pageNum, int pageSize, string? stockType = null)
+    public async Task<object> GetListAsync(long? warehouseId, string? keyword, int pageNum, int pageSize,
+        string? stockType = null, string? stockStatus = null, string? customsStatus = null)
     {
         // 列表页需要仓库名/SKU/占用/可用量，实体本身没有这些字段，必须投影成前端契约 DTO。
         var q = from inv in db.Inventories
@@ -14,17 +15,28 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                 select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName };
         if (warehouseId.HasValue)
             q = q.Where(x => x.Inv.WarehouseId == warehouseId.Value);
+        // 旧 stockType 筛选保持兼容（3.2 不改筛选口径）；新维度筛选按需叠加。
         if (!string.IsNullOrWhiteSpace(stockType))
             q = q.Where(x => x.Inv.StockType == StockTypes.Normalize(stockType));
+        if (!string.IsNullOrWhiteSpace(stockStatus))
+            q = q.Where(x => x.Inv.StockStatus == StockStatuses.Normalize(stockStatus));
+        if (!string.IsNullOrWhiteSpace(customsStatus))
+            q = q.Where(x => x.Inv.CustomsStatus == CustomsStatuses.Normalize(customsStatus));
         if (!string.IsNullOrWhiteSpace(keyword))
             q = q.Where(x => x.Inv.ProductName.Contains(keyword)
                           || (x.Inv.ProductCode != null && x.Inv.ProductCode.Contains(keyword))
                           || x.WarehouseName.Contains(keyword));
 
         var total = await q.CountAsync();
-        var list = await q.OrderByDescending(x => x.Inv.UpdatedAt)
+        // 分页在数据库完成，投影到内存后再用统一口径派生双维度（EF 无法翻译自定义方法）。
+        var page = await q.OrderByDescending(x => x.Inv.UpdatedAt)
             .Skip((pageNum - 1) * pageSize).Take(pageSize)
-            .Select(x => new InventoryListItem
+            .Select(x => new { x.Inv, x.WarehouseName })
+            .ToListAsync();
+        var list = page.Select(x =>
+        {
+            var (quality, customs) = StockDimensionReader.Read(x.Inv);
+            return new InventoryListItem
             {
                 InventoryId = x.Inv.InventoryId,
                 WarehouseId = x.Inv.WarehouseId,
@@ -33,14 +45,16 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                 ProductName = x.Inv.ProductName,
                 Sku = x.Inv.ProductCode,
                 StockType = x.Inv.StockType,
+                StockStatus = quality,
+                CustomsStatus = customs,
                 Quantity = x.Inv.Quantity,
                 ReservedQuantity = x.Inv.LockedQuantity,
                 AvailableQuantity = x.Inv.Quantity - x.Inv.LockedQuantity,
                 Unit = x.Inv.Unit,
                 SafetyStock = x.Inv.SafetyStock,
                 UpdatedAt = x.Inv.UpdatedAt,
-            })
-            .ToListAsync();
+            };
+        }).ToList();
         return new { rows = list, total };
     }
 
@@ -53,26 +67,36 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
         return new { warehouseCount, skuCount, totalQty, lowStockCount };
     }
 
-    public async Task<List<InventoryListItem>> GetLowStockAsync() =>
-        await (from inv in db.Inventories.Where(x => x.Quantity <= x.SafetyStock)
-               join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
-               from wh in whs.DefaultIfEmpty()
-               select new InventoryListItem
-               {
-                   InventoryId = inv.InventoryId,
-                   WarehouseId = inv.WarehouseId,
-                   WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
-                   PlmProductId = inv.PlmProductId,
-                   ProductName = inv.ProductName,
-                   Sku = inv.ProductCode,
-                   StockType = inv.StockType,
-                   Quantity = inv.Quantity,
-                   ReservedQuantity = inv.LockedQuantity,
-                   AvailableQuantity = inv.Quantity - inv.LockedQuantity,
-                   Unit = inv.Unit,
-                   SafetyStock = inv.SafetyStock,
-                   UpdatedAt = inv.UpdatedAt,
-               }).ToListAsync();
+    public async Task<List<InventoryListItem>> GetLowStockAsync()
+    {
+        var rows = await (from inv in db.Inventories.Where(x => x.Quantity <= x.SafetyStock)
+                          join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
+                          from wh in whs.DefaultIfEmpty()
+                          select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName })
+                         .ToListAsync();
+        return rows.Select(x =>
+        {
+            var (quality, customs) = StockDimensionReader.Read(x.Inv);
+            return new InventoryListItem
+            {
+                InventoryId = x.Inv.InventoryId,
+                WarehouseId = x.Inv.WarehouseId,
+                WarehouseName = x.WarehouseName,
+                PlmProductId = x.Inv.PlmProductId,
+                ProductName = x.Inv.ProductName,
+                Sku = x.Inv.ProductCode,
+                StockType = x.Inv.StockType,
+                StockStatus = quality,
+                CustomsStatus = customs,
+                Quantity = x.Inv.Quantity,
+                ReservedQuantity = x.Inv.LockedQuantity,
+                AvailableQuantity = x.Inv.Quantity - x.Inv.LockedQuantity,
+                Unit = x.Inv.Unit,
+                SafetyStock = x.Inv.SafetyStock,
+                UpdatedAt = x.Inv.UpdatedAt,
+            };
+        }).ToList();
+    }
 
     public async Task<WmsInventory?> AdjustAsync(long inventoryId, decimal delta, string reason)
     {
@@ -165,16 +189,21 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                                  inv.InventoryId, inv.WarehouseId,
                                  WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
                                  CountryCode = wh == null ? string.Empty : wh.CountryCode,
-                                 inv.StockType, inv.Quantity, inv.LockedQuantity,
+                                 inv.StockType, inv.StockStatus, inv.CustomsStatus,
+                                 inv.Quantity, inv.LockedQuantity,
                                  inv.SafetyStock, SkuCodeFallback = (string?)inv.ProductCode,
                                  inv.FirstReceivedAt, inv.LastReceivedAt, inv.LastMoveAt, inv.UpdatedAt,
                              }).ToListAsync();
 
-        var details = invRows.Select(x => new ProductStockDetail(
-            x.WarehouseId, x.WarehouseName, x.CountryCode ?? string.Empty, x.StockType,
-            x.SkuCodeFallback ?? string.Empty,
-            x.Quantity, x.LockedQuantity, x.Quantity - x.LockedQuantity, 0m,
-            x.SafetyStock, AgeBucket(x.FirstReceivedAt ?? x.UpdatedAt))).ToList();
+        var details = invRows.Select(x =>
+        {
+            var (quality, customs) = StockDimensionReader.Read(x.StockType, x.StockStatus, x.CustomsStatus);
+            return new ProductStockDetail(
+                x.WarehouseId, x.WarehouseName, x.CountryCode ?? string.Empty, x.StockType,
+                x.SkuCodeFallback ?? string.Empty,
+                x.Quantity, x.LockedQuantity, x.Quantity - x.LockedQuantity, 0m,
+                x.SafetyStock, AgeBucket(x.FirstReceivedAt ?? x.UpdatedAt), quality, customs);
+        }).ToList();
 
         // 头程在途：按目的仓归集（头程明细按 PLM 商品维度关联）
         var headwayInTransit = await (from h in db.HeadwayShipments
@@ -199,8 +228,9 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
             var row = details.FirstOrDefault(x => x.WarehouseId == t.WarehouseId && x.StockType == type);
             if (row is null)
             {
+                var (quality, customs) = StockDimensionMapper.FromStockType(type);
                 row = new ProductStockDetail(t.WarehouseId, t.WarehouseName, t.CountryCode ?? string.Empty,
-                    type, string.Empty, 0, 0, 0, 0, 0, "无库存记录");
+                    type, string.Empty, 0, 0, 0, 0, 0, "无库存记录", quality, customs);
                 details.Add(row);
             }
             var idx = details.IndexOf(row);
@@ -225,8 +255,9 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
             var row = details.FirstOrDefault(x => x.WarehouseId == t.WarehouseId && x.StockType == type);
             if (row is null)
             {
+                var (quality, customs) = StockDimensionMapper.FromStockType(type);
                 row = new ProductStockDetail(t.WarehouseId, t.WarehouseName, t.CountryCode ?? string.Empty,
-                    type, string.Empty, 0, 0, 0, 0, 0, "无库存记录");
+                    type, string.Empty, 0, 0, 0, 0, 0, "无库存记录", quality, customs);
                 details.Add(row);
             }
             var idx = details.IndexOf(row);
@@ -256,6 +287,10 @@ public record InventoryListItem
     public string ProductName { get; set; } = string.Empty;
     public string? Sku { get; set; }
     public string StockType { get; set; } = StockTypes.DutyPaid;
+    /// <summary>阶段 3.2：质量/可用状态（读取口径见 StockDimensionReader）。</summary>
+    public string StockStatus { get; set; } = StockStatuses.Available;
+    /// <summary>阶段 3.2：海关监管状态。</summary>
+    public string CustomsStatus { get; set; } = CustomsStatuses.DutyPaid;
     public decimal Quantity { get; set; }
     public decimal ReservedQuantity { get; set; }
     public decimal AvailableQuantity { get; set; }
@@ -285,7 +320,9 @@ public record ProductStockDetail(
     decimal AvailableQty,
     decimal InTransitQty,
     decimal SafetyStock,
-    string AgeBucket);
+    string AgeBucket,
+    string StockStatus = StockStatuses.Available,
+    string CustomsStatus = CustomsStatuses.DutyPaid);
 
 /// <summary>内部接口：单条库存行快照（供零售商城定位与增量冻结）。</summary>
 public record WmsInventoryRow(

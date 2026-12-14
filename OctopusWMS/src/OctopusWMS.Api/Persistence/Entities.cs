@@ -76,6 +76,13 @@ public class WmsBondedLedger
     public DateTime CreatedAt { get; set; }
 
     public WmsInventory? Inventory { get; set; }
+
+    // 阶段 3.2：台账为历史快照，无独立双维度列。读取时按 StockType + 仓库监管方式派生，
+    // 与 D3 回填口径一致；[NotMapped] 不落库、不参与 SaveChanges 派生，写入侧零改动。
+    [NotMapped]
+    public string StockStatus => StockDimensionMapper.FromStockType(StockType, CustomsRegime).StockStatus;
+    [NotMapped]
+    public string CustomsStatus => StockDimensionMapper.FromStockType(StockType, CustomsRegime).CustomsStatus;
 }
 
 /// <summary>CB-10 ASN 预约到货单：到港预约 → 生成入库 → 差异核对 → 确认后过账。</summary>

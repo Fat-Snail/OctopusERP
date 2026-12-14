@@ -6,7 +6,9 @@ namespace OctopusWMS.Api.Services;
 public record CrossBorderStockRow(
     string CountryCode, long WarehouseId, string WarehouseName, string WarehouseType,
     long OwnerId, string StockType, decimal AvailableQty, decimal LockedQty,
-    decimal InTransitQty, decimal TotalQty);
+    decimal InTransitQty, decimal TotalQty,
+    string StockStatus = StockStatuses.Available,
+    string CustomsStatus = CustomsStatuses.DutyPaid);
 
 /// <summary>
 /// CB-13 多仓统一库存视图：按 国家 + 仓 + 货主 + StockType 汇总，
@@ -14,7 +16,8 @@ public record CrossBorderStockRow(
 /// </summary>
 public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
 {
-    public async Task<List<CrossBorderStockRow>> GetRowsAsync(string? countryCode, string? warehouseType, string? stockType, string? keyword)
+    public async Task<List<CrossBorderStockRow>> GetRowsAsync(string? countryCode, string? warehouseType, string? stockType,
+        string? keyword, string? stockStatus = null, string? customsStatus = null)
     {
         // CB-40：按当前用户数据权限过滤货主（未配置 scope 时 null = 不限制）
         var allowedOwners = await scope.GetAllowedOwnerIdsAsync();
@@ -27,21 +30,38 @@ public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
             invQuery = invQuery.Where(x => x.Wh.CountryCode == countryCode.Trim().ToUpperInvariant());
         if (!string.IsNullOrWhiteSpace(warehouseType))
             invQuery = invQuery.Where(x => x.Wh.WarehouseType == warehouseType.Trim().ToLowerInvariant());
+        // 旧 stockType 筛选保持兼容；新维度筛选按需叠加。
         if (!string.IsNullOrWhiteSpace(stockType))
             invQuery = invQuery.Where(x => x.Inv.StockType == StockTypes.Normalize(stockType));
+        if (!string.IsNullOrWhiteSpace(stockStatus))
+            invQuery = invQuery.Where(x => x.Inv.StockStatus == StockStatuses.Normalize(stockStatus));
+        if (!string.IsNullOrWhiteSpace(customsStatus))
+            invQuery = invQuery.Where(x => x.Inv.CustomsStatus == CustomsStatuses.Normalize(customsStatus));
         if (!string.IsNullOrWhiteSpace(keyword))
             invQuery = invQuery.Where(x => x.Wh.WarehouseName.Contains(keyword)
                                         || x.Inv.ProductName.Contains(keyword)
                                         || (x.Inv.ProductCode != null && x.Inv.ProductCode.Contains(keyword)));
 
-        var grouped = await invQuery
+        // 阶段 3.2：仍按 StockType 分组（复合分账键切换在 3.3），但双维度字段走统一读取口径。
+        // 同一 StockType 分组内派生值取代表性行（同源 StockType 且回填规则一致）。
+        var aggregates = await invQuery
             .GroupBy(x => new { x.Wh.CountryCode, x.Wh.WarehouseId, x.Wh.WarehouseName, x.Wh.WarehouseType, Owner = x.Inv.OwnerId ?? 0, x.Inv.StockType })
-            .Select(g => new CrossBorderStockRow(
-                g.Key.CountryCode ?? "", g.Key.WarehouseId, g.Key.WarehouseName, g.Key.WarehouseType ?? "",
-                g.Key.Owner, g.Key.StockType,
-                g.Sum(x => x.Inv.Quantity - x.Inv.LockedQuantity),
-                g.Sum(x => x.Inv.LockedQuantity), 0, 0))
+            .Select(g => new
+            {
+                Key = g.Key,
+                AvailableQty = g.Sum(x => x.Inv.Quantity - x.Inv.LockedQuantity),
+                LockedQty = g.Sum(x => x.Inv.LockedQuantity),
+                StockStatus = g.Select(x => x.Inv.StockStatus).FirstOrDefault() ?? "",
+                CustomsStatus = g.Select(x => x.Inv.CustomsStatus).FirstOrDefault() ?? "",
+            })
             .ToListAsync();
+        var rows = aggregates.Select(g =>
+        {
+            var (quality, customs) = StockDimensionReader.Read(g.Key.StockType, g.StockStatus, g.CustomsStatus);
+            return new CrossBorderStockRow(
+                g.Key.CountryCode ?? "", g.Key.WarehouseId, g.Key.WarehouseName, g.Key.WarehouseType ?? "",
+                g.Key.Owner, g.Key.StockType, g.AvailableQty, g.LockedQty, 0, 0, quality, customs);
+        }).ToList();
 
         // 头程已发运未收货的数量，按目的仓 + 头程单自身库存属性归属；不计入可售。
         // FIX-09：头程单 StockType 为权威来源，不再靠关联 ASN 反推。
@@ -58,55 +78,63 @@ public class CrossBorderStockService(WmsDbContext db, DataScopeService scope)
             // FIX-09：未声明的头程属性归为 unknown，绝不默认完税；
             // 统一走 StockTypes.NormalizeForHeadway，避免与 InventoryService 出现双口径。
             var type = StockTypes.NormalizeForHeadway(t.StockType);
-            var row = grouped.FirstOrDefault(x => x.WarehouseId == t.DestinationWarehouseId && x.StockType == type);
+            var row = rows.FirstOrDefault(x => x.WarehouseId == t.DestinationWarehouseId && x.StockType == type);
             if (row is null)
             {
                 var wh = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseId == t.DestinationWarehouseId);
                 if (wh is null) continue;
+                var (quality, customs) = StockDimensionMapper.FromStockType(type);
                 row = new CrossBorderStockRow(wh.CountryCode ?? "", wh.WarehouseId, wh.WarehouseName,
-                    wh.WarehouseType ?? "", 0, type, 0, 0, 0, 0);
-                grouped.Add(row);
+                    wh.WarehouseType ?? "", 0, type, 0, 0, 0, 0, quality, customs);
+                rows.Add(row);
             }
-            var idx = grouped.IndexOf(row);
-            grouped[idx] = row with { InTransitQty = row.InTransitQty + t.Quantity };
+            var idx = rows.IndexOf(row);
+            rows[idx] = row with { InTransitQty = row.InTransitQty + t.Quantity };
         }
 
         foreach (var t in transferInTransit)
         {
             var type = StockTypes.Normalize(t.StockType);
-            var row = grouped.FirstOrDefault(x => x.WarehouseId == t.ToWarehouseId && x.StockType == type);
+            var row = rows.FirstOrDefault(x => x.WarehouseId == t.ToWarehouseId && x.StockType == type);
             if (row is null)
             {
                 var wh = await db.Warehouses.FirstOrDefaultAsync(x => x.WarehouseId == t.ToWarehouseId);
                 if (wh is null) continue;
+                var (quality, customs) = StockDimensionMapper.FromStockType(type);
                 row = new CrossBorderStockRow(wh.CountryCode ?? "", wh.WarehouseId, wh.WarehouseName,
-                    wh.WarehouseType ?? "", 0, type, 0, 0, 0, 0);
-                grouped.Add(row);
+                    wh.WarehouseType ?? "", 0, type, 0, 0, 0, 0, quality, customs);
+                rows.Add(row);
             }
-            var idx = grouped.IndexOf(row);
-            grouped[idx] = row with { InTransitQty = row.InTransitQty + t.Quantity };
+            var idx = rows.IndexOf(row);
+            rows[idx] = row with { InTransitQty = row.InTransitQty + t.Quantity };
         }
 
-        for (var i = 0; i < grouped.Count; i++)
-            grouped[i] = grouped[i] with
+        for (var i = 0; i < rows.Count; i++)
+            rows[i] = rows[i] with
             {
-                TotalQty = grouped[i].AvailableQty + grouped[i].LockedQty + grouped[i].InTransitQty,
+                TotalQty = rows[i].AvailableQty + rows[i].LockedQty + rows[i].InTransitQty,
             };
 
         // 在途行是后补进来的，筛选条件必须在最终集合上再应用一次。
-        var result = grouped.AsEnumerable();
+        // 新维度同样在这里对在途补行生效（它们无双维度列，已按单值派生）。
+        var result = rows.AsEnumerable();
         if (!string.IsNullOrWhiteSpace(countryCode))
             result = result.Where(x => x.CountryCode == countryCode.Trim().ToUpperInvariant());
         if (!string.IsNullOrWhiteSpace(warehouseType))
             result = result.Where(x => x.WarehouseType == warehouseType.Trim().ToLowerInvariant());
         if (!string.IsNullOrWhiteSpace(stockType))
             result = result.Where(x => x.StockType == StockTypes.Normalize(stockType));
+        if (!string.IsNullOrWhiteSpace(stockStatus))
+            result = result.Where(x => x.StockStatus == StockStatuses.Normalize(stockStatus));
+        if (!string.IsNullOrWhiteSpace(customsStatus))
+            result = result.Where(x => x.CustomsStatus == CustomsStatuses.Normalize(customsStatus));
         return result.OrderBy(x => x.CountryCode).ThenBy(x => x.WarehouseId).ThenBy(x => x.StockType).ToList();
     }
 
-    public async Task<object> GetViewAsync(string? countryCode, string? warehouseType, string? stockType, string? keyword)
+    public async Task<object> GetViewAsync(string? countryCode, string? warehouseType, string? stockType, string? keyword,
+        string? stockStatus = null, string? customsStatus = null)
     {
-        var finalRows = await GetRowsAsync(countryCode, warehouseType, stockType, keyword);
+        var finalRows = await GetRowsAsync(countryCode, warehouseType, stockType, keyword, stockStatus, customsStatus);
         return new { rows = finalRows, total = finalRows.Count };
     }
 }
