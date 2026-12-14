@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OctopusCommon.Seeding;
 using System.Data;
 
 namespace OctopusCRM.Api.Persistence;
@@ -21,6 +22,37 @@ public static class CrmDbSeeder
         BindPortalCustomers(db);
         // P16：客服消息/文档演示种子（幂等）
         SeedPortalContent(db);
+        // 易潮玩演示：带类型标签的下游经销体系（幂等，从共享契约取值）
+        SeedCompanyProfileCustomers(db);
+    }
+
+    /// <summary>
+    /// 易潮玩下游客户（DEMO_COMPANY_PROFILE.md 契约）：客户/代理商/加盟商三类。
+    /// 幂等：以 CustomerCode（CUS-EY-）判定；独立编号段不碰 CUS-20260101-*/CUS-GARM-* 断言。
+    /// </summary>
+    public static void SeedCompanyProfileCustomers(CrmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var added = false;
+        foreach (var (code, name, type, level) in DemoCompanyProfile.Customers)
+        {
+            if (db.Customers.Any(c => c.CustomerCode == code)) continue;
+            db.Customers.Add(new CrmCustomer
+            {
+                CustomerCode = code,
+                CustomerName = name,
+                CustomerType = type,
+                IndustryType = "潮玩零售",
+                Level = level,
+                Status = "active",
+                Remark = $"易潮玩经销体系·{DemoCompanyProfile.CustomerTypes.Normalize(type)}",
+                CreatedBy = 1,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            added = true;
+        }
+        if (added) db.SaveChanges();
     }
 
     /// <summary>客户门户客服消息与文档种子（幂等，以 Count==0 为 gate）。</summary>
@@ -69,6 +101,14 @@ public static class CrmDbSeeder
                 cmd.CommandText = "ALTER TABLE crm_customer ADD COLUMN UmcUserId INTEGER NULL";
                 cmd.ExecuteNonQuery();
                 Console.WriteLine("[CrmDbSeeder] 列级自愈：crm_customer.UmcUserId 已补齐");
+            }
+            // 易潮玩演示：客户类型（DEMO_COMPANY_PROFILE.md）
+            if (!ColumnExists(conn, "crm_customer", "CustomerType"))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "ALTER TABLE crm_customer ADD COLUMN CustomerType TEXT NULL";
+                cmd.ExecuteNonQuery();
+                Console.WriteLine("[CrmDbSeeder] 列级自愈：crm_customer.CustomerType 已补齐");
             }
             // 合同物流字段（P16）：发货运单号/承运商
             if (TableExists(conn, "crm_contract"))

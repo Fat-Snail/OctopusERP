@@ -1,5 +1,12 @@
 export type CustomerLevel = 'A' | 'B' | 'C'
 export type CustomerStatus = 'active' | 'prospect' | 'inactive'
+export type CustomerType = 'customer' | 'agent' | 'franchisee'
+
+export const customerTypeLabel: Record<CustomerType, string> = {
+  customer: '客户',
+  agent: '代理商',
+  franchisee: '加盟商',
+}
 
 export interface ContactRow {
   contactId: number
@@ -15,6 +22,7 @@ export interface CustomerListRow {
   customerCode: string
   customerName: string
   industryType: string | null
+  customerType: CustomerType | null
   level: CustomerLevel
   status: CustomerStatus
   createdAt: string

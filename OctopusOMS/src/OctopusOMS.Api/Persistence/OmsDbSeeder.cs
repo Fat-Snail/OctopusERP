@@ -84,6 +84,45 @@ public static class OmsDbSeeder
         SeedCrossBorderDemo(db);
         // E2E-DEMO：PLM→OMS→WMS→FIN 端到端场景订单，按 ExternalOrderNo 业务键幂等。
         SeedLinkedScenarioDemo(db);
+        // 易潮玩演示：电商渠道与店铺（DEMO_COMPANY_PROFILE.md 契约，按业务键幂等）。
+        SeedCompanyProfileShops(db);
+    }
+
+    /// <summary>
+    /// 易潮玩电商渠道与店铺（DEMO_COMPANY_PROFILE.md 契约）。
+    /// 幂等：渠道按 ChannelCode、店铺按 ShopCode 判定；独立 EY- 编号段，复用既有 DOUYIN/AMAZON/SHOPIFY。
+    /// 存量库也能补种（在 if(!Channels.Any()) 块之外调用）。
+    /// </summary>
+    public static void SeedCompanyProfileShops(OmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var added = false;
+
+        foreach (var (code, name, type) in DemoCompanyProfile.Channels)
+        {
+            if (db.Channels.Any(c => c.ChannelCode == code)) continue;
+            db.Channels.Add(new OmsChannel
+            {
+                ChannelCode = code, ChannelName = name, ChannelType = type,
+                Status = "active", CreatedAt = now,
+                Remark = type == DemoCompanyProfile.ChannelTypePromotion ? "易潮玩内容推广渠道（不直接产生订单）" : null,
+            });
+            added = true;
+        }
+        if (added) db.SaveChanges();
+
+        foreach (var (shopCode, channelCode, shopName, region, currency) in DemoCompanyProfile.Shops)
+        {
+            if (db.Shops.Any(s => s.ShopCode == shopCode)) continue;
+            var channel = db.Channels.First(c => c.ChannelCode == channelCode);
+            db.Shops.Add(new OmsShop
+            {
+                ChannelId = channel.ChannelId, ShopCode = shopCode, ShopName = shopName,
+                Region = region, Currency = currency, Status = "active", CreatedAt = now,
+            });
+            added = true;
+        }
+        if (added) db.SaveChanges();
     }
 
     /// <summary>

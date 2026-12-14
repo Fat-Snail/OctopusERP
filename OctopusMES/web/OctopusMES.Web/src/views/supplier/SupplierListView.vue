@@ -13,7 +13,8 @@ import type { ColumnVisibilityState } from '@tanstack/vue-table'
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
 import { getSupplierList, createSupplier, deleteSupplier } from '@/api/supplier'
-import type { SupplierListRow, CreateSupplierRequest, SupplierLevel, SupplierStatus } from '@/api/supplier/types'
+import type { SupplierListRow, CreateSupplierRequest, SupplierLevel, SupplierStatus, SupplierCategory } from '@/api/supplier/types'
+import { categoryLabel } from '@/api/supplier/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 
 import { useMesPermsStore } from '@/store/modules/mesPerms'
@@ -56,12 +57,13 @@ function reset() { keyword.value = ''; levelFilter.value = ''; statusFilter.valu
 
 onMounted(loadData)
 
-const STORAGE_KEY = 'mes-supplier-list-cols-v1'
+const STORAGE_KEY = 'mes-supplier-list-cols-v2'
 interface ColDef { key: string; label: string; defaultOn: boolean }
 const ALL_COL_DEFS: ColDef[] = [
   { key: 'supplierCode',  label: '供应商编码', defaultOn: true },
   { key: 'contactPerson', label: '联系人',     defaultOn: false },
   { key: 'contactPhone',  label: '联系电话',   defaultOn: false },
+  { key: 'category',      label: '供应品类',   defaultOn: true },
   { key: 'level',         label: '等级',       defaultOn: true },
   { key: 'status',        label: '状态',       defaultOn: true },
 ]
@@ -123,6 +125,14 @@ const columns = columnHelper.columns([
     id: 'contactPhone',
     header: '联系电话',
     cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, maskPhone(info.getValue() as string | null, perms.canViewSensitive)),
+  }),
+  columnHelper.accessor('category', {
+    id: 'category',
+    header: '供应品类',
+    cell: info => {
+      const c = info.getValue() as SupplierCategory | null
+      return h('span', { class: 'text-[11px] text-muted-foreground' }, c ? categoryLabel[c] ?? c : '—')
+    },
   }),
   columnHelper.accessor('level', {
     id: 'level',

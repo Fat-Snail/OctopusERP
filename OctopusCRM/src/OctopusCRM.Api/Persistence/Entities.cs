@@ -23,6 +23,8 @@ public class CrmCustomer
     public string CustomerCode { get; set; } = string.Empty;
     public string CustomerName { get; set; } = string.Empty;
     public string? IndustryType { get; set; }
+    /// <summary>客户类型（customer/agent/franchisee），见 DemoCompanyProfile.CustomerTypes。</summary>
+    public string? CustomerType { get; set; }
     public string Level { get; set; } = "C";
     public string Status { get; set; } = "prospect";
     public string? Address { get; set; }

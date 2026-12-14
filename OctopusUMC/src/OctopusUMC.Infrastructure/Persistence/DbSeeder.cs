@@ -1,4 +1,5 @@
 using OctopusUMC.Core.Domain.Entities;
+using OctopusCommon.Seeding;
 
 namespace OctopusUMC.Infrastructure.Persistence;
 
@@ -14,6 +15,9 @@ public static class DbSeeder
 
         // 服装行业身份种子：幂等(以 DeptId=100 为 marker)，每次启动都尝试补齐
         SeedGarmentIdentity(context);
+
+        // 易尤集团/易潮玩组织种子：幂等(以 DeptId=500 为 marker)，从共享契约取值
+        SeedCompanyProfileDepts(context);
 
         // 历史库修复：SystemCode 列是 P0 新增的，旧行在自愈时被填成 ''（空串），
         // 而 my-routes 按 SystemCode='umc' 过滤，会导致超管菜单全部消失。
@@ -311,6 +315,28 @@ public static class DbSeeder
                 context.RoleMenus.Add(new RoleMenu { RoleId = roleId, MenuId = menuId });
 
         // SaveChanges 第二批（关联表）
+        context.SaveChanges();
+    }
+
+    /// <summary>
+    /// 易尤集团 → 易潮玩组织架构（DEMO_COMPANY_PROFILE.md 契约）。
+    /// 幂等：根节点 DeptId=500 存在即跳过；独立 ID 段 500+ 避开既有 1-11/100-107。
+    /// 只加部门，不改既有公司/人员归属，零破坏。
+    /// </summary>
+    public static void SeedCompanyProfileDepts(ApplicationDbContext context)
+    {
+        const long markerId = 500; // 易尤集团根节点
+        if (context.Depts.Any(d => d.DeptId == markerId)) return;
+
+        var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var (id, parentId, name, order) in DemoCompanyProfile.Departments)
+        {
+            context.Depts.Add(new Dept
+            {
+                DeptId = id, ParentId = parentId, DeptName = name,
+                OrderNum = order, Status = 1, CreateTime = baseTime
+            });
+        }
         context.SaveChanges();
     }
 

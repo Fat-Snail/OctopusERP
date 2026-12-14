@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using OctopusCommon.Seeding;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Text.Json;
@@ -41,6 +42,35 @@ public static class MesDbSeeder
         BindPortalSuppliers(db);
         // P16：供应商门户报价/资质演示种子（幂等）
         SeedPortalContent(db);
+        // 易潮玩演示：带品类标签的上游供应商（幂等，从共享契约取值）
+        SeedCompanyProfileSuppliers(db);
+    }
+
+    /// <summary>
+    /// 易潮玩上游供应商（DEMO_COMPANY_PROFILE.md 契约）：包装/半成品/贴纸三类。
+    /// 幂等：以 SupplierCode（SUP-EY-）判定，存在即跳过；独立编号段不碰 SUP-001~004 断言。
+    /// </summary>
+    public static void SeedCompanyProfileSuppliers(MesDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var added = false;
+        foreach (var (code, name, category) in DemoCompanyProfile.Suppliers)
+        {
+            if (db.Suppliers.Any(s => s.SupplierCode == code)) continue;
+            db.Suppliers.Add(new MesSupplier
+            {
+                SupplierCode = code,
+                SupplierName = name,
+                Category = category,
+                ContactName = "业务联系人",
+                Status = "active",
+                Level = 3,
+                Remark = $"易潮玩上游供应商·{DemoCompanyProfile.SupplierCategories.Normalize(category)}",
+                CreatedAt = now,
+            });
+            added = true;
+        }
+        if (added) db.SaveChanges();
     }
 
     /// <summary>供应商门户询价/资质种子（幂等，以各表 Count==0 为 gate）。</summary>
@@ -491,6 +521,8 @@ public static class MesDbSeeder
             {
                 // P16 门户身份绑定：供应商档案绑定 UMC 用户 sub
                 ("mes_supplier", "UmcUserId",                "INTEGER NULL"),
+                // 易潮玩演示：供应品类（DEMO_COMPANY_PROFILE.md）
+                ("mes_supplier", "Category",                 "TEXT NULL"),
 
                 // mes_garment_team 新增列
                 ("mes_garment_team", "LeaderUmcUserId",      "INTEGER NULL"),

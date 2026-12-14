@@ -27,6 +27,8 @@ public class MesSupplier
     public string? Address { get; set; }
     public string? BankAccount { get; set; }
     public string? TaxNumber { get; set; }
+    /// <summary>供应品类（packaging/semi_finished/sticker），见 DemoCompanyProfile.SupplierCategories。</summary>
+    public string? Category { get; set; }
     public string Status { get; set; } = "active";
     public int Level { get; set; } = 3;
     public string? Remark { get; set; }
