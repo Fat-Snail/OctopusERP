@@ -8,6 +8,7 @@ public class CrmDbContext : DbContext
 
     public DbSet<CrmSyncUser> SyncUsers => Set<CrmSyncUser>();
     public DbSet<CrmCustomer> Customers => Set<CrmCustomer>();
+    public DbSet<CrmLead> Leads => Set<CrmLead>();
     public DbSet<CrmContact> Contacts => Set<CrmContact>();
     public DbSet<CrmInquiry> Inquiries => Set<CrmInquiry>();
     public DbSet<CrmInquiryItem> InquiryItems => Set<CrmInquiryItem>();
@@ -24,6 +25,7 @@ public class CrmDbContext : DbContext
     {
         b.Entity<CrmSyncUser>().ToTable("crm_sync_user");
         b.Entity<CrmCustomer>().ToTable("crm_customer");
+        b.Entity<CrmLead>().ToTable("crm_lead");
         b.Entity<CrmContact>().ToTable("crm_contact");
         b.Entity<CrmInquiry>().ToTable("crm_inquiry");
         b.Entity<CrmInquiryItem>().ToTable("crm_inquiry_item");
@@ -41,6 +43,9 @@ public class CrmDbContext : DbContext
         b.Entity<CrmSyncUser>().Property(x => x.Id).ValueGeneratedOnAdd();
         b.Entity<CrmCustomer>().HasKey(x => x.CustomerId);
         b.Entity<CrmCustomer>().Property(x => x.CustomerId).ValueGeneratedOnAdd();
+        b.Entity<CrmLead>().HasKey(x => x.LeadId);
+        b.Entity<CrmLead>().Property(x => x.LeadId).ValueGeneratedOnAdd();
+        b.Entity<CrmLead>().HasIndex(x => x.LeadCode).IsUnique();
         b.Entity<CrmContact>().HasKey(x => x.ContactId);
         b.Entity<CrmContact>().Property(x => x.ContactId).ValueGeneratedOnAdd();
         b.Entity<CrmInquiry>().HasKey(x => x.InquiryId);

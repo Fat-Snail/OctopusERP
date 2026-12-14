@@ -62,8 +62,9 @@
 | `AMAZON` | 亚马逊（复用既有） | marketplace | `EY-AMZ-US`（海外 / USD）、`EY-AMZ-DE`（海外 / EUR） |
 | `ALIEXPRESS` | 速卖通 | marketplace | `EY-AE-EU`（海外 / EUR） |
 | `SHOPIFY` | Shopify（复用既有） | self_built | `EY-SHP-EU`（海外 / EUR） |
+| `WECHAT_PRIVATE` | 企微私域 | private_domain | （私域客户运营渠道，不建订单店铺） |
 
-> **注意**：`BAIDU` 渠道的 `ChannelType=promotion` 是本轮新增的渠道类型（内容推广，不直接产生订单）。这是三处缺口之一⑤的处理。
+> **注意**：`BAIDU` 渠道的 `ChannelType=promotion` 是本轮新增的渠道类型（内容推广，不直接产生订单）。`WECHAT_PRIVATE` 为私域渠道，仅承载线索来源与定制客户运营。
 > 落点：`OctopusOMS.Api/Persistence/OmsDbSeeder.SeedCompanyProfileShops`（新增独立方法，基准种子后调用）。
 
 ---
@@ -86,22 +87,44 @@
 
 ## 6. 下游经销体系 → CRM CrmCustomer（新增 CustomerType 字段）
 
-| CustomerCode | 名称 | CustomerType |
-|---|---|---|
-| `CUS-EY-001` | 潮玩 collections 直营客户 | `customer`（客户） |
-| `CUS-EY-002` | 星潮文创零售 | `customer` |
-| `CUS-EY-003` | 华东潮玩代理商 | `agent`（代理商） |
-| `CUS-EY-004` | 华南潮玩代理商 | `agent` |
-| `CUS-EY-005` | 潮玩加盟·杭州店 | `franchisee`（加盟商） |
-| `CUS-EY-006` | 潮玩加盟·成都店 | `franchisee` |
+| CustomerCode | 名称 | CustomerType | 来源渠道 | 业务模式 |
+|---|---|---|---|---|
+| `CUS-EY-001` | 潮玩 collections 直营客户 | `customer` | 企微私域 | `custom` 定制 |
+| `CUS-EY-002` | 星潮文创零售 | `customer` | 1688 | `bulk` 批量 |
+| `CUS-EY-003` | 华东潮玩代理商 | `agent` | 百度 | `agency` 代理 |
+| `CUS-EY-004` | 华南潮玩代理商 | `agent` | 百度 | `agency` 代理 |
+| `CUS-EY-005` | 潮玩加盟·杭州店 | `franchisee` | 抖音 | `franchise` 加盟 |
+| `CUS-EY-006` | 潮玩加盟·成都店 | `franchisee` | 抖音 | `franchise` 加盟 |
 
-- 新增常量类 `CustomerTypes`（`OctopusCommon/Seeding`）：customer / agent / franchisee。
-- `CrmCustomer.CustomerType` 加列 + `EnsurePortalSchema` 同处自愈。
+- 常量类 `CustomerTypes`（customer/agent/franchisee）、`LeadSources`（来源渠道）、`CustomerBusinessModels`（custom/bulk/franchise/agency）、`LeadStages`（new/contacted/qualified/converted/lost），均在 `OctopusCommon/Seeding`。
+- `CrmCustomer` 加 `CustomerType` / `SourceChannel` / `BusinessModel` 三列 + `EnsurePortalSchema` 自愈。
 - 落点：`CrmDbSeeder.SeedCompanyProfileCustomers`。
 
 ---
 
-## 7. 落地顺序与验收
+## 7. 线索/潜客体系 → CRM CrmLead（独立实体）
+
+> 用户口述：百度加盟代理、抖音加盟带来"网络大量潜客"（未成交）；企微私域为小批量定制，1688 为批量采购客户。
+> 潜客尚未成为正式客户，用独立 `CrmLead` 实体承载，转化时一键生成正式客户并回写 `ConvertedCustomerId`。
+
+| LeadCode | 名称 | 来源 | 业务模式 | 阶段 |
+|---|---|---|---|---|
+| `LED-EY-001` | 百度·潮玩加盟意向-北京 | 百度 | franchise | new |
+| `LED-EY-002` | 百度·潮玩代理意向-上海 | 百度 | agency | contacted |
+| `LED-EY-003` | 百度·潮玩加盟意向-广州 | 百度 | franchise | qualified |
+| `LED-EY-004` | 抖音·加盟咨询-成都 | 抖音 | franchise | new |
+| `LED-EY-005` | 抖音·加盟咨询-武汉 | 抖音 | franchise | contacted |
+| `LED-EY-006` | 企微私域·手办小批量定制 | 企微私域 | custom | qualified |
+| `LED-EY-007` | 1688·批量采购询价-义乌 | 1688 | bulk | contacted |
+
+- 新表 `crm_lead`（存量库 `EnsurePortalSchema` 里 `CREATE TABLE IF NOT EXISTS`）。
+- `LeadService.ConvertAsync`：按业务模式映射客户类型（加盟→franchisee / 代理→agent / 其余→customer），带入来源渠道与业务模式，幂等（已转化不重复建客户）。
+- API：`/api/lead`（列表/新建/阶段推进/转化），前端"线索管理"页（`/lead`）。
+- 落点：`CrmDbSeeder.SeedCompanyProfileLeads`。
+
+---
+
+## 8. 落地顺序与验收
 
 1. `OctopusCommon`：`DemoCompanyProfile.cs`（组织/渠道/供应商/客户清单 + 类型常量）— 本文件的数据化。
 2. UMC → MES → CRM → OMS：各自加字段/常量/种子方法。
@@ -110,5 +133,6 @@
 
 **验收方式**：服务启动后可见——
 - UMC 系统管理 → 部门树：易尤集团 → 易潮玩子树；
-- MES 供应商列表：5 家带品类；CRM 客户列表：6 家带客户类型；
-- OMS 渠道/店铺：阿里 5 店 + 抖音定制号 + 百家号 + 海外 5 店。
+- MES 供应商列表：5 家带品类；CRM 客户列表：6 家带客户类型/来源渠道/业务模式；
+- CRM 线索管理（`/lead`）：7 条潜客线索，可推进阶段、一键转为客户；
+- OMS 渠道/店铺：阿里 5 店 + 抖音定制号 + 百家号 + 企微私域 + 海外 5 店。

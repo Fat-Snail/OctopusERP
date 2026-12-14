@@ -33,6 +33,8 @@ public class CompanyProfileSeedTests
         }
         // 百度百家号为内容推广渠道
         db.Channels.Single(x => x.ChannelCode == "BAIDU").ChannelType.Should().Be(DemoCompanyProfile.ChannelTypePromotion);
+        // 企微私域为私域渠道
+        db.Channels.Single(x => x.ChannelCode == "WECHAT_PRIVATE").ChannelType.Should().Be("private_domain");
 
         foreach (var (shopCode, channelCode, shopName, region, currency) in DemoCompanyProfile.Shops)
         {

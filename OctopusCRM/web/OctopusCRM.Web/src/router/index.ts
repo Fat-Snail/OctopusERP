@@ -33,6 +33,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '客户管理' }
       },
       {
+        path: 'lead',
+        name: 'LeadList',
+        component: () => import('@/views/lead/LeadListView.vue'),
+        meta: { title: '线索管理' }
+      },
+      {
         path: 'inquiry',
         name: 'InquiryList',
         component: () => import('@/views/inquiry/InquiryListView.vue'),

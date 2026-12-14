@@ -23,6 +23,7 @@ public static class CrmPermissions
     public const string All = SystemPermissionService.Wildcard;
 
     public const string CustomerManage = "crm:customer:manage";
+    public const string LeadManage = "crm:lead:manage";
     public const string InquiryManage = "crm:inquiry:manage";
     public const string QuoteManage = "crm:quote:manage";
     public const string ContractManage = "crm:contract:manage";
@@ -31,7 +32,7 @@ public static class CrmPermissions
     /// <summary>业务岗（UMC editor）：可推进商机与合同，不可确认收款</summary>
     private static readonly string[] Sales =
     [
-        CustomerManage, InquiryManage, QuoteManage, ContractManage,
+        CustomerManage, LeadManage, InquiryManage, QuoteManage, ContractManage,
     ];
 
     public static readonly IReadOnlyDictionary<string, string[]> PlatformRoleMap =

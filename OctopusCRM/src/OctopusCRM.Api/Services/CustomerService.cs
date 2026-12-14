@@ -13,7 +13,9 @@ public record CustomerListRow(
     int ContactCount,
     int InquiryCount,
     DateTime CreatedAt,
-    string? CustomerType = null);
+    string? CustomerType = null,
+    string? SourceChannel = null,
+    string? BusinessModel = null);
 
 public class CustomerService(CrmDbContext db)
 {
@@ -39,7 +41,7 @@ public class CustomerService(CrmDbContext db)
             {
 
                 x.CustomerId, x.CustomerCode, x.CustomerName, x.IndustryType,
-                x.Level, x.Status, x.CreatedAt, x.CustomerType,
+                x.Level, x.Status, x.CreatedAt, x.CustomerType, x.SourceChannel, x.BusinessModel,
                 ContactCount = x.Contacts.Count,
                 InquiryCount = x.Inquiries.Count
             })
@@ -47,7 +49,8 @@ public class CustomerService(CrmDbContext db)
 
         var rows = customers.Select(x => new CustomerListRow(
             x.CustomerId, x.CustomerCode, x.CustomerName, x.IndustryType,
-            x.Level, x.Status, x.ContactCount, x.InquiryCount, x.CreatedAt, x.CustomerType)).ToList();
+            x.Level, x.Status, x.ContactCount, x.InquiryCount, x.CreatedAt,
+            x.CustomerType, x.SourceChannel, x.BusinessModel)).ToList();
 
         return (rows, total);
     }

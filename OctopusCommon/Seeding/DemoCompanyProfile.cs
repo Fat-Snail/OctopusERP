@@ -39,6 +39,58 @@ public static class DemoCompanyProfile
         public static bool IsValid(string? t) => All.Contains(Normalize(t));
     }
 
+    // ============ 线索来源渠道（CRM Lead.SourceChannel）============
+    public static class LeadSources
+    {
+        public const string WechatPrivate = "wechat_private"; // 企微私域
+        public const string Alibaba1688 = "1688";             // 1688 批量客户
+        public const string Baidu = "baidu";                  // 百度加盟代理（网络潜客）
+        public const string Douyin = "douyin";                // 抖音加盟（大量潜客）
+
+        public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
+            { WechatPrivate, Alibaba1688, Baidu, Douyin };
+
+        public static string Normalize(string? s) =>
+            string.IsNullOrWhiteSpace(s) ? WechatPrivate : s.Trim().ToLowerInvariant();
+
+        public static bool IsValid(string? s) => All.Contains(Normalize(s));
+    }
+
+    // ============ 业务模式（CRM Lead/Customer.BusinessModel）============
+    public static class CustomerBusinessModels
+    {
+        public const string Custom = "custom";           // 定制（企微私域小批量定制）
+        public const string Bulk = "bulk";               // 批量分销（1688 批量采购发货）
+        public const string Franchise = "franchise";     // 加盟（百度/抖音加盟）
+        public const string Agency = "agency";           // 代理（百度代理）
+
+        public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
+            { Custom, Bulk, Franchise, Agency };
+
+        public static string Normalize(string? m) =>
+            string.IsNullOrWhiteSpace(m) ? Bulk : m.Trim().ToLowerInvariant();
+
+        public static bool IsValid(string? m) => All.Contains(Normalize(m));
+    }
+
+    // ============ 线索生命周期阶段（CRM Lead.Stage）============
+    public static class LeadStages
+    {
+        public const string New = "new";             // 新线索
+        public const string Contacted = "contacted"; // 已联系
+        public const string Qualified = "qualified"; // 已确认意向
+        public const string Converted = "converted";  // 已转化
+        public const string Lost = "lost";           // 已流失
+
+        public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
+            { New, Contacted, Qualified, Converted, Lost };
+
+        public static string Normalize(string? s) =>
+            string.IsNullOrWhiteSpace(s) ? New : s.Trim().ToLowerInvariant();
+
+        public static bool IsValid(string? s) => All.Contains(Normalize(s));
+    }
+
     // ============ 渠道类型：新增内容推广渠道（OMS）============
     public const string ChannelTypePromotion = "promotion";
 
@@ -66,6 +118,7 @@ public static class DemoCompanyProfile
         ("ALIBABA",   "阿里巴巴 1688",       "marketplace"),
         ("BAIDU",     "百度百家号",          ChannelTypePromotion),
         ("ALIEXPRESS", "速卖通 AliExpress",  "marketplace"),
+        ("WECHAT_PRIVATE", "企微私域",       "private_domain"),
     ];
 
     // ============ 店铺（OMS Shop）============
@@ -97,14 +150,30 @@ public static class DemoCompanyProfile
     ];
 
     // ============ 下游客户（CRM）============
-    /// <summary>(CustomerCode, 名称, 类型, 等级)。</summary>
-    public static readonly (string Code, string Name, string Type, string Level)[] Customers =
+    /// <summary>(CustomerCode, 名称, 类型, 等级, 来源渠道, 业务模式)。</summary>
+    public static readonly (string Code, string Name, string Type, string Level, string Source, string Model)[] Customers =
     [
-        ("CUS-EY-001", "潮玩 collections 直营客户", CustomerTypes.Customer,    "A"),
-        ("CUS-EY-002", "星潮文创零售",              CustomerTypes.Customer,    "B"),
-        ("CUS-EY-003", "华东潮玩代理商",            CustomerTypes.Agent,       "A"),
-        ("CUS-EY-004", "华南潮玩代理商",            CustomerTypes.Agent,       "B"),
-        ("CUS-EY-005", "潮玩加盟·杭州店",           CustomerTypes.Franchisee,  "C"),
-        ("CUS-EY-006", "潮玩加盟·成都店",           CustomerTypes.Franchisee,  "C"),
+        ("CUS-EY-001", "潮玩 collections 直营客户", CustomerTypes.Customer,    "A", LeadSources.WechatPrivate, CustomerBusinessModels.Custom),
+        ("CUS-EY-002", "星潮文创零售",              CustomerTypes.Customer,    "B", LeadSources.Alibaba1688,   CustomerBusinessModels.Bulk),
+        ("CUS-EY-003", "华东潮玩代理商",            CustomerTypes.Agent,       "A", LeadSources.Baidu,         CustomerBusinessModels.Agency),
+        ("CUS-EY-004", "华南潮玩代理商",            CustomerTypes.Agent,       "B", LeadSources.Baidu,         CustomerBusinessModels.Agency),
+        ("CUS-EY-005", "潮玩加盟·杭州店",           CustomerTypes.Franchisee,  "C", LeadSources.Douyin,        CustomerBusinessModels.Franchise),
+        ("CUS-EY-006", "潮玩加盟·成都店",           CustomerTypes.Franchisee,  "C", LeadSources.Douyin,        CustomerBusinessModels.Franchise),
+    ];
+
+    // ============ 线索/潜客（CRM Lead）============
+    /// <summary>
+    /// 尚未成交的潜客线索。(LeadCode, 名称, 来源渠道, 业务模式, 阶段, 意向等级, 联系人, 电话)。
+    /// 编号段 LED-EY-；百度/抖音为大量网络潜客，企微/1688 为小批量定制与批量采购线索。
+    /// </summary>
+    public static readonly (string Code, string Name, string Source, string Model, string Stage, string Intent, string Contact, string Phone)[] Leads =
+    [
+        ("LED-EY-001", "百度·潮玩加盟意向-北京",   LeadSources.Baidu,         CustomerBusinessModels.Franchise, LeadStages.New,       "A", "王先生", "13900010001"),
+        ("LED-EY-002", "百度·潮玩代理意向-上海",   LeadSources.Baidu,         CustomerBusinessModels.Agency,    LeadStages.Contacted,  "B", "李女士", "13900010002"),
+        ("LED-EY-003", "百度·潮玩加盟意向-广州",   LeadSources.Baidu,         CustomerBusinessModels.Franchise, LeadStages.Qualified,  "A", "张先生", "13900010003"),
+        ("LED-EY-004", "抖音·加盟咨询-成都",       LeadSources.Douyin,        CustomerBusinessModels.Franchise, LeadStages.New,       "B", "陈女士", "13900010004"),
+        ("LED-EY-005", "抖音·加盟咨询-武汉",       LeadSources.Douyin,        CustomerBusinessModels.Franchise, LeadStages.Contacted,  "C", "刘先生", "13900010005"),
+        ("LED-EY-006", "企微私域·手办小批量定制",  LeadSources.WechatPrivate, CustomerBusinessModels.Custom,    LeadStages.Qualified,  "A", "赵女士", "13900010006"),
+        ("LED-EY-007", "1688·批量采购询价-义乌",   LeadSources.Alibaba1688,   CustomerBusinessModels.Bulk,      LeadStages.Contacted,  "A", "孙先生", "13900010007"),
     ];
 }

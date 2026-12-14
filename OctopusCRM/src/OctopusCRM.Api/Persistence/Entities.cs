@@ -25,6 +25,10 @@ public class CrmCustomer
     public string? IndustryType { get; set; }
     /// <summary>客户类型（customer/agent/franchisee），见 DemoCompanyProfile.CustomerTypes。</summary>
     public string? CustomerType { get; set; }
+    /// <summary>来源渠道（wechat_private/1688/baidu/douyin），见 DemoCompanyProfile.LeadSources。</summary>
+    public string? SourceChannel { get; set; }
+    /// <summary>业务模式（custom/bulk/franchise/agency），见 DemoCompanyProfile.CustomerBusinessModels。</summary>
+    public string? BusinessModel { get; set; }
     public string Level { get; set; } = "C";
     public string Status { get; set; } = "prospect";
     public string? Address { get; set; }
@@ -247,4 +251,30 @@ public class CrmPortalDocument
     public int Downloads { get; set; }
     public bool IsGlobal { get; set; } = true;  // true=所有客户可见；false=仅 CustomerId 客户
     public long? CustomerId { get; set; }
+}
+
+// ── 线索/潜客（DEMO_COMPANY_PROFILE.md 契约）────────────────────────
+
+/// <summary>
+/// 尚未成交的潜客线索。百度/抖音加盟为网络大量潜客，企微私域为小批量定制，1688 为批量采购。
+/// 转化后 ConvertedCustomerId 指向由线索生成的正式客户。
+/// 来源渠道/业务模式/阶段取值见 DemoCompanyProfile.LeadSources / CustomerBusinessModels / LeadStages。
+/// </summary>
+public class CrmLead
+{
+    public long LeadId { get; set; }
+    public string LeadCode { get; set; } = string.Empty;
+    public string LeadName { get; set; } = string.Empty;
+    public string? SourceChannel { get; set; }
+    public string? BusinessModel { get; set; }
+    public string Stage { get; set; } = "new";
+    public string? IntentLevel { get; set; }   // A/B/C 意向等级
+    public string? ContactName { get; set; }
+    public string? Phone { get; set; }
+    public string? Remark { get; set; }
+    /// <summary>转化后关联的正式客户；null 表示尚未转化。</summary>
+    public long? ConvertedCustomerId { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
 }

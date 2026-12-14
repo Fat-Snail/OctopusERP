@@ -12,8 +12,8 @@ import type { ColumnVisibilityState } from '@tanstack/vue-table'
 const features = { ...coreFeatures, columnVisibilityFeature }
 import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
 import { getCustomerList, createCustomer, deleteCustomer } from '@/api/customer'
-import type { CustomerListRow, CreateCustomerRequest, CustomerLevel, CustomerStatus, CustomerType } from '@/api/customer/types'
-import { customerTypeLabel } from '@/api/customer/types'
+import type { CustomerListRow, CreateCustomerRequest, CustomerLevel, CustomerStatus, CustomerType, CustomerSource, CustomerModel } from '@/api/customer/types'
+import { customerTypeLabel, customerSourceLabel, customerModelLabel } from '@/api/customer/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 import { useCrmPermsStore } from '@/store/modules/crmPerms'
 
@@ -57,12 +57,14 @@ function reset() { keyword.value = ''; levelFilter.value = ''; statusFilter.valu
 onMounted(loadData)
 
 // ── Column customization ──────────────────────────────────────────────────────
-const STORAGE_KEY = 'crm-customer-list-cols-v2'
+const STORAGE_KEY = 'crm-customer-list-cols-v3'
 interface ColDef { key: string; label: string; defaultOn: boolean }
 const ALL_COL_DEFS: ColDef[] = [
   { key: 'customerCode', label: '客户编码', defaultOn: true },
   { key: 'industryType',  label: '行业',     defaultOn: true },
   { key: 'customerType',  label: '客户类型', defaultOn: true },
+  { key: 'sourceChannel', label: '来源渠道', defaultOn: true },
+  { key: 'businessModel', label: '业务模式', defaultOn: true },
   { key: 'level',         label: '等级',     defaultOn: true },
   { key: 'status',        label: '状态',     defaultOn: true },
   { key: 'createdAt',     label: '创建时间', defaultOn: false },
@@ -131,6 +133,22 @@ const columns = columnHelper.columns([
     cell: info => {
       const t = info.getValue() as CustomerType | null
       return h('span', { class: 'text-[11px] text-muted-foreground' }, t ? customerTypeLabel[t] ?? t : '—')
+    },
+  }),
+  columnHelper.accessor('sourceChannel', {
+    id: 'sourceChannel',
+    header: '来源渠道',
+    cell: info => {
+      const s = info.getValue() as CustomerSource | null
+      return h('span', { class: 'text-[11px] text-muted-foreground' }, s ? customerSourceLabel[s] ?? s : '—')
+    },
+  }),
+  columnHelper.accessor('businessModel', {
+    id: 'businessModel',
+    header: '业务模式',
+    cell: info => {
+      const m = info.getValue() as CustomerModel | null
+      return h('span', { class: 'text-[11px] text-muted-foreground' }, m ? customerModelLabel[m] ?? m : '—')
     },
   }),
   columnHelper.accessor('level', {

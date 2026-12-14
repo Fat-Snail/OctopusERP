@@ -24,6 +24,39 @@ public static class CrmDbSeeder
         SeedPortalContent(db);
         // 易潮玩演示：带类型标签的下游经销体系（幂等，从共享契约取值）
         SeedCompanyProfileCustomers(db);
+        // 易潮玩演示：百度/抖音加盟潜客等线索（幂等，从共享契约取值）
+        SeedCompanyProfileLeads(db);
+    }
+
+    /// <summary>
+    /// 易潮玩潜客线索（DEMO_COMPANY_PROFILE.md 契约）：百度/抖音加盟大量潜客、企微定制、1688 批量。
+    /// 幂等：以 LeadCode（LED-EY-）判定；独立编号段不碰既有数据。
+    /// </summary>
+    public static void SeedCompanyProfileLeads(CrmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var added = false;
+        foreach (var (code, name, source, model, stage, intent, contact, phone) in DemoCompanyProfile.Leads)
+        {
+            if (db.Leads.Any(l => l.LeadCode == code)) continue;
+            db.Leads.Add(new CrmLead
+            {
+                LeadCode = code,
+                LeadName = name,
+                SourceChannel = source,
+                BusinessModel = model,
+                Stage = stage,
+                IntentLevel = intent,
+                ContactName = contact,
+                Phone = phone,
+                Remark = $"来源{DemoCompanyProfile.LeadSources.Normalize(source)}·{DemoCompanyProfile.CustomerBusinessModels.Normalize(model)}",
+                CreatedBy = 1,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            added = true;
+        }
+        if (added) db.SaveChanges();
     }
 
     /// <summary>
@@ -34,7 +67,7 @@ public static class CrmDbSeeder
     {
         var now = DateTime.UtcNow;
         var added = false;
-        foreach (var (code, name, type, level) in DemoCompanyProfile.Customers)
+        foreach (var (code, name, type, level, source, model) in DemoCompanyProfile.Customers)
         {
             if (db.Customers.Any(c => c.CustomerCode == code)) continue;
             db.Customers.Add(new CrmCustomer
@@ -42,10 +75,12 @@ public static class CrmDbSeeder
                 CustomerCode = code,
                 CustomerName = name,
                 CustomerType = type,
+                SourceChannel = source,
+                BusinessModel = model,
                 IndustryType = "潮玩零售",
                 Level = level,
                 Status = "active",
-                Remark = $"易潮玩经销体系·{DemoCompanyProfile.CustomerTypes.Normalize(type)}",
+                Remark = $"易潮玩经销体系·{DemoCompanyProfile.CustomerTypes.Normalize(type)}·来源{DemoCompanyProfile.LeadSources.Normalize(source)}",
                 CreatedBy = 1,
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -102,13 +137,14 @@ public static class CrmDbSeeder
                 cmd.ExecuteNonQuery();
                 Console.WriteLine("[CrmDbSeeder] 列级自愈：crm_customer.UmcUserId 已补齐");
             }
-            // 易潮玩演示：客户类型（DEMO_COMPANY_PROFILE.md）
-            if (!ColumnExists(conn, "crm_customer", "CustomerType"))
+            // 易潮玩演示：客户类型 / 来源渠道 / 业务模式（DEMO_COMPANY_PROFILE.md）
+            foreach (var col in new[] { "CustomerType", "SourceChannel", "BusinessModel" })
             {
+                if (ColumnExists(conn, "crm_customer", col)) continue;
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = "ALTER TABLE crm_customer ADD COLUMN CustomerType TEXT NULL";
+                cmd.CommandText = $"ALTER TABLE crm_customer ADD COLUMN {col} TEXT NULL";
                 cmd.ExecuteNonQuery();
-                Console.WriteLine("[CrmDbSeeder] 列级自愈：crm_customer.CustomerType 已补齐");
+                Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_customer.{col} 已补齐");
             }
             // 合同物流字段（P16）：发货运单号/承运商
             if (TableExists(conn, "crm_contract"))
@@ -156,7 +192,24 @@ CREATE TABLE IF NOT EXISTS crm_portal_document (
     Downloads INTEGER NOT NULL DEFAULT 0,
     IsGlobal INTEGER NOT NULL DEFAULT 1,
     CustomerId INTEGER NULL
-);";
+);
+CREATE TABLE IF NOT EXISTS crm_lead (
+    LeadId INTEGER PRIMARY KEY AUTOINCREMENT,
+    LeadCode TEXT NOT NULL,
+    LeadName TEXT NOT NULL,
+    SourceChannel TEXT NULL,
+    BusinessModel TEXT NULL,
+    Stage TEXT NOT NULL DEFAULT 'new',
+    IntentLevel TEXT NULL,
+    ContactName TEXT NULL,
+    Phone TEXT NULL,
+    Remark TEXT NULL,
+    ConvertedCustomerId INTEGER NULL,
+    CreatedBy INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_crm_lead_code ON crm_lead(LeadCode);";
                 cmd.ExecuteNonQuery();
             }
         }

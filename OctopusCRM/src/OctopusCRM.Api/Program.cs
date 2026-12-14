@@ -70,6 +70,7 @@ builder.Services.AddScoped<OctopusCommon.Security.SystemPermissionService>(sp =>
 
 // Services（Scoped）
 builder.Services.AddScoped<CustomerService>();
+builder.Services.AddScoped<LeadService>();
 builder.Services.AddScoped<InquiryService>();
 builder.Services.AddScoped<QuoteService>();
 builder.Services.AddScoped<ContractService>();
