@@ -278,3 +278,35 @@ public class CrmLead
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
+
+// ── 周期性跟进提醒（DEMO_COMPANY_PROFILE.md 契约）──────────────────
+
+/// <summary>
+/// 周期性客户跟进提醒（如"每月23日前主动询问缺货"）。
+/// 负责人到期在待办中看到，主动联系客户后标记完成；系统按周期生成下一次。
+/// </summary>
+public class CrmFollowUpReminder
+{
+    public long ReminderId { get; set; }
+    public string ReminderCode { get; set; } = string.Empty;
+    public long CustomerId { get; set; }
+    /// <summary>关联产品 SKU 型号（如 TQ-ETWJ-QC-044-1），null 表示客户级提醒。</summary>
+    public string? SkuCode { get; set; }
+    /// <summary>触发日：每月的几号（1-31）。</summary>
+    public int DayOfMonth { get; set; }
+    /// <summary>到期要执行的动作，如"主动询问缺货并确认下月订货量"。</summary>
+    public string Action { get; set; } = string.Empty;
+    /// <summary>负责人 UMC UserId（如李四=3）。</summary>
+    public long AssignedTo { get; set; }
+    public string? AssignedToName { get; set; }
+    /// <summary>active / paused。</summary>
+    public string Status { get; set; } = "active";
+    /// <summary>最近一次到期已处理月份（yyyy-MM），避免同月重复提醒。</summary>
+    public string? LastDoneMonth { get; set; }
+    public string? Remark { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public CrmCustomer? Customer { get; set; }
+}

@@ -26,6 +26,8 @@ public static class CrmDbSeeder
         SeedCompanyProfileCustomers(db);
         // 易潮玩演示：百度/抖音加盟潜客等线索（幂等，从共享契约取值）
         SeedCompanyProfileLeads(db);
+        // 李四名下三笔真实业务（幂等，从共享契约取值）：定制合同/询盘/月度订购/周期提醒
+        SeedLiSiBusiness(db);
     }
 
     /// <summary>
@@ -209,7 +211,24 @@ CREATE TABLE IF NOT EXISTS crm_lead (
     CreatedAt TEXT NOT NULL,
     UpdatedAt TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS IX_crm_lead_code ON crm_lead(LeadCode);";
+CREATE UNIQUE INDEX IF NOT EXISTS IX_crm_lead_code ON crm_lead(LeadCode);
+CREATE TABLE IF NOT EXISTS crm_follow_up_reminder (
+    ReminderId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ReminderCode TEXT NOT NULL,
+    CustomerId INTEGER NOT NULL,
+    SkuCode TEXT NULL,
+    DayOfMonth INTEGER NOT NULL DEFAULT 23,
+    Action TEXT NOT NULL,
+    AssignedTo INTEGER NOT NULL DEFAULT 1,
+    AssignedToName TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'active',
+    LastDoneMonth TEXT NULL,
+    Remark TEXT NULL,
+    CreatedBy INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_crm_follow_up_reminder_code ON crm_follow_up_reminder(ReminderCode);";
                 cmd.ExecuteNonQuery();
             }
         }
@@ -1019,4 +1038,266 @@ CREATE UNIQUE INDEX IF NOT EXISTS IX_crm_lead_code ON crm_lead(LeadCode);";
         }
         db.SaveChanges();
     }
+
+
+    /// <summary>
+    /// 业务员李四名下三笔真实业务（DEMO_COMPANY_PROFILE.md 契约）。
+    /// ①郭志业定制盲盒合同(500只/定金3万/27-01-21出库) ②林美轩儿童玩具定制询盘 ③李百诚月度订购两款童趣SKU+每月23日缺货提醒。
+    /// 幂等：客户按 CustomerCode、联系人按 CustomerId+Name、合同按 ContractCode、询盘按 InquiryCode、提醒按 ReminderCode 判定。
+    /// 全部归属李四（AssignedTo/CreatedBy=DemoCompanyProfile.SalesRepLiSiUserId=3）。
+    /// </summary>
+    public static void SeedLiSiBusiness(CrmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        const long rep = DemoCompanyProfile.SalesRepLiSiUserId;
+        var repName = DemoCompanyProfile.SalesRepLiSiName;
+        var added = false;
+
+        // ── 三个客户 + 主联系人 ──────────────────────────────────
+        var customerIds = new Dictionary<string, long>();
+        foreach (var (code, name, source, contact, phone, type) in DemoCompanyProfile.LiSiCustomers)
+        {
+            var customer = db.Customers.FirstOrDefault(c => c.CustomerCode == code);
+            if (customer == null)
+            {
+                var model = source == DemoCompanyProfile.LeadSources.WechatPrivate
+                    ? DemoCompanyProfile.CustomerBusinessModels.Custom
+                    : source == DemoCompanyProfile.LeadSources.Alibaba1688
+                        ? DemoCompanyProfile.CustomerBusinessModels.Bulk
+                        : DemoCompanyProfile.CustomerBusinessModels.Franchise;
+                customer = new CrmCustomer
+                {
+                    CustomerCode = code,
+                    CustomerName = name,
+                    CustomerType = type,
+                    SourceChannel = source,
+                    BusinessModel = model,
+                    IndustryType = "潮玩零售",
+                    Level = "A",
+                    Status = "active",
+                    Remark = $"李四名下客户·来源{DemoCompanyProfile.LeadSources.Normalize(source)}",
+                    CreatedBy = rep,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.Customers.Add(customer);
+                db.SaveChanges();
+                added = true;
+            }
+            customerIds[code] = customer.CustomerId;
+
+            if (!db.Contacts.Any(x => x.CustomerId == customer.CustomerId && x.Name == contact))
+            {
+                db.Contacts.Add(new CrmContact
+                {
+                    CustomerId = customer.CustomerId,
+                    Name = contact,
+                    Phone = phone,
+                    Title = "采购负责人",
+                    IsPrimary = true,
+                    Remark = $"{name}·采购对接人",
+                    CreatedAt = now,
+                });
+                added = true;
+            }
+        }
+        if (added) { db.SaveChanges(); added = false; }
+
+
+        // ── 业务①：郭志业定制盲盒合同 + 定金 ──────────────────────
+        var spec = new DemoCompanyProfile.CustomOrderSpec();
+        var contractCode = DemoCompanyProfile.BizDocs.CustomContractCode;
+        if (!db.Contracts.Any(c => c.ContractCode == contractCode))
+        {
+            long? productId = DemoCompanyProfile.ProductIdFor(spec.SkuCode);
+            var prod = DemoCompanyProfile.RequireProduct(spec.SkuCode);
+            var amount = prod.Price * spec.Quantity;
+            var quoteId1 = EnsureQuoteFor(db, customerIds[spec.CustomerCode], "INQ-LS-C1", "QUO-LS-C1", "鸣潮联名盲盒定制报价", amount, rep, repName, now);
+            var contract = new CrmContract
+            {
+                ContractCode = contractCode,
+                QuoteId = quoteId1,
+                CustomerId = customerIds[spec.CustomerCode],
+                Title = $"鸣潮·凡人联名盲盒定制 {spec.Quantity} 只",
+                TotalAmount = amount,
+                Currency = "CNY",
+                DeliveryDate = DateTime.Parse(spec.DeliveryDate),
+                Status = "confirmed",
+                CustomerOrderNo = spec.SkuCode,
+                Remark = spec.Remark,
+                CreatedBy = rep,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            contract.Items.Add(new CrmContractItem
+            {
+                PlmProductId = productId,
+                ProductName = prod.ProductName,
+                Quantity = spec.Quantity,
+                Unit = "只",
+                UnitPrice = prod.Price,
+                Amount = amount,
+            });
+            db.Contracts.Add(contract);
+            db.SaveChanges();
+
+            var depositCode = DemoCompanyProfile.BizDocs.DepositCode;
+            if (!db.Payments.Any(x => x.BankReference == depositCode))
+            {
+                db.Payments.Add(new CrmPayment
+                {
+                    ContractId = contract.ContractId,
+                    Amount = spec.DepositAmount,
+                    PaymentMethod = "bank_transfer",
+                    PaymentDate = now.AddDays(-3),
+                    Status = "received",
+                    BankReference = depositCode,
+                    Remark = $"定制盲盒定金（合同 {contractCode}）",
+                    CreatedBy = rep,
+                });
+            }
+            added = true;
+        }
+
+        // ── 业务②：林美轩儿童玩具定制询盘 ────────────────────────
+        var inq = new DemoCompanyProfile.InquirySpec();
+        var inquiryCode = DemoCompanyProfile.BizDocs.InquiryCode;
+        if (!db.Inquiries.Any(i => i.InquiryCode == inquiryCode))
+        {
+            var inquiry = new CrmInquiry
+            {
+                InquiryCode = inquiryCode,
+                CustomerId = customerIds[inq.CustomerCode],
+                Title = inq.Title,
+                Description = inq.Description,
+                Status = "open",
+                AssignedTo = rep,
+                AssignedToName = repName,
+                CreatedBy = rep,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            inquiry.Items.Add(new CrmInquiryItem
+            {
+                ProductName = inq.ProductName,
+                Quantity = inq.Quantity,
+                Unit = "只",
+                Remark = "客户询问批量定制能力与报价",
+            });
+            db.Inquiries.Add(inquiry);
+            added = true;
+        }
+
+        // ── 业务③：李百诚月度框架合同 + 两条缺货提醒 ──────────────
+        var sub = new DemoCompanyProfile.SubscriptionSpec();
+        var subCode = DemoCompanyProfile.BizDocs.SubscriptionContractCode;
+        if (!db.Contracts.Any(c => c.ContractCode == subCode))
+        {
+            var quoteId3 = EnsureQuoteFor(db, customerIds[sub.CustomerCode], "INQ-LS-C3", "QUO-LS-C3", "童趣系列月度订购框架报价", 0m, rep, repName, now);
+            var contract = new CrmContract
+            {
+                ContractCode = subCode,
+                QuoteId = quoteId3,
+                CustomerId = customerIds[sub.CustomerCode],
+                Title = "童趣系列月度按需订购框架",
+                TotalAmount = 0m, // 按需订购，逐月确认
+                Currency = "CNY",
+                Status = "active",
+                Remark = "每月按需订购；每月23日前主动询问缺货（见跟进提醒）",
+                CreatedBy = rep,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            foreach (var sku in DemoCompanyProfile.MonthlyOrderSkus)
+            {
+                var prod = DemoCompanyProfile.RequireProduct(sku);
+                contract.Items.Add(new CrmContractItem
+                {
+                    PlmProductId = DemoCompanyProfile.ProductIdFor(sku),
+                    ProductName = prod.ProductName,
+                    Quantity = 0m, // 按需，月度确认数量
+                    Unit = "只",
+                    UnitPrice = prod.Price,
+                    Amount = 0m,
+                });
+            }
+            db.Contracts.Add(contract);
+            added = true;
+        }
+        if (added) { db.SaveChanges(); added = false; }
+
+        // ── 两条周期性跟进提醒（每月23日问缺货）───────────────────
+        for (var i = 0; i < DemoCompanyProfile.MonthlyOrderSkus.Length; i++)
+        {
+            var sku = DemoCompanyProfile.MonthlyOrderSkus[i];
+            var code = $"RM-LS-{i + 1:000}";
+            if (db.FollowUpReminders.Any(r => r.ReminderCode == code)) continue;
+            db.FollowUpReminders.Add(new CrmFollowUpReminder
+            {
+                ReminderCode = code,
+                CustomerId = customerIds[sub.CustomerCode],
+                SkuCode = sku,
+                DayOfMonth = DemoCompanyProfile.RestockReminderDayOfMonth,
+                Action = DemoCompanyProfile.RestockReminderAction,
+                AssignedTo = rep,
+                AssignedToName = repName,
+                Status = "active",
+                Remark = $"童趣系列 {sku} 月度补货跟进",
+                CreatedBy = rep,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            added = true;
+        }
+
+        if (added) db.SaveChanges();
+        Console.WriteLine("[CrmDbSeeder] 李四三笔业务种子完成（幂等）");
+    }
+
+    /// <summary>为合同建立配套 Inquiry→Quote 链（外键完整）；幂等，按 QuoteCode 判定。</summary>
+    private static long EnsureQuoteFor(CrmDbContext db, long customerId, string inquiryCode, string quoteCode, string title, decimal amount, long rep, string repName, DateTime now)
+    {
+        var existing = db.Quotes.FirstOrDefault(q => q.QuoteCode == quoteCode);
+        if (existing != null) return existing.QuoteId;
+
+        long inquiryId;
+        var inquiry = db.Inquiries.FirstOrDefault(i => i.InquiryCode == inquiryCode);
+        if (inquiry == null)
+        {
+            inquiry = new CrmInquiry
+            {
+                InquiryCode = inquiryCode,
+                CustomerId = customerId,
+                Title = title,
+                Description = $"{title}（业务配套内部询盘）",
+                Status = "converted",
+                AssignedTo = rep,
+                AssignedToName = repName,
+                CreatedBy = rep,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.Inquiries.Add(inquiry);
+            db.SaveChanges();
+        }
+        inquiryId = inquiry.InquiryId;
+
+        var quote = new CrmQuote
+        {
+            QuoteCode = quoteCode,
+            InquiryId = inquiryId,
+            CustomerId = customerId,
+            Status = "accepted",
+            TotalAmount = amount,
+            Currency = "CNY",
+            Remark = $"{title}（业务配套报价）",
+            CreatedBy = rep,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.Quotes.Add(quote);
+        db.SaveChanges();
+        return quote.QuoteId;
+    }
+
 }

@@ -176,4 +176,108 @@ public static class DemoCompanyProfile
         ("LED-EY-006", "企微私域·手办小批量定制",  LeadSources.WechatPrivate, CustomerBusinessModels.Custom,    LeadStages.Qualified,  "A", "赵女士", "13900010006"),
         ("LED-EY-007", "1688·批量采购询价-义乌",   LeadSources.Alibaba1688,   CustomerBusinessModels.Bulk,      LeadStages.Contacted,  "A", "孙先生", "13900010007"),
     ];
+
+    // ================================================================
+    // 业务员（UMC 用户，已由既有种子提供 UserId=3 李四，此处仅作契约引用）
+    // ================================================================
+    /// <summary>业务员李四的 UMC UserId。CRM 询盘/合同/客户的 AssignedTo/CreatedBy 统一引用。</summary>
+    public const long SalesRepLiSiUserId = 3;
+    public const string SalesRepLiSiName = "李四";
+
+    // ================================================================
+    // 产品 SKU（PLM）：型号 = SkuCode，供 CRM 合同/询盘明细 PlmProductId 关联
+    // ================================================================
+    /// <summary>
+    /// (SkuCode, 产品名, 系列, 售价, 成本价)。三款均为易潮玩在售潮玩，型号即 SKU 编码。
+    /// </summary>
+    public static readonly (string SkuCode, string ProductName, string Series, decimal Price, decimal Cost)[] Products =
+    [
+        ("MC-FRXX-LM-054-A", "鸣潮·凡人联名盲盒",  "鸣潮联名", 68m,  28m),
+        ("TQ-ETWJ-QC-044-1", "童趣系列·霹雳赛车",  "童趣系列", 45m,  18m),
+        ("TQ-ETWJ-WO-014-1", "童趣系列·艾莎公主玩偶", "童趣系列", 52m, 22m),
+    ];
+
+    /// <summary>产品所属类目名（PLM Category），独立新建避免污染既有数码/服装类目。</summary>
+    public const string ProductCategoryName = "潮玩";
+
+    /// <summary>按型号取产品定义，供各模块 seeder 引用。</summary>
+    public static (string SkuCode, string ProductName, string Series, decimal Price, decimal Cost) RequireProduct(string skuCode) =>
+        Array.Find(Products, p => p.SkuCode == skuCode);
+
+    /// <summary>
+    /// 三款产品固定 ProductId（跨库关联用）。PLM 播种时显式写入此 ID，
+    /// CRM 合同明细 PlmProductId 直接引用（CRM 与 PLM 是不同数据库，无法本地查询）。
+    /// 9000+ 独立段，避开 PLM 既有自增 ID。按 Products 顺序对应。
+    /// </summary>
+    public static long ProductIdFor(string skuCode) => skuCode switch
+    {
+        "MC-FRXX-LM-054-A" => 9001,
+        "TQ-ETWJ-QC-044-1" => 9002,
+        "TQ-ETWJ-WO-014-1" => 9003,
+        _ => 0,
+    };
+
+    // ================================================================
+    // 李四名下三个真实客户（CRM）：含来源渠道、联系人、电话、公司
+    // ================================================================
+    /// <summary>
+    /// (CustomerCode, 公司/客户名, 来源渠道, 联系人, 电话, 客户类型)。
+    /// 编号段 CUS-LS-，与既有 CUS-EY-（主数据演示客户）隔离。
+    /// </summary>
+    public static readonly (string Code, string Name, string Source, string Contact, string Phone, string Type)[] LiSiCustomers =
+    [
+        ("CUS-LS-001", "淘乐乐淘宝店铺",   LeadSources.Alibaba1688,   "郭志业", "13008409432", CustomerTypes.Customer),
+        ("CUS-LS-002", "天使美贸易公司",   LeadSources.Douyin,        "林美轩", "13108409432", CustomerTypes.Franchisee),
+        ("CUS-LS-003", "福州天成超市",     LeadSources.WechatPrivate, "李百诚", "13508409432", CustomerTypes.Customer),
+    ];
+
+    // ================================================================
+    // 三笔业务（CRM 合同 / 询盘 / 定金 / 周期提醒）
+    // ================================================================
+    /// <summary>
+    /// 业务①：郭志业定制盲盒订单 —— 500只鸣潮·凡人联名盲盒，定金3万，2027-01-21 出库。
+    /// 落点：CrmContract + CrmContractItem(PlmProductId) + CrmPayment(定金)。
+    /// </summary>
+    public sealed record CustomOrderSpec(
+        string CustomerCode = "CUS-LS-001",
+        string SkuCode = "MC-FRXX-LM-054-A",
+        decimal Quantity = 500,
+        decimal DepositAmount = 30000m,
+        string DeliveryDate = "2027-01-21",
+        string Remark = "鸣潮×凡人联名盲盒定制 500 只，定金 3 万");
+
+    /// <summary>
+    /// 业务②：林美轩询盘 —— 是否有批量的儿童玩具定制。
+    /// 落点：CrmInquiry(AssignedTo=李四) + CrmInquiryItem(产品名, 数量)。
+    /// </summary>
+    public sealed record InquirySpec(
+        string CustomerCode = "CUS-LS-002",
+        string Title = "儿童玩具批量定制询盘",
+        string Description = "客户询问是否有批量的儿童玩具定制，等待报价与打样",
+        string ProductName = "儿童玩具（批量定制）",
+        decimal Quantity = 1000);
+
+    /// <summary>
+    /// 业务③：李百诚月度按需订购两款童趣系列，每月 23 日前主动询问缺货。
+    /// 落点：CrmContract + 2×CrmContractItem + 2×FollowUpReminder。
+    /// </summary>
+    public sealed record SubscriptionSpec(
+        string CustomerCode = "CUS-LS-003"); // 两款 SKU 见 MonthlyOrderSkus
+
+    /// <summary>李百诚每月按需订购的两款 SKU。</summary>
+    public static readonly string[] MonthlyOrderSkus =
+        ["TQ-ETWJ-QC-044-1", "TQ-ETWJ-WO-014-1"];
+
+    /// <summary>周期性跟进提醒：每月 23 日前主动询问缺货。</summary>
+    public const int RestockReminderDayOfMonth = 23;
+    public const string RestockReminderAction = "主动询问缺货并确认下月订货量";
+
+    /// <summary>三笔业务的单号（独立编号段，幂等 marker）。</summary>
+    public static class BizDocs
+    {
+        public const string CustomContractCode = "HT-LS-001";   // 郭志业定制合同
+        public const string DepositCode = "SK-LS-001";          // 定金收款
+        public const string InquiryCode = "INQ-LS-002";         // 林美轩询盘
+        public const string SubscriptionContractCode = "HT-LS-003"; // 李百诚月度框架合同
+    }
 }

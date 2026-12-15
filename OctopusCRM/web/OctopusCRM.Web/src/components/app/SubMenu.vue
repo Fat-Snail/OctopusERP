@@ -63,6 +63,7 @@ const localGroups: NavGroup[] = [
     items: [
       { label: '客户管理', path: '/customer' },
       { label: '线索管理', path: '/lead' },
+      { label: '跟进提醒', path: '/follow-up' },
       { label: '询盘管理', path: '/inquiry' },
       { label: '报价管理', path: '/quote' },
       { label: '合同管理', path: '/contract' },

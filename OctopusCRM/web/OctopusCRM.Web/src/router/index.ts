@@ -39,6 +39,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '线索管理' }
       },
       {
+        path: 'follow-up',
+        name: 'FollowUpReminderList',
+        component: () => import('@/views/followup/FollowUpReminderListView.vue'),
+        meta: { title: '跟进提醒' }
+      },
+      {
         path: 'inquiry',
         name: 'InquiryList',
         component: () => import('@/views/inquiry/InquiryListView.vue'),

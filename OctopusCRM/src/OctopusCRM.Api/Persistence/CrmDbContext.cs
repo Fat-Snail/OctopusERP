@@ -9,6 +9,7 @@ public class CrmDbContext : DbContext
     public DbSet<CrmSyncUser> SyncUsers => Set<CrmSyncUser>();
     public DbSet<CrmCustomer> Customers => Set<CrmCustomer>();
     public DbSet<CrmLead> Leads => Set<CrmLead>();
+    public DbSet<CrmFollowUpReminder> FollowUpReminders => Set<CrmFollowUpReminder>();
     public DbSet<CrmContact> Contacts => Set<CrmContact>();
     public DbSet<CrmInquiry> Inquiries => Set<CrmInquiry>();
     public DbSet<CrmInquiryItem> InquiryItems => Set<CrmInquiryItem>();
@@ -26,6 +27,7 @@ public class CrmDbContext : DbContext
         b.Entity<CrmSyncUser>().ToTable("crm_sync_user");
         b.Entity<CrmCustomer>().ToTable("crm_customer");
         b.Entity<CrmLead>().ToTable("crm_lead");
+        b.Entity<CrmFollowUpReminder>().ToTable("crm_follow_up_reminder");
         b.Entity<CrmContact>().ToTable("crm_contact");
         b.Entity<CrmInquiry>().ToTable("crm_inquiry");
         b.Entity<CrmInquiryItem>().ToTable("crm_inquiry_item");
@@ -46,6 +48,10 @@ public class CrmDbContext : DbContext
         b.Entity<CrmLead>().HasKey(x => x.LeadId);
         b.Entity<CrmLead>().Property(x => x.LeadId).ValueGeneratedOnAdd();
         b.Entity<CrmLead>().HasIndex(x => x.LeadCode).IsUnique();
+        b.Entity<CrmFollowUpReminder>().HasKey(x => x.ReminderId);
+        b.Entity<CrmFollowUpReminder>().Property(x => x.ReminderId).ValueGeneratedOnAdd();
+        b.Entity<CrmFollowUpReminder>().HasIndex(x => x.ReminderCode).IsUnique();
+        b.Entity<CrmFollowUpReminder>().HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<CrmContact>().HasKey(x => x.ContactId);
         b.Entity<CrmContact>().Property(x => x.ContactId).ValueGeneratedOnAdd();
         b.Entity<CrmInquiry>().HasKey(x => x.InquiryId);

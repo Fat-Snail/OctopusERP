@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OctopusPLM.Core\OctopusPLM.Core.csproj" />
+    <ProjectReference Include="..\..\..\OctopusCommon\OctopusCommon.csproj" />
   </ItemGroup>
 
   <ItemGroup>

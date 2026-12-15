@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using OctopusPLM.Core.Entities;
+using OctopusCommon.Seeding;
 
 namespace OctopusPLM.Infrastructure.Persistence;
 
@@ -21,6 +22,9 @@ public static class PlmDbSeeder
         // 服装款式种子：幂等(以 StyleCode="LB5210100" 为 marker)
         try { SeedGarmentStyles(db); }
         catch (Exception ex) { Console.WriteLine($"[PlmDbSeeder] SeedGarmentStyles 失败(已跳过): {ex.Message}"); }
+        // 易潮玩三款在售产品：幂等(以 SkuCode 为 marker)，存量库也能补种
+        try { SeedChiChaoWanProducts(db); }
+        catch (Exception ex) { Console.WriteLine($"[PlmDbSeeder] SeedChiChaoWanProducts 失败(已跳过): {ex.Message}"); }
     }
 
     // ── Schema 自愈：通过 EF Core 模型反推所有缺失的表/列并自动补齐 ─────
@@ -702,5 +706,72 @@ public static class PlmDbSeeder
             });
         }
         db.SaveChanges();
+    }
+
+
+    /// <summary>
+    /// 易潮玩三款在售潮玩产品（鸣潮联名盲盒 / 童趣霹雳赛车 / 艾莎公主玩偶）。
+    /// 幂等：以 SkuCode 为 marker；每款一个 SPU + 一个 SKU，型号写入 SkuCode。
+    /// 类目"潮玩"独立新建（Path=005），不碰既有数码/服装/食品/化工类目。
+    /// </summary>
+    public static void SeedChiChaoWanProducts(PlmDbContext db)
+    {
+        // 全部已存在则快速返回
+        var allCodes = DemoCompanyProfile.Products.Select(p => p.SkuCode).ToHashSet();
+        if (db.ProductSkus.Any(s => allCodes.Contains(s.SkuCode)) && allCodes.All(c => db.ProductSkus.Any(s => s.SkuCode == c)))
+            return;
+
+        var now = DateTime.UtcNow;
+        var cat = db.Categories.FirstOrDefault(c => c.Name == DemoCompanyProfile.ProductCategoryName);
+        if (cat == null)
+        {
+            cat = new Category
+            {
+                Name = DemoCompanyProfile.ProductCategoryName,
+                Path = "005",
+                Level = 1,
+                OrderNum = 5,
+                Status = 1,
+                CreateTime = now,
+            };
+            db.Categories.Add(cat);
+            db.SaveChanges();
+        }
+
+        foreach (var p in DemoCompanyProfile.Products)
+        {
+            if (db.ProductSkus.Any(s => s.SkuCode == p.SkuCode)) continue;
+
+            var fixedId = DemoCompanyProfile.ProductIdFor(p.SkuCode);
+            // 跨库关联：若该固定 ID 已被占用（异常数据），让 EF 自增生成，避免主键冲突
+            if (fixedId != 0 && db.Products.Any(x => x.ProductId == fixedId)) fixedId = 0;
+            var product = new Product
+            {
+                ProductId = fixedId, // 0 = 让数据库自增；9001-9003 = 契约固定 ID（CRM 引用）
+                CategoryId = cat.CategoryId,
+                ProductName = p.ProductName,
+                Description = $"易潮玩在售产品·{p.Series}，型号 {p.SkuCode}",
+                Series = p.Series,
+                SourceChannel = "易潮玩",
+                Status = "active",
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.Products.Add(product);
+            db.SaveChanges();
+
+            db.ProductSkus.Add(new ProductSku
+            {
+                ProductId = product.ProductId,
+                SkuCode = p.SkuCode,
+                Price = p.Price,
+                CostPrice = p.Cost,
+                Stock = 0,
+                Status = 1,
+            });
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[PlmDbSeeder] 易潮玩产品种子完成：{DemoCompanyProfile.Products.Length} 款（幂等）");
     }
 }
