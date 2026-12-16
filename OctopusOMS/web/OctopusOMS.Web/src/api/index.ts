@@ -123,7 +123,23 @@ export interface Order {
   createdByDisplay?: string | null
 }
 
-export async function getOrders(params: { shopId?: number; status?: string; pageNum: number; pageSize: number }): Promise<PagedResult<Order>> {
+export interface OrderQuery {
+  shopId?: number
+  status?: string
+  /** 订单号/平台单号/客户名/电话模糊匹配 */
+  keyword?: string
+  channelId?: number
+  /** yyyy-MM-dd，含当日全天 */
+  dateFrom?: string
+  dateTo?: string
+  orderType?: string
+  /** UMC 用户 ID（如李四=3） */
+  createdBy?: number
+  pageNum: number
+  pageSize: number
+}
+
+export async function getOrders(params: OrderQuery): Promise<PagedResult<Order>> {
   return unwrap(await http.get<ApiResponse<PagedResult<Order>>>('/order', { params }))
 }
 

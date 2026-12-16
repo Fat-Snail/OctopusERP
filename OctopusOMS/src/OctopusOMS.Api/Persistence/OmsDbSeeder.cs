@@ -86,6 +86,8 @@ public static class OmsDbSeeder
         SeedLinkedScenarioDemo(db);
         // 易潮玩演示：电商渠道与店铺（DEMO_COMPANY_PROFILE.md 契约，按业务键幂等）。
         SeedCompanyProfileShops(db);
+        // 李四两笔成交业务：3 张订单进 oms_order，订单管理页可见（依赖上一步店铺已落地）。
+        SeedLiSiOrders(db);
     }
 
     /// <summary>
@@ -123,6 +125,74 @@ public static class OmsDbSeeder
             added = true;
         }
         if (added) db.SaveChanges();
+    }
+
+    /// <summary>
+    /// 李四两笔成交业务的订单（郭志业定制 1 张 + 李百诚月度订购 2 张）。
+    /// 幂等：按 ExternalOrderNo（EY-LS-*）判定；固定 OrderId 9601+，被占用时回退自增。
+    /// 跨库关联：CrmContractId 用契约固定值（CRM 是独立库，无法本地查询）；
+    /// PlmProductId 用 DemoCompanyProfile.ProductIdFor（PLM 独立库）。
+    /// </summary>
+    public static void SeedLiSiOrders(OmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var added = false;
+
+        foreach (var spec in DemoCompanyProfile.LiSiOrders)
+        {
+            if (db.Orders.Any(o => o.ExternalOrderNo == spec.ExternalOrderNo)) continue;
+            var shop = db.Shops.FirstOrDefault(s => s.ShopCode == spec.ShopCode);
+            if (shop == null) continue; // 店铺种子尚未落地，下次启动补种
+
+            var orderId = DemoCompanyProfile.OrderIdFor(spec.ExternalOrderNo);
+            if (orderId != 0 && db.Orders.Any(o => o.OrderId == orderId)) orderId = 0;
+
+            var prod = DemoCompanyProfile.RequireProduct(spec.SkuCode);
+            var amount = Math.Round(spec.Quantity * spec.UnitPrice, 2);
+            var orderDate = DateTime.Parse(spec.OrderDate);
+            var isCustom = spec.ExternalOrderNo == DemoCompanyProfile.LiSiOrders[0].ExternalOrderNo;
+
+            var order = new OmsOrder
+            {
+                OrderId = orderId,
+                OrderNo = $"OMS-{spec.ExternalOrderNo}",
+                ShopId = shop.ShopId,
+                ChannelId = shop.ChannelId,
+                ExternalOrderNo = spec.ExternalOrderNo,
+                PlatformOrderNo = spec.ExternalOrderNo,
+                CustomerName = spec.CustomerName,
+                CustomerPhone = spec.Phone,
+                ShipAddress = isCustom
+                    ? "浙江省金华市义乌市福田街道国际商贸城 2 区"
+                    : "福建省福州市鼓楼区五四路 88 号",
+                TotalAmount = amount,
+                PaidAmount = spec.Status == "paid" ? amount : 0m,
+                Currency = "CNY",
+                Status = spec.Status,
+                OrderDate = orderDate,
+                PaidAt = spec.Status == "paid" ? orderDate.AddHours(1) : null,
+                CrmContractId = DemoCompanyProfile.CrmContractIdFor(spec.ContractCode),
+                Remark = spec.Remark,
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            order.Items.Add(new OmsOrderItem
+            {
+                ChannelSkuCode = spec.SkuCode,
+                PlmProductId = DemoCompanyProfile.ProductIdFor(spec.SkuCode),
+                ProductName = prod.ProductName,
+                Spec = prod.Series,
+                Quantity = spec.Quantity,
+                UnitPrice = spec.UnitPrice,
+                Amount = amount,
+            });
+            db.Orders.Add(order);
+            added = true;
+        }
+
+        if (added) db.SaveChanges();
+        Console.WriteLine($"[OmsDbSeeder] 李四订单种子完成：{DemoCompanyProfile.LiSiOrders.Length} 张（幂等）");
     }
 
     /// <summary>

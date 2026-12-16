@@ -28,8 +28,11 @@
 | SRC-01 | 2026-12-14 | "我是一个易尤集团，旗下有个 易潮玩 子公司 负责潮玩品类研发与销售。现有阿里巴巴潮玩店铺5家，百度百家号潮玩推广。抖音定制号，海外有亚马逊、速卖通、shopify等多个平台的店，形成产自销一条龙的大型综合公司。上游有多家潮玩供应商，品类囊括包装，半成品，贴纸。下游有很多客户，代理商，加盟商。" | YE-01～YE-05、YE-08～YE-14 |
 | SRC-02 | 2026-12-15 | "下游有很多客户，代理商，加盟商。企微私域定制，主要有一定订单量，或者有小批量定制；1688客户 主要客户，批量发货，批量采集；百度加盟代理 网络大量潜客；抖音加盟 也有大量的潜客。" | YE-06、YE-07 |
 | SRC-03 | 2026-12-16 | "业务员李四，有以下客户：①来源1688 郭志业 13008409432 淘乐乐淘宝店铺采购，定制500只鸣潮·凡人联名盲盒 型号MC-FRXX-LM-054-A 定金3万 27年1月21号出库；②来源抖音加盟 林美轩 13108409432 天使美贸易公司采购，询盘是否有批量儿童玩具定制；③来源企微私域 李百诚 13508409432 福州天成超市采购，每月按需订购童趣系列霹雳赛车(TQ-ETWJ-QC-044-1)/艾莎公主玩偶(TQ-ETWJ-WO-014-1)，每月23日前需主动询问缺货。" | YE-15～YE-17 |
+| SRC-04 | 2026-12-16 | "先补产品 BOM 和采购流程的资料"；处理方式选择："根据合理的数据 Mock 生成，补齐缺失项"。 | YE-09、YE-10 |
+| SRC-05 | 2026-12-16 | "为什么最常规的 OctopusOMS 订单管理查看不到这些数据"；处理选择："补 2 笔成交单"（郭志业定制 + 李百诚月度按 SKU 拆 2 张；林美轩询盘未成交，不生成订单）。 | YE-12 |
+| SRC-06 | 2026-12-16 | "订单的筛选条件太少"；处理选择："全套筛选"（关键字 + 渠道 + 店铺 + 状态 + 订单类型 + 业务员 + 下单日期范围，条件叠加）。 | YE-18 |
 
-> 说明：SRC-01 中"产供销一条龙"为**总体目标**，其中"产"与"供"的具体业务资料（产品、BOM、采购、生产流程细节）用户尚未给出，见第 4 节待补充资料清单。
+> 说明：SRC-01 中"产供销一条龙"为**总体目标**。产品、BOM、采购由 SRC-03 + SRC-04 补齐；国内/私域销售订单由 SRC-05 补齐（OMS 订单管理现可见）。**生产流程细节（工序路线、委外）与财务记账资料仍待用户补充**，见第 4 节。
 
 ---
 
@@ -62,29 +65,31 @@
 
 > **跨库关联说明**：CRM 与 PLM 是不同数据库，合同明细 `PlmProductId` 无法本地查询。方案为契约 `ProductIdFor(sku)` 定义固定 ID（9001-9003），PLM 播种时显式写入，CRM 直接引用——型号成为可追溯主数据，且无需跨库调用。
 
-### 第三批：产供销一条龙业务流转（来源 SRC-01 总体目标）— 待补资料 / 待实现
+### 第三批：产供销一条龙业务流转（来源 SRC-01 总体目标 / SRC-04 Mock）— 进行中
 
 | 编号 | 需求 | 验收标准 | 状态 | 主要涉及表 | 工作量 |
 |---|---|---|---|---|---|
-| YE-08 | 潮玩产品与 SKU 主数据 | PLM 有易潮玩产品/SKU（含名称、分类、渠道映射） | 🟡 表齐，缺数据 | `plm_product`、`plm_product_sku`、`plm_category` | M |
-| YE-09 | 产品 BOM / 物料清单 | PLM→MES 有可用 BOM（成品→包装/半成品/贴纸） | 🟡 表齐，缺数据 | `plm_manufacturing_version`、`plm_manufacturing_bom_item`、`plm_material`、`mes_bom`、`mes_bom_item` | M |
-| YE-10 | 采购流程（供应商→采购单→入库） | 采购单关联易潮玩供应商，审批后生成 WMS 入库单 | 🟡 有通用种子，缺易潮玩链路 | `mes_purchase_order`、`mes_purchase_item`、`wms_inbound_order`、`wms_inbound_item` | M |
+| YE-08 | 潮玩产品与 SKU 主数据 | PLM 有易潮玩产品/SKU（含名称、分类、渠道映射） | ✅ | `plm_product`、`plm_product_sku`、`plm_category` | M |
+| YE-09 | 产品 BOM / 物料清单 | PLM→MES 有可用 BOM（成品→包装/半成品/贴纸） | ✅ | `plm_material`、`plm_manufacturing_version`、`plm_manufacturing_bom_item`、`plm_manufacturing_operation`、`mes_product`、`mes_bom`、`mes_bom_item` | M |
+| YE-10 | 采购流程（供应商→采购单→入库） | 采购单关联易潮玩供应商，审批后生成 WMS 入库单 | ✅ | `mes_purchase_order`、`mes_purchase_item`、`wms_inbound_order`、`wms_inbound_item` | M |
 | YE-11 | 生产流程（生产单→工序→完工入库） | 生产单可按 BOM 领料、报工，完工生成入库单 | ⬜ 缺数据且缺入库关联字段 | `mes_production_order`、`mes_routing`、`mes_operation_task`、`mes_work_order` | L |
-| YE-12 | 多渠道销售订单 | 各渠道店铺产生订单，SKU 映射到易潮玩产品 | 🟡 跨境链路已有，缺国内/私域链路 | `oms_order`、`oms_order_item`、`oms_sku_mapping`、`oms_channel`、`oms_shop` | M |
+| YE-12 | 多渠道销售订单 | 各渠道店铺产生订单，SKU 映射到易潮玩产品 | ✅ 跨境 + 国内阿里店 / 企微私域订单均可见（SRC-05 补 3 张） | `oms_order`、`oms_order_item`、`oms_channel`、`oms_shop` | S |
 | YE-13 | 财务记账闭环 | 销售应收、采购应付、凭证过账按业务键可追溯 | 🟡 跨境链路已有凭证，缺易潮玩全链 | `fin_ar_invoice`、`fin_ap_invoice`、`fin_voucher`、`fin_voucher_entry` | M |
 | YE-14 | 端到端链路校验 | 一条易潮玩订单从研发→采购→生产→入库→销售→发货→记账全链可查 | ⬜ | 扩展 `DemoScenarioCatalog`（新增易潮玩链路） | L |
+| YE-18 | 订单管理多条件筛选 | `/orders` 支持关键字（订单号/平台单号/客户名/电话）、渠道、店铺、状态、订单类型、业务员（UMC ID）、下单日期范围，条件可叠加并正确分页 | ✅ | `OrderService.GetListAsync` + `OrderController.List` + `OrdersView.vue` + `api/index.ts` | S |
 
 ---
 
 ## 4. 待用户补充的业务资料
 
-第三批需求目前**卡在资料**，而非系统能力。请按以下顺序补充（想到哪说到哪，不必一次齐全）：
+第三批需求中 **YE-08/09/10（产品、BOM、采购）已按 SRC-04 用合理 Mock 补齐，YE-12（国内/私域销售订单）已按 SRC-05 补齐**；其余仍**卡在资料**而非系统能力。请按以下顺序补充（想到哪说到哪，不必一次齐全）：
 
-1. **卖什么**：1～3 款潮玩产品/SKU 名称、大致售价；是否"原料→成品"组装关系（BOM）。
-2. **BOM 结构**：成品由哪些包装/半成品/贴纸组成，各用量多少。
-3. **采购**：向哪些已录供应商采购什么、数量、单价。
+1. ~~卖什么：1～3 款潮玩产品/SKU 名称、大致售价~~ ✅ 已由 SRC-03 落地（YE-15）。
+2. ~~BOM 结构：成品由哪些包装/半成品/贴纸组成，各用量多少~~ ✅ 已由 SRC-04 合理 Mock（YE-09，见 DEMO_COMPANY_PROFILE 第 8 节）。
+3. ~~采购：向哪些已录供应商采购什么、数量、单价~~ ✅ 已由 SRC-04 合理 Mock（YE-10，5 张 PO 共 ¥19,960）。
 4. **生产**：是否自有生产、工序有哪些（如注塑→上色→组装→包装）、有无委外。
-5. **关键数字**：订单数量、金额、日期，有几个说几个（缺省按合理值补）。
+   - 现状：BOM 内已带 4 道工序（成型→表面处理→组装→包装）作为 Mock，**尚无生产单/报工/完工入库数据**（YE-11）。
+5. ~~关键数字：订单数量、金额、日期~~ ✅ 三笔业务数字已落地；月度订单数量（100 只/SKU）为合理 Mock，可随时改。
 6. **特殊状态**：如某 SKU 库存告警、某笔应付未付、某单退货等。
 
 ---
@@ -97,6 +102,9 @@
 | 2026-12-15 | 第二批需求（线索体系）落地，CRM + OMS | `18b7eb4` |
 | 2026-12-15 | 本文档创建，需求来源与状态首次系统化追踪 | — |
 | 2026-12-16 | SRC-03 李四三笔业务（YE-15～17）：PLM 三款产品 SKU + CRM 三客户/联系人/合同/定金/询盘/月度订购 + 周期提醒实体与页面 | 见 git log（feat: 李四三笔业务） |
+| 2026-12-16 | SRC-04 BOM + 采购 Mock（YE-08～10）：契约 8 物料 + 3 制造版本(BOM/工序) + MES 5 张采购单与 BOM 快照 + WMS 5 张入库回链；新增 3 个种子测试文件 | 待提交 |
+| 2026-12-16 | SRC-05 销售订单补齐（YE-12）：契约新增企微私域店 + 3 张 `EY-LS-*` 订单（回链 CRM 合同/PLM 产品）+ WMS `OUT-LS-001` 待出库单；新增 2 个种子测试文件 | 待提交 |
+| 2026-12-16 | SRC-06 订单多条件筛选（YE-18）：后端 7 参数叠加过滤（关键字/渠道/店铺/状态/类型/业务员/日期闭区间）+ 前端渠道-店铺级联与重置；新增 5 个 HTTP 层筛选测试，vue-tsc 通过 | 待提交 |
 
 ---
 
@@ -120,15 +128,15 @@
 | # | 表 | 模块 | 改动类型 | 依赖资料 | 工作量 |
 |---|---|---|---|---|---|
 | 1 | `plm_product` / `plm_product_sku` / `plm_category` | PLM | 补数据（潮玩产品/SKU） | 产品名称、售价 | S |
-| 2 | `plm_manufacturing_version` / `plm_manufacturing_bom_item` / `plm_material` | PLM | 补数据（成品 BOM） | BOM 结构 | M |
-| 3 | `mes_bom` / `mes_bom_item` | MES | 补数据（PLM 同步快照） | 同上（自动同步） | S |
+| 2 | `plm_material` / `plm_manufacturing_version` / `plm_manufacturing_bom_item` / `plm_manufacturing_operation` | PLM | ✅ 补数据（8 物料 + 3 版本 + BOM/工序） | SRC-04 Mock | S |
+| 3 | `mes_product` / `mes_bom` / `mes_bom_item` | MES | ✅ 补数据（MES 侧 BOM 快照，ProductCode=SkuCode） | 同上 | S |
 | 4 | `mes_supplier` | MES | 已加 `Category`，补关联（供应商↔品类） | 无需新增 | — |
-| 5 | `mes_purchase_order` / `mes_purchase_item` | MES | 补数据（PO→供应商→入库单） | 采购品/量/价 | M |
+| 5 | `mes_purchase_order` / `mes_purchase_item` | MES | ✅ 补数据（5 张 PO→供应商→入库单） | SRC-04 Mock | S |
 | 6 | `mes_production_order` / `mes_routing` / `mes_operation_task` / `mes_work_order` | MES | 补数据（生产单+工序） | 工序流程 | M |
 | 7 | `wms_inbound_order` / `wms_inbound_item` | WMS | 补数据（采购/生产入库） | 随 5、6 派生 | S |
 | 8 | `oms_sku_mapping` | OMS | 补数据（平台 SKU→PLM SKU） | 各平台 SKU | S |
-| 9 | `oms_order` / `oms_order_item` | OMS | 补数据（各渠道销售单→出库单） | 订单量/金额/日期 | M |
-| 10 | `wms_outbound_order` / `wms_outbound_item` | WMS | 补数据（销售出库） | 随 9 派生 | S |
+| 9 | `oms_order` / `oms_order_item` | OMS | ✅ 补数据（3 张 `EY-LS-*` 订单，回链 CRM 合同） | SRC-03 数字 + SRC-05 Mock | S |
+| 10 | `wms_outbound_order` / `wms_outbound_item` | WMS | ✅ 补数据（郭志业 `OUT-LS-001` 待出库） | 随 9 派生 | S |
 | 11 | `fin_ar_invoice` / `fin_ap_invoice` / `fin_voucher` / `fin_voucher_entry` | FIN | 补数据（应收/应付/凭证，Source 挂业务键） | 结算方式 | M |
 | 12 | `DemoScenarioCatalog.cs` | Common | 扩展契约（新增易潮玩完整链路 + 派生单号） | 上述资料齐全后 | M |
 

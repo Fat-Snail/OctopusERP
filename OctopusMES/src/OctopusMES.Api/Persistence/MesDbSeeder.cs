@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using OctopusCommon.Seeding;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -44,6 +45,8 @@ public static class MesDbSeeder
         SeedPortalContent(db);
         // 易潮玩演示：带品类标签的上游供应商（幂等，从共享契约取值）
         SeedCompanyProfileSuppliers(db);
+        // 易潮玩采购链：采购单(关联供应商) + 镜像 BOM 快照（幂等）
+        SeedChiChaoWanPurchases(db);
     }
 
     /// <summary>
@@ -71,6 +74,107 @@ public static class MesDbSeeder
             added = true;
         }
         if (added) db.SaveChanges();
+    }
+
+    /// <summary>
+    /// 易潮玩采购单（契约 Purchases）：5 张 PO 对应 5 家供应商，审批通过后生成 WMS 入库单。
+    /// 幂等：以 PurchaseCode（PO-EY-）判定；固定 PurchaseId 9401+，WmsInboundOrderId 9501+ 与 WMS 跨库对齐。
+    /// 同时按契约 ManufacturingSpec 落地 MES 侧 BOM 快照（MesProduct + MesBom + MesBomItem），
+    /// 使 MES 本地即可按 BOM 领料，不必等待 PLM 同步；键 ProductCode=SkuCode、Version=BOM 版本。
+    /// </summary>
+    public static void SeedChiChaoWanPurchases(MesDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // 1) MES 侧 BOM 快照：ProductCode=SkuCode，Version=制造版本（与 PLM 同步写入同键，避免重复）
+        foreach (var mfg in DemoCompanyProfile.Manufacturing)
+        {
+            var product = db.Products.FirstOrDefault(p => p.ProductCode == mfg.SkuCode && p.Version == mfg.Version);
+            if (product == null)
+            {
+                product = new MesProduct
+                {
+                    ProductCode = mfg.SkuCode,
+                    ProductName = DemoCompanyProfile.RequireProduct(mfg.SkuCode).ProductName,
+                    Version = mfg.Version,
+                    Status = "active",
+                    CreatedAt = now,
+                };
+                db.Products.Add(product);
+                db.SaveChanges();
+            }
+            if (db.Boms.Any(b => b.ProductId == product.ProductId && b.Version == mfg.Version)) continue;
+
+            var bom = new MesBom
+            {
+                ProductId = product.ProductId,
+                BomCode = $"BOM-EY-{mfg.SkuCode}-{mfg.Version}",
+                Version = mfg.Version,
+                Status = "active",
+                CreatedAt = now,
+            };
+            var lineNo = 1;
+            foreach (var line in mfg.Lines)
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                bom.Items.Add(new MesBomItem
+                {
+                    LineNo = lineNo++,
+                    MaterialCode = line.MaterialCode,
+                    MaterialName = mat.Name,
+                    Quantity = line.Quantity,
+                    LossRate = line.LossRate,
+                });
+            }
+            db.Boms.Add(bom);
+        }
+        db.SaveChanges();
+
+        // 2) 采购单 + 明细
+        foreach (var po in DemoCompanyProfile.Purchases)
+        {
+            if (db.PurchaseOrders.Any(p => p.PurchaseCode == po.Code)) continue;
+
+            var supplier = db.Suppliers.FirstOrDefault(s => s.SupplierCode == po.SupplierCode);
+            if (supplier == null) continue; // 供应商种子未落地，跳过（下次启动补种）
+
+            var purchaseId = DemoCompanyProfile.PurchaseIdFor(po.Code);
+            if (purchaseId != 0 && db.PurchaseOrders.Any(p => p.PurchaseId == purchaseId)) purchaseId = 0;
+            var delivery = DateTime.Parse(po.ExpectedDelivery, CultureInfo.InvariantCulture);
+            var order = new MesPurchaseOrder
+            {
+                PurchaseId = purchaseId,
+                PurchaseCode = po.Code,
+                SupplierId = supplier.SupplierId,
+                Status = po.Status,
+                TotalAmount = DemoCompanyProfile.PurchaseAmount(po),
+                Currency = "CNY",
+                ExpectedDelivery = delivery,
+                OaApprovalId = null,
+                WmsInboundOrderId = po.Status == "approved" ? DemoCompanyProfile.InboundIdFor(po.Code) : null,
+                Remark = $"易潮玩备料采购·{supplier.SupplierName}",
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            foreach (var line in po.Lines)
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                order.Items.Add(new MesPurchaseItem
+                {
+                    ProductName = mat.Name,
+                    Spec = $"{line.MaterialCode} · {mat.Spec}",
+                    Unit = mat.Unit,
+                    Quantity = line.Quantity,
+                    UnitPrice = line.UnitPrice,
+                    Amount = Math.Round(line.Quantity * line.UnitPrice, 2),
+                    Remark = $"品类 {mat.Category}",
+                });
+            }
+            db.PurchaseOrders.Add(order);
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[MesDbSeeder] 易潮玩采购种子完成：{DemoCompanyProfile.Purchases.Length} 张 PO + {DemoCompanyProfile.Manufacturing.Length} 份 BOM 快照（幂等）");
     }
 
     /// <summary>供应商门户询价/资质种子（幂等，以各表 Count==0 为 gate）。</summary>

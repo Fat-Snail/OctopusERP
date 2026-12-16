@@ -55,10 +55,124 @@ public static class WmsDbSeeder
         // CB-29 退货授权 RMA：关联 OMS 售后单的海外仓退货案例。
         SeedRmaDemo(db);
         db.SaveChanges();
+        // 易潮玩采购入库：5 张 IN-EY-*，MesPurchaseOrderId 回链 MES 采购单（幂等）。
+        SeedChiChaoWanInbound(db);
+        db.SaveChanges();
+        // 李四郭志业定制单销售出库：OUT-LS-001，回链 OMS 订单 + CRM 合同（幂等）。
+        SeedLiSiOutbound(db);
+        db.SaveChanges();
         // 阶段 2：存量库回填——把主表已有的跨境字段补进外挂表（幂等，不覆盖已镜像记录）。
         BackfillOutboundCustomsInfo(db);
         // 阶段 3.1：库存双维度回填——存量库存按 StockType 派生，质量类按仓库监管方式推断（D3）。
         BackfillStockDimensions(db);
+    }
+
+    /// <summary>
+    /// 易潮玩采购入库（契约 Purchases）：每张 approved 采购单一张入库单。
+    /// 幂等：以 InboundCode（IN-EY-）判定；固定 InboundId 9501+，MesPurchaseOrderId 9401+ 与 MES 跨库对齐。
+    /// 仓库复用 WH-003 原材料仓；明细=采购物料与数量，ReceivedQty=ExpectedQty（已收讫）。
+    /// </summary>
+    public static void SeedChiChaoWanInbound(WmsDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var warehouse = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == "WH-003")
+                        ?? db.Warehouses.FirstOrDefault();
+        if (warehouse == null) return; // 仓库种子未落地，跳过（下次启动补种）
+
+        foreach (var po in DemoCompanyProfile.Purchases)
+        {
+            if (po.Status != "approved") continue;
+            var inboundCode = DemoCompanyProfile.InboundCodeFor(po.Code);
+            if (db.InboundOrders.Any(i => i.InboundCode == inboundCode)) continue;
+
+            var inboundId = DemoCompanyProfile.InboundIdFor(po.Code);
+            if (inboundId != 0 && db.InboundOrders.Any(i => i.InboundId == inboundId)) inboundId = 0;
+
+            var supplier = DemoCompanyProfile.RequireMaterial(po.Lines[0].MaterialCode).SupplierCode;
+            var supplierName = DemoCompanyProfile.Suppliers
+                .FirstOrDefault(s => s.Code == supplier).Name ?? supplier;
+
+            var inbound = new WmsInboundOrder
+            {
+                InboundId = inboundId,
+                InboundCode = inboundCode,
+                InboundType = "purchase",
+                WarehouseId = warehouse.WarehouseId,
+                MesPurchaseOrderId = DemoCompanyProfile.PurchaseIdFor(po.Code),
+                Status = "completed",
+                Supplier = supplierName,
+                Remark = $"易潮玩备料采购入库·对应 {po.Code}",
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                ReceivedAt = now,
+            };
+            foreach (var line in po.Lines)
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                inbound.Items.Add(new WmsInboundItem
+                {
+                    ProductName = mat.Name,
+                    Spec = $"{line.MaterialCode} · {mat.Spec}",
+                    Unit = mat.Unit,
+                    ExpectedQty = line.Quantity,
+                    ReceivedQty = line.Quantity,
+                    LocationId = null,
+                });
+            }
+            db.InboundOrders.Add(inbound);
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[WmsDbSeeder] 易潮玩采购入库种子完成：{DemoCompanyProfile.Purchases.Length} 张（幂等）");
+    }
+
+    /// <summary>
+    /// 李四郭志业定制单的销售出库单（500 只鸣潮联名盲盒，计划 2027-01-21 出库）。
+    /// 幂等：按 OutboundCode（OUT-LS-001）判定；固定 OutboundId 9701，被占用时回退自增。
+    /// 跨库关联：OmsOrderId = OrderIdFor(EY-LS-CUSTOM-001)、CrmContractId = CrmContractIdFor(HT-LS-001)。
+    /// 状态 pending + ShippedAt 为空，表示尚未出库（与 2027-01-21 的计划日期一致）。
+    /// </summary>
+    public static void SeedLiSiOutbound(WmsDbContext db)
+    {
+        if (db.OutboundOrders.Any(o => o.OutboundCode == DemoCompanyProfile.LiSiOutboundCode)) return;
+
+        var warehouse = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == DemoCompanyProfile.LiSiOutboundWarehouseCode)
+                        ?? db.Warehouses.FirstOrDefault();
+        if (warehouse == null) return; // 仓库种子未落地，跳过（下次启动补种）
+
+        var outboundId = DemoCompanyProfile.LiSiOutboundId;
+        if (db.OutboundOrders.Any(o => o.OutboundId == outboundId)) outboundId = 0;
+
+        var spec = DemoCompanyProfile.LiSiOrders[0];
+        var prod = DemoCompanyProfile.RequireProduct(spec.SkuCode);
+        var outbound = new WmsOutboundOrder
+        {
+            OutboundId = outboundId,
+            OutboundCode = DemoCompanyProfile.LiSiOutboundCode,
+            OutboundType = "sales",
+            WarehouseId = warehouse.WarehouseId,
+            CrmContractId = DemoCompanyProfile.CrmContractIdFor(spec.ContractCode),
+            OmsOrderId = DemoCompanyProfile.OrderIdFor(spec.ExternalOrderNo),
+            PlatformOrderNo = spec.ExternalOrderNo,
+            Status = "pending",
+            Recipient = "郭志业 / 淘乐乐淘宝店铺",
+            ShipAddress = "浙江省金华市义乌市福田街道国际商贸城 2 区",
+            Remark = $"鸣潮·凡人联名盲盒定制 500 只；定金 3 万已收，计划 {DemoCompanyProfile.LiSiOutboundPlanDate} 出库",
+            CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+            CreatedAt = DateTime.UtcNow,
+        };
+        outbound.Items.Add(new WmsOutboundItem
+        {
+            PlmProductId = DemoCompanyProfile.ProductIdFor(spec.SkuCode),
+            SkuCode = spec.SkuCode,
+            ProductName = prod.ProductName,
+            Spec = prod.Series,
+            Unit = "只",
+            RequestedQty = spec.Quantity,
+            ShippedQty = 0m,
+        });
+        db.OutboundOrders.Add(outbound);
+        db.SaveChanges();
+        Console.WriteLine($"[WmsDbSeeder] 李四销售出库种子完成：{DemoCompanyProfile.LiSiOutboundCode}（幂等）");
     }
 
     /// <summary>

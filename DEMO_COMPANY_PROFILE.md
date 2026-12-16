@@ -124,7 +124,71 @@
 
 ---
 
-## 8. 落地顺序与验收
+## 8. 产品 BOM → 采购 → 入库（Mock 数据，2026-12-16 补）
+
+> 第三批"产供销一条龙"的**产**与**供**前置资料。以下为基于既有三款成品与五家供应商生成的合理 Mock 值，
+> 用户后续可只改数字/物料名，不改编号与业务键。C# 契约见 `DemoCompanyProfile.cs` 同名节。
+
+### 8.1 BOM 物料主数据（PLM `plm_material`，ID 段 9301+）
+
+| 物料编码 | 名称 | 品类 | 单位 | 规格 | 供应商 |
+|---|---|---|---|---|---|
+| `MAT-EY-001` | 盲盒公仔白胚 | semi_finished | 只 | PVC 未上色 8cm | SUP-EY-003 |
+| `MAT-EY-002` | 鸣潮联名彩盒 | packaging | 个 | 120×90×60mm | SUP-EY-001 |
+| `MAT-EY-003` | 鸣潮联名贴纸 | sticker | 张 | 热敏不干胶 50×50mm | SUP-EY-005 |
+| `MAT-EY-004` | 霹雳赛车白胚 | semi_finished | 辆 | 合金 1:64 未喷漆 | SUP-EY-004 |
+| `MAT-EY-005` | 赛车吸塑包装 | packaging | 套 | PET 吸塑+卡纸 | SUP-EY-002 |
+| `MAT-EY-006` | 童趣系列贴纸 | sticker | 张 | 铜版纸不干胶 30×30mm | SUP-EY-005 |
+| `MAT-EY-007` | 艾莎公主玩偶白胚 | semi_finished | 只 | 毛绒填充 25cm | SUP-EY-003 |
+| `MAT-EY-008` | 玩偶开窗礼品盒 | packaging | 个 | 220×160×80mm | SUP-EY-002 |
+
+### 8.2 成品 BOM 与工序（PLM `plm_manufacturing_version` 等，版本 V1.0 / 状态 released）
+
+| 成品 SKU | BOM 明细（用量 / 损耗） | 工序 |
+|---|---|---|
+| `MC-FRXX-LM-054-A` 鸣潮联名盲盒 | 001 白胚 ×1/3%；002 彩盒 ×1/2%；003 贴纸 ×2/1% | 注塑成型→上色喷涂→公仔组装→装盒贴标 |
+| `TQ-ETWJ-QC-044-1` 霹雳赛车 | 004 白胚 ×1/3%；005 吸塑 ×1/2%；006 贴纸 ×1/1% | 车模压铸→喷漆→车轮组装→吸塑包装 |
+| `TQ-ETWJ-WO-014-1` 艾莎玩偶 | 007 白胚 ×1/4%；008 礼盒 ×1/2%；006 贴纸 ×1/1% | 毛绒裁片→填充缝制→着装整形→装盒贴标 |
+
+### 8.3 采购单（MES `mes_purchase_order` / `mes_purchase_item`，ID 段 9401+）
+
+| 采购单 | 供应商 | 明细（数量 × 单价） | 金额 | 状态 | 预计交货 |
+|---|---|---|---|---|---|
+| `PO-EY-001` | SUP-EY-001 彩印包装 | 彩盒 600 × 1.5 | ¥900.00 | approved | 2026-12-20 |
+| `PO-EY-002` | SUP-EY-002 礼盒制品 | 吸塑 400 × 2.2；礼盒 400 × 3.0 | ¥2,080.00 | approved | 2026-12-20 |
+| `PO-EY-003` | SUP-EY-003 潮玩半成品 | 盲盒白胚 600 × 8.0；玩偶白胚 400 × 12.0 | ¥9,600.00 | approved | 2026-12-22 |
+| `PO-EY-004` | SUP-EY-004 义乌配件 | 赛车白胚 400 × 15.0 | ¥6,000.00 | approved | 2026-12-22 |
+| `PO-EY-005` | SUP-EY-005 贴纸工艺 | 联名贴纸 600 × 0.3；童趣贴纸 800 × 0.25 | ¥380.00 | approved | 2026-12-24 |
+
+合计 **¥19,960.00**。数量按三款成品各 400–600 套的备料规模估算，覆盖 SRC-03 郭志业 500 只定制单。
+
+### 8.4 WMS 入库单（`wms_inbound_order` / `wms_inbound_item`，ID 段 9501+）
+
+- 每张 approved 采购单对应一张 `InboundType=purchase` 入库单：`IN-EY-001` ~ `IN-EY-005`。
+- 跨库关联：`WmsInboundOrder.MesPurchaseOrderId = PurchaseIdFor(采购单号)`（固定 ID，无需跨库查询）；
+  MES 侧 `MesPurchaseOrder.WmsInboundOrderId = InboundIdFor(采购单号)`（回写闭环）。
+- 仓库使用既有 `WH-003 原材料仓`；明细数量=采购数量，金额不入库（WMS 只管数量）。
+- 幂等 marker：PLM 物料=MaterialCode；制造版本=(ProductId, Version)；采购单=PurchaseCode；入库单=InboundCode。
+
+### 8.5 销售订单（OMS）与出库单（WMS，2026-12-16 补）
+
+原因：前几轮种子只覆盖"产/供"，订单管理页读的是 `octopus_oms.db` 的 `oms_order`，数据从未进入 OMS，故页面看不到李四业务。本轮补齐两笔成交单。
+
+| 平台单号（ExternalOrderNo） | 店铺 | 客户 | SKU | 数量 | 单价 | 金额 | 状态 | CRM 合同 |
+|---|---|---|---|---|---|---|---|---|
+| `EY-LS-CUSTOM-001` | EY-ALI-01 阿里店01 | 淘乐乐淘宝店铺 / 郭志业 | MC-FRXX-LM-054-A | 500 | 68 | ¥34,000 | paid | HT-LS-001（Id=7） |
+| `EY-LS-SUB-QC-001` | EY-WECHAT 企微私域店 | 福州天成超市 / 李百诚 | TQ-ETWJ-QC-044-1 | 100 | 45 | ¥4,500 | paid | HT-LS-003（Id=8） |
+| `EY-LS-SUB-WO-001` | EY-WECHAT 企微私域店 | 福州天成超市 / 李百诚 | TQ-ETWJ-WO-014-1 | 100 | 52 | ¥5,200 | paid | HT-LS-003（Id=8） |
+
+- 郭志业定制单配一张 WMS 销售出库单 `OUT-LS-001`（固定 OutboundId=9701，WH-001 华南主仓，状态 pending，`OmsOrderId=9601`，计划 2027-01-21 出库，定金 3 万已收）。
+- 林美轩询盘未成交，继续只留在 CRM，不生成 OMS 订单。
+- 契约新增店铺 `EY-WECHAT`（渠道 WECHAT_PRIVATE），供李百诚月度订单归属。
+- 固定 ID 段：OMS OrderId 9601+；WMS OutboundId 9701；CRM 合同 ID 由 `CrmContractIdFor(合同号)` 固定（跨库无法查询）。
+- 幂等 marker：OMS=ExternalOrderNo；WMS=OutboundCode。固定 ID 被占用时自动回退自增。
+
+---
+
+## 9. 落地顺序与验收
 
 1. `OctopusCommon`：`DemoCompanyProfile.cs`（组织/渠道/供应商/客户清单 + 类型常量）— 本文件的数据化。
 2. UMC → MES → CRM → OMS：各自加字段/常量/种子方法。
@@ -136,3 +200,8 @@
 - MES 供应商列表：5 家带品类；CRM 客户列表：6 家带客户类型/来源渠道/业务模式；
 - CRM 线索管理（`/lead`）：7 条潜客线索，可推进阶段、一键转为客户；
 - OMS 渠道/店铺：阿里 5 店 + 抖音定制号 + 百家号 + 企微私域 + 海外 5 店。
+- PLM 物料库：8 条包装/半成品/贴纸物料；三款成品各有 V1.0 制造版本（BOM 明细 + 4 道工序）。
+- MES 采购单：5 张 `PO-EY-*`，每家易潮玩供应商一张，审批通过并关联入库单。
+- WMS 采购入库：5 张 `IN-EY-*`，`MesPurchaseOrderId` 反查得到对应采购单，链路闭环。
+- OMS 订单管理（`/orders`）：3 张 `EY-LS-*` 订单可见，回链 CRM 合同号。
+- WMS 销售出库：`OUT-LS-001` 待出库，`OmsOrderId` 反查到郭志业订单。

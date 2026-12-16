@@ -25,6 +25,9 @@ public static class PlmDbSeeder
         // 易潮玩三款在售产品：幂等(以 SkuCode 为 marker)，存量库也能补种
         try { SeedChiChaoWanProducts(db); }
         catch (Exception ex) { Console.WriteLine($"[PlmDbSeeder] SeedChiChaoWanProducts 失败(已跳过): {ex.Message}"); }
+        // 易潮玩 BOM：物料 + 已发布制造版本(BOM 明细 + 工序)，存量库也能补种
+        try { SeedChiChaoWanManufacturing(db); }
+        catch (Exception ex) { Console.WriteLine($"[PlmDbSeeder] SeedChiChaoWanManufacturing 失败(已跳过): {ex.Message}"); }
     }
 
     // ── Schema 自愈：通过 EF Core 模型反推所有缺失的表/列并自动补齐 ─────
@@ -773,5 +776,105 @@ public static class PlmDbSeeder
         }
         db.SaveChanges();
         Console.WriteLine($"[PlmDbSeeder] 易潮玩产品种子完成：{DemoCompanyProfile.Products.Length} 款（幂等）");
+    }
+
+    /// <summary>
+    /// 易潮玩 BOM 物料与制造版本（契约 ManufacturingSpec）。
+    /// 物料以 MaterialCode 幂等、固定 ID 9301+；制造版本以 (ProductId, Version) 幂等。
+    /// 版本状态 released + 完整 BOM 明细/工序，满足 ManufacturingReleaseValidator，
+    /// 后续可在 UI 一键通知 MES 走真实同步链路（seeder 不主动触发跨服务调用）。
+    /// </summary>
+    public static void SeedChiChaoWanManufacturing(PlmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // 1) 物料主数据：MAT-EY-*，8 条，包装/半成品/贴纸
+        foreach (var (code, name, category, unit, spec, supplierCode) in DemoCompanyProfile.Materials)
+        {
+            if (db.Materials.Any(m => m.MaterialCode == code)) continue;
+            var fixedId = DemoCompanyProfile.MaterialIdFor(code);
+            if (fixedId != 0 && db.Materials.Any(m => m.MaterialId == fixedId)) fixedId = 0;
+            db.Materials.Add(new Material
+            {
+                MaterialId = fixedId,
+                MaterialCode = code,
+                MaterialName = name,
+                Specification = spec,
+                BaseUnit = unit,
+                MaterialType = category,
+                Status = "active",
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
+        db.SaveChanges();
+
+        // 物料按编码取回（含自增兜底场景），供 BOM 明细绑定 MaterialId
+        var materialIds = db.Materials
+            .Where(m => DemoCompanyProfile.Materials.Select(x => x.Code).Contains(m.MaterialCode))
+            .ToDictionary(m => m.MaterialCode, m => m.MaterialId);
+
+        // 2) 制造版本：每款成品 V1.0，已发布；BOM 明细 + 工序
+        //    找 ProductId：优先契约固定 ID，兜底按 SkuCode 关联 ProductSku 查真实主数据
+        foreach (var mfg in DemoCompanyProfile.Manufacturing)
+        {
+            var productId = DemoCompanyProfile.ProductIdFor(mfg.SkuCode);
+            if (productId == 0 || !db.Products.Any(p => p.ProductId == productId))
+            {
+                var sku = db.ProductSkus.FirstOrDefault(s => s.SkuCode == mfg.SkuCode);
+                productId = sku?.ProductId ?? 0;
+            }
+            if (productId == 0) continue; // 产品种子未落地，跳过（下次启动补种）
+
+            if (db.ManufacturingVersions.Any(v => v.ProductId == productId && v.Version == mfg.Version))
+                continue;
+
+            var version = new ManufacturingVersion
+            {
+                ProductId = productId,
+                Version = mfg.Version,
+                Status = "released",
+                BomVersion = mfg.Version,
+                RoutingVersion = mfg.Version,
+                CreatedAt = now,
+                ReleasedAt = now,
+                MesSyncStatus = "not_sent",
+            };
+            var lineNo = 1;
+            foreach (var line in mfg.Lines)
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                materialIds.TryGetValue(line.MaterialCode, out var materialId);
+                version.BomItems.Add(new ManufacturingBomItem
+                {
+                    LineNo = lineNo++,
+                    MaterialId = materialId == 0 ? null : materialId,
+                    MaterialCode = line.MaterialCode,
+                    MaterialName = mat.Name,
+                    MaterialSpecification = mat.Spec,
+                    MaterialUnit = mat.Unit,
+                    Quantity = line.Quantity,
+                    LossRate = line.LossRate,
+                });
+            }
+            var seq = 1;
+            foreach (var op in mfg.Operations)
+            {
+                version.Operations.Add(new ManufacturingOperation
+                {
+                    Sequence = seq++,
+                    OperationCode = op.Code,
+                    OperationName = op.Name,
+                    RequiredCapability = op.Capability,
+                    StandardCycleSec = op.CycleSec,
+                    SetupMinutes = op.SetupMin,
+                    IsSplittable = true,
+                });
+            }
+            db.ManufacturingVersions.Add(version);
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[PlmDbSeeder] 易潮玩 BOM 种子完成：物料 {DemoCompanyProfile.Materials.Length} 条 / 版本 {DemoCompanyProfile.Manufacturing.Length} 个（幂等）");
     }
 }

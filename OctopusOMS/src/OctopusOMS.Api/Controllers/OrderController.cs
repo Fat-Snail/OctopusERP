@@ -16,9 +16,13 @@ public class OrderController(OrderService svc) : ControllerBase
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] long? shopId, [FromQuery] string? status,
+        [FromQuery] string? keyword, [FromQuery] long? channelId,
+        [FromQuery] DateTime? dateFrom, [FromQuery] DateTime? dateTo,
+        [FromQuery] string? orderType, [FromQuery] long? createdBy,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
-        var (rows, total) = await svc.GetListAsync(shopId, status, pageNum, pageSize);
+        var (rows, total) = await svc.GetListAsync(shopId, status, pageNum, pageSize,
+            keyword, channelId, dateFrom, dateTo, orderType, createdBy);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 

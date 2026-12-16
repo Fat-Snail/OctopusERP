@@ -136,6 +136,7 @@ public static class DemoCompanyProfile
         ("EY-AMZ-DE",  "AMAZON",    "ChiChaoWan Amazon DE", "海外", "EUR"),
         ("EY-AE-EU",   "ALIEXPRESS","ChiChaoWan AliExpress EU", "海外", "EUR"),
         ("EY-SHP-EU",  "SHOPIFY",   "ChiChaoWan Shopify EU", "海外", "EUR"),
+        ("EY-WECHAT",  "WECHAT_PRIVATE", "易潮玩企微私域店", "国内", "CNY"),
     ];
 
     // ============ 上游供应商（MES）============
@@ -280,4 +281,172 @@ public static class DemoCompanyProfile
         public const string InquiryCode = "INQ-LS-002";         // 林美轩询盘
         public const string SubscriptionContractCode = "HT-LS-003"; // 李百诚月度框架合同
     }
+
+    // ================================================================
+    // BOM 物料主数据（PLM plm_material）：包装 / 半成品 / 贴纸
+    // ================================================================
+    /// <summary>
+    /// (MaterialCode, 名称, 品类, 单位, 规格, 供应商品编码)。
+    /// 物料是采购与 BOM 的共同业务键；品类与供应商品类对齐，便于核查"采购向谁买".
+    /// </summary>
+    public static readonly (string Code, string Name, string Category, string Unit, string Spec, string SupplierCode)[] Materials =
+    [
+        ("MAT-EY-001", "盲盒公仔白胚",       SupplierCategories.SemiFinished, "只", "PVC 未上色 8cm",        "SUP-EY-003"),
+        ("MAT-EY-002", "鸣潮联名彩盒",       SupplierCategories.Packaging,    "个", "120×90×60mm 四色印刷",  "SUP-EY-001"),
+        ("MAT-EY-003", "鸣潮联名贴纸",       SupplierCategories.Sticker,      "张", "热敏不干胶 50×50mm",    "SUP-EY-005"),
+        ("MAT-EY-004", "霹雳赛车白胚",       SupplierCategories.SemiFinished, "辆", "合金车模 1:64 未喷漆",  "SUP-EY-004"),
+        ("MAT-EY-005", "赛车吸塑包装",       SupplierCategories.Packaging,    "套", "PET 透明吸塑+卡纸",     "SUP-EY-002"),
+        ("MAT-EY-006", "童趣系列贴纸",       SupplierCategories.Sticker,      "张", "铜版纸不干胶 30×30mm",  "SUP-EY-005"),
+        ("MAT-EY-007", "艾莎公主玩偶白胚",   SupplierCategories.SemiFinished, "只", "毛绒填充 25cm 未着装",  "SUP-EY-003"),
+        ("MAT-EY-008", "玩偶开窗礼品盒",     SupplierCategories.Packaging,    "个", "220×160×80mm 开窗",     "SUP-EY-002"),
+    ];
+
+    /// <summary>物料固定 MaterialId（9301+ 段）。PLM 内部稳定 ID，避免跨重启漂移。</summary>
+    public static long MaterialIdFor(string materialCode)
+    {
+        var idx = Array.FindIndex(Materials, m => m.Code == materialCode);
+        return idx < 0 ? 0 : 9301 + idx;
+    }
+
+    /// <summary>按物料编码取定义。</summary>
+    public static (string Code, string Name, string Category, string Unit, string Spec, string SupplierCode) RequireMaterial(string materialCode) =>
+        Array.Find(Materials, m => m.Code == materialCode);
+
+    // ================================================================
+    // 成品 BOM 与工序（PLM ManufacturingVersion + BomItem + Operation）
+    // ================================================================
+    /// <summary>BOM 明细：(物料编码, 单机用量, 损耗率)。</summary>
+    public sealed record BomLineSpec(string MaterialCode, decimal Quantity, decimal LossRate);
+
+    /// <summary>工序：(工序编码, 名称, 所需能力, 标准工时秒, 换型分钟)。</summary>
+    public sealed record OperationSpec(string Code, string Name, string Capability, int CycleSec, int SetupMin);
+
+    /// <summary>一款成品的制造版本：BOM 明细 + 工序路线。</summary>
+    public sealed record ManufacturingSpec(
+        string SkuCode, string Version,
+        BomLineSpec[] Lines, OperationSpec[] Operations);
+
+    /// <summary>
+    /// 三款成品的制造版本 V1.0。BOM 行由包装/半成品/贴纸构成；工序覆盖成型→表面处理→组装→包装。
+    /// 状态统一为 released（已发布），使 PLM→MES 同步校验可放行。
+    /// </summary>
+    public static readonly ManufacturingSpec[] Manufacturing =
+    [
+        new("MC-FRXX-LM-054-A", "V1.0",
+            [new("MAT-EY-001", 1m, 0.03m), new("MAT-EY-002", 1m, 0.02m), new("MAT-EY-003", 2m, 0.01m)],
+            [new("OP-EY-MOLD", "注塑成型", "MOLDING", 45, 20), new("OP-EY-PAINT", "上色喷涂", "PAINTING", 60, 15),
+             new("OP-EY-ASSY", "公仔组装", "ASSEMBLY", 30, 5), new("OP-EY-PACK", "装盒贴标", "PACKAGING", 20, 5)]),
+        new("TQ-ETWJ-QC-044-1", "V1.0",
+            [new("MAT-EY-004", 1m, 0.03m), new("MAT-EY-005", 1m, 0.02m), new("MAT-EY-006", 1m, 0.01m)],
+            [new("OP-EY-MOLD", "车模压铸", "MOLDING", 40, 20), new("OP-EY-PAINT", "喷漆", "PAINTING", 50, 15),
+             new("OP-EY-ASSY", "车轮组装", "ASSEMBLY", 25, 5), new("OP-EY-PACK", "吸塑包装", "PACKAGING", 18, 5)]),
+        new("TQ-ETWJ-WO-014-1", "V1.0",
+            [new("MAT-EY-007", 1m, 0.04m), new("MAT-EY-008", 1m, 0.02m), new("MAT-EY-006", 1m, 0.01m)],
+            [new("OP-EY-CUT", "毛绒裁片", "CUTTING", 35, 10), new("OP-EY-FILL", "填充缝制", "SEWING", 70, 10),
+             new("OP-EY-DRESS", "着装整形", "ASSEMBLY", 40, 5), new("OP-EY-PACK", "装盒贴标", "PACKAGING", 20, 5)]),
+    ];
+
+    // ================================================================
+    // 采购流程（MES 采购单 → WMS 入库单）
+    // ================================================================
+    /// <summary>采购明细：(物料编码, 数量, 单价)。金额由 Math.Round(数量×单价,2) 得出。</summary>
+    public sealed record PurchaseLineSpec(string MaterialCode, decimal Quantity, decimal UnitPrice);
+
+    /// <summary>
+    /// 一张采购单：(单号, 供应商编码, 状态, 预计交货日, 明细)。
+    /// 每家易潮玩供应商一张，覆盖包装/半成品/贴纸三类采购。
+    /// </summary>
+    public sealed record PurchaseSpec(
+        string Code, string SupplierCode, string Status, string ExpectedDelivery, PurchaseLineSpec[] Lines);
+
+    /// <summary>采购单号前缀（独立段，不碰 PO-2024-*）。</summary>
+    public const string PurchaseCodePrefix = "PO-EY-";
+    /// <summary>入库单号前缀（独立段，不碰 IN-2024-* / IN-RMA-*）。</summary>
+    public const string InboundCodePrefix = "IN-EY-";
+
+    /// <summary>5 张采购单，每家供应商一张；状态 approved = 审批通过，已生成 WMS 入库单。</summary>
+    public static readonly PurchaseSpec[] Purchases =
+    [
+        new("PO-EY-001", "SUP-EY-001", "approved", "2026-12-20", [new("MAT-EY-002", 600m, 1.5m)]),
+        new("PO-EY-002", "SUP-EY-002", "approved", "2026-12-20",
+            [new("MAT-EY-005", 400m, 2.2m), new("MAT-EY-008", 400m, 3.0m)]),
+        new("PO-EY-003", "SUP-EY-003", "approved", "2026-12-22",
+            [new("MAT-EY-001", 600m, 8.0m), new("MAT-EY-007", 400m, 12.0m)]),
+        new("PO-EY-004", "SUP-EY-004", "approved", "2026-12-22", [new("MAT-EY-004", 400m, 15.0m)]),
+        new("PO-EY-005", "SUP-EY-005", "approved", "2026-12-24",
+            [new("MAT-EY-003", 600m, 0.3m), new("MAT-EY-006", 800m, 0.25m)]),
+    ];
+
+    /// <summary>采购单固定 PurchaseId（9401+ 段）。跨库写入 WMS 入库单 MesPurchaseOrderId。</summary>
+    public static long PurchaseIdFor(string purchaseCode)
+    {
+        var idx = Array.FindIndex(Purchases, p => p.Code == purchaseCode);
+        return idx < 0 ? 0 : 9401 + idx;
+    }
+
+    /// <summary>入库单固定 InboundId（9301+ 段，与 MaterialId 段共享前缀但不同表）。</summary>
+    public static long InboundIdFor(string purchaseCode)
+    {
+        var idx = Array.FindIndex(Purchases, p => p.Code == purchaseCode);
+        return idx < 0 ? 0 : 9501 + idx;
+    }
+
+    /// <summary>采购单含税金额（元，2 位小数）。</summary>
+    public static decimal PurchaseAmount(PurchaseSpec p) =>
+        Math.Round(p.Lines.Sum(l => l.Quantity * l.UnitPrice), 2);
+
+    /// <summary>由采购单号派生入库单号（PO-EY-001 → IN-EY-001）。</summary>
+    public static string InboundCodeFor(string purchaseCode) =>
+        $"{InboundCodePrefix}{purchaseCode[PurchaseCodePrefix.Length..]}";
+
+    // ================================================================
+    // 销售订单（OMS）与出库单（WMS）：李四两笔成交业务
+    // ================================================================
+    /// <summary>
+    /// CRM 合同固定 ID，用于跨库回链 OmsOrder.CrmContractId / WmsOutboundOrder.CrmContractId。
+    /// 取自 CrmDbSeeder.SeedLiSiBusiness 的种子顺序（HT-LS-001=7、HT-LS-003=8）；
+    /// CRM 与 OMS/WMS 是不同数据库，无法本地查询，故以契约固定。若 CRM 种子顺序变化需同步调整。
+    /// </summary>
+    public static long CrmContractIdFor(string contractCode) => contractCode switch
+    {
+        BizDocs.CustomContractCode => 7L,
+        BizDocs.SubscriptionContractCode => 8L,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// 一张李四成交订单：(平台单号, 店铺编码, 客户名, 电话, SKU, 数量, 单价, 状态, 下单日, CRM 合同号, 备注)。
+    /// 林美轩询盘未成交，不生成 OMS 订单。
+    /// </summary>
+    public sealed record LiSiOrderSpec(
+        string ExternalOrderNo, string ShopCode, string CustomerName, string Phone,
+        string SkuCode, decimal Quantity, decimal UnitPrice, string Status,
+        string OrderDate, string ContractCode, string Remark);
+
+    /// <summary>3 张订单：郭志业定制 1 张 + 李百诚月度订购按 SKU 拆 2 张。</summary>
+    public static readonly LiSiOrderSpec[] LiSiOrders =
+    [
+        new("EY-LS-CUSTOM-001", "EY-ALI-01", "淘乐乐淘宝店铺 / 郭志业", "13008409432",
+            "MC-FRXX-LM-054-A", 500m, 68m, "paid", "2026-12-16",
+            BizDocs.CustomContractCode, "鸣潮×凡人联名盲盒定制 500 只；定金 3 万已收，计划 2027-01-21 出库"),
+        new("EY-LS-SUB-QC-001", "EY-WECHAT", "福州天成超市 / 李百诚", "13508409432",
+            "TQ-ETWJ-QC-044-1", 100m, 45m, "paid", "2026-12-01",
+            BizDocs.SubscriptionContractCode, "童趣系列·霹雳赛车月度订购；每月 23 日前主动询问缺货"),
+        new("EY-LS-SUB-WO-001", "EY-WECHAT", "福州天成超市 / 李百诚", "13508409432",
+            "TQ-ETWJ-WO-014-1", 100m, 52m, "paid", "2026-12-01",
+            BizDocs.SubscriptionContractCode, "童趣系列·艾莎公主玩偶月度订购；每月 23 日前主动询问缺货"),
+    ];
+
+    /// <summary>李四订单固定 OrderId（9601+ 段，避开既有 1～11）。</summary>
+    public static long OrderIdFor(string externalOrderNo)
+    {
+        var idx = Array.FindIndex(LiSiOrders, o => o.ExternalOrderNo == externalOrderNo);
+        return idx < 0 ? 0 : 9601 + idx;
+    }
+
+    /// <summary>郭志业定制单的销售出库计划（当前为待出库，2027-01-21 发货）。</summary>
+    public const string LiSiOutboundCode = "OUT-LS-001";
+    public const long LiSiOutboundId = 9701;
+    public const string LiSiOutboundWarehouseCode = "WH-001"; // 华南主仓（成品）
+    public const string LiSiOutboundPlanDate = "2027-01-21";
 }

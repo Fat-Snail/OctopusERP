@@ -7,7 +7,7 @@ import Modal from '@/components/ui/Modal.vue'
 import RelatedLinks from '@/components/app/RelatedLinks.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
-import { getOrders, getOrder, getOrderFulfillment, getShops, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type FulfillmentSummary, type RelatedLink as RelatedLinkType } from '@/api'
+import { getOrders, getOrder, getOrderFulfillment, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type Channel, type FulfillmentSummary, type RelatedLink as RelatedLinkType } from '@/api'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 import { maskText } from '@/utils/sensitive'
 
@@ -17,12 +17,26 @@ const perms = useOmsPermsStore()
 
 const rows = ref<Order[]>([])
 const shops = ref<Shop[]>([])
+const channels = ref<Channel[]>([])
 const total = ref(0)
 const loading = ref(false)
 const pageNum = ref(1)
 const pageSize = 20
-const statusFilter = ref('')
+// 多条件筛选：后端按所有条件叠加过滤，日期为含当日的闭区间
+const keywordFilter = ref('')
+const statusFilter = ref<string | undefined>()
+const channelFilter = ref<number | undefined>()
 const shopFilter = ref<number | undefined>()
+const dateFrom = ref('')
+const dateTo = ref('')
+const orderTypeFilter = ref<string | undefined>()
+const createdByFilter = ref<number | undefined>()
+const orderTypes = [
+  { value: 'normal', label: '普通' },
+  { value: 'presale', label: '预售' },
+  { value: 'merged', label: '合单' },
+  { value: 'split', label: '拆单' },
+]
 const detail = ref<Order | null>(null)
 const detailOpen = ref(false)
 const fulfillment = ref<FulfillmentSummary | null>(null)
@@ -62,13 +76,45 @@ const statusLabels: Record<string, string> = {
 async function load() {
   loading.value = true
   try {
-    const res = await getOrders({ pageNum: pageNum.value, pageSize, status: statusFilter.value || undefined, shopId: shopFilter.value })
+    const res = await getOrders({
+      pageNum: pageNum.value, pageSize,
+      status: statusFilter.value || undefined,
+      shopId: shopFilter.value || undefined,
+      keyword: keywordFilter.value.trim() || undefined,
+      channelId: channelFilter.value || undefined,
+      dateFrom: dateFrom.value || undefined,
+      dateTo: dateTo.value || undefined,
+      orderType: orderTypeFilter.value || undefined,
+      createdBy: createdByFilter.value || undefined,
+    })
     rows.value = res.rows
     total.value = res.total
   } catch { rows.value = [] } finally { loading.value = false }
 }
 
 function shopName(id: number) { return shops.value.find(s => s.shopId === id)?.shopName ?? `#${id}` }
+
+async function loadShops() {
+  try { shops.value = await getShops(channelFilter.value || undefined) } catch { /* ignore */ }
+}
+async function onChannelChange() {
+  shopFilter.value = undefined
+  pageNum.value = 1
+  await loadShops()
+}
+function resetFilters() {
+  keywordFilter.value = ''
+  statusFilter.value = undefined
+  channelFilter.value = undefined
+  shopFilter.value = undefined
+  dateFrom.value = ''
+  dateTo.value = ''
+  orderTypeFilter.value = undefined
+  createdByFilter.value = undefined
+  pageNum.value = 1
+  void loadShops()
+  void load()
+}
 
 async function doPay() {
   try { await payOrder(payForm.value.id, Number(payForm.value.amount)); payOpen.value = false; await load() }
@@ -81,7 +127,8 @@ async function doShip() { try { await pushShipment(shipForm.value.id, shipForm.v
 function fmt(v: number) { return Number(v ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 }) }
 
 onMounted(async () => {
-  try { shops.value = await getShops() } catch { /* ignore */ }
+  try { channels.value = await getChannels() } catch { /* ignore */ }
+  await loadShops()
   await load()
 })
 </script>
@@ -91,13 +138,33 @@ onMounted(async () => {
     <PageHeader title="订单管理" sub="渠道订单的查询、支付、下推 WMS 与发货" />
     <div class="p-5">
       <p v-if="message" class="mb-4 text-[12px] text-danger">{{ message }}</p>
-      <div class="flex items-center gap-3 mb-4">
-        <select v-model.number="shopFilter" class="h-8 px-2 border border-border rounded bg-card text-[12px] min-w-[160px]">
+      <div class="flex flex-wrap items-center gap-2 mb-4">
+        <div class="relative">
+          <Search class="absolute left-2 top-[7px] text-muted-foreground pointer-events-none" :size="13" />
+          <input v-model="keywordFilter" placeholder="订单号/平台单号/客户/电话" class="h-8 pl-7 pr-3 w-[220px] rounded border border-border bg-card text-[12px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" @keyup.enter="load" />
+        </div>
+        <select v-model.number="channelFilter" class="h-8 px-2 rounded border border-border bg-card text-[12px] min-w-[120px] cursor-pointer" @change="onChannelChange">
+          <option :value="undefined">全部渠道</option>
+          <option v-for="c in channels" :key="c.channelId" :value="c.channelId">{{ c.channelName }}</option>
+        </select>
+        <select v-model.number="shopFilter" class="h-8 px-2 rounded border border-border bg-card text-[12px] min-w-[140px] cursor-pointer">
           <option :value="undefined">全部店铺</option>
           <option v-for="s in shops" :key="s.shopId" :value="s.shopId">{{ s.shopName }}</option>
         </select>
-        <input v-model="statusFilter" placeholder="状态（paid/shipped...）" class="h-8 px-3 border border-border rounded bg-card text-[12px] w-48" @keyup.enter="load" />
-        <button class="flex items-center gap-1 h-8 px-3 border border-border rounded bg-card text-[12px] cursor-pointer" @click="load"><Search :size="13" /> 查询</button>
+        <select v-model="statusFilter" class="h-8 px-2 rounded border border-border bg-card text-[12px] min-w-[110px] cursor-pointer">
+          <option :value="undefined">全部状态</option>
+          <option v-for="(label, val) in statusLabels" :key="val" :value="val">{{ label }}</option>
+        </select>
+        <select v-model="orderTypeFilter" class="h-8 px-2 rounded border border-border bg-card text-[12px] min-w-[100px] cursor-pointer">
+          <option :value="undefined">全部类型</option>
+          <option v-for="t in orderTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+        </select>
+        <input v-model.number="createdByFilter" type="number" placeholder="业务员ID(李四=3)" title="UMC 用户 ID，如李四=3" class="h-8 px-2 rounded border border-border bg-card text-[12px] w-[130px]" @keyup.enter="load" />
+        <input v-model="dateFrom" type="date" title="下单开始日期" class="h-8 px-2 rounded border border-border bg-card text-[12px] w-[132px]" />
+        <span class="text-[11px] text-muted-foreground">至</span>
+        <input v-model="dateTo" type="date" title="下单结束日期（含当日）" class="h-8 px-2 rounded border border-border bg-card text-[12px] w-[132px]" />
+        <button class="flex items-center gap-1 h-8 px-3 rounded border border-border bg-card text-[12px] cursor-pointer" @click="load"><Search :size="13" /> 查询</button>
+        <button class="h-8 px-3 rounded border border-border bg-card text-[12px] cursor-pointer text-muted-foreground" @click="resetFilters">重置</button>
         <span class="ml-auto text-[11px] text-muted-foreground">共 {{ total }} 条</span>
       </div>
 

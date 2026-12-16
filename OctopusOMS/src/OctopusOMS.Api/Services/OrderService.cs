@@ -10,11 +10,33 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
     ILogger<OrderService> logger, OrderRuleService rules, InventoryRuleService inventory, RiskService risk,
     UmcUserService umc)
 {
-    public async Task<(List<OmsOrder> rows, int total)> GetListAsync(long? shopId, string? status, int pageNum, int pageSize)
+    /// <summary>
+    /// 订单列表多条件筛选。所有条件可叠加；keyword 覆盖订单号/平台单号/客户名/电话，
+    /// 日期按自然日闭区间（含结束日全天），渠道通过店铺表间接过滤。
+    /// </summary>
+    public async Task<(List<OmsOrder> rows, int total)> GetListAsync(
+        long? shopId, string? status, int pageNum, int pageSize,
+        string? keyword = null, long? channelId = null,
+        DateTime? dateFrom = null, DateTime? dateTo = null,
+        string? orderType = null, long? createdBy = null)
     {
         var q = db.Orders.Include(x => x.Items).AsQueryable();
         if (shopId.HasValue) q = q.Where(x => x.ShopId == shopId.Value);
         if (!string.IsNullOrEmpty(status)) q = q.Where(x => x.Status == status);
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var k = keyword.Trim();
+            q = q.Where(x => x.OrderNo.Contains(k) || x.ExternalOrderNo.Contains(k)
+                || (x.PlatformOrderNo != null && x.PlatformOrderNo.Contains(k))
+                || x.CustomerName.Contains(k)
+                || (x.CustomerPhone != null && x.CustomerPhone.Contains(k)));
+        }
+        if (channelId.HasValue)
+            q = q.Where(x => db.Shops.Any(s => s.ShopId == x.ShopId && s.ChannelId == channelId.Value));
+        if (dateFrom.HasValue) q = q.Where(x => x.OrderDate >= dateFrom.Value.Date);
+        if (dateTo.HasValue) q = q.Where(x => x.OrderDate < dateTo.Value.Date.AddDays(1));
+        if (!string.IsNullOrEmpty(orderType)) q = q.Where(x => x.OrderType == orderType);
+        if (createdBy.HasValue) q = q.Where(x => x.CreatedBy == createdBy.Value);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.OrderDate).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(rows);
