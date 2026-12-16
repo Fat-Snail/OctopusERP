@@ -111,20 +111,42 @@ public class VoucherService(FinDbContext db)
         return (v, null);
     }
 
-    public async Task<(List<FinVoucher> rows, int total)> GetListAsync(long? periodId, string? status, string? source, int pageNum, int pageSize)
+    /// <summary>
+    /// 凭证列表。scopeSalesRepId 非空时服务端强制数据范围（业务员仅本人），
+    /// 口径与 BI 销售看板一致：分录带本人 SalesRepId 的凭证，或本人手工录入的凭证。
+    /// 不接受前端传参绕过。
+    /// </summary>
+    public async Task<(List<FinVoucher> rows, int total)> GetListAsync(
+        long? periodId, string? status, string? source, int pageNum, int pageSize,
+        long? scopeSalesRepId = null)
     {
         var q = db.Vouchers.Include(x => x.Entries).AsQueryable();
         if (periodId.HasValue) q = q.Where(x => x.PeriodId == periodId.Value);
         if (!string.IsNullOrEmpty(status)) q = q.Where(x => x.Status == status);
         if (!string.IsNullOrEmpty(source)) q = q.Where(x => x.Source == source);
+        if (scopeSalesRepId.HasValue)
+        {
+            var scope = scopeSalesRepId.Value;
+            q = q.Where(v => v.Entries.Any(e => e.SalesRepId == scope)
+                             || (v.Source == "manual" && v.CreatedBy == scope));
+        }
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.VoucherDate).ThenByDescending(x => x.VoucherId)
             .Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         return (rows, total);
     }
 
-    public async Task<FinVoucher?> GetByIdAsync(long id) =>
-        await db.Vouchers.Include(x => x.Entries).FirstOrDefaultAsync(x => x.VoucherId == id);
+    public async Task<FinVoucher?> GetByIdAsync(long id, long? scopeSalesRepId = null)
+    {
+        var v = await db.Vouchers.Include(x => x.Entries).FirstOrDefaultAsync(x => x.VoucherId == id);
+        if (v is null) return null;
+        if (scopeSalesRepId.HasValue && !InScope(v, scopeSalesRepId.Value)) return null;
+        return v;
+    }
+
+    /// <summary>单张凭证是否在业务员数据范围内（列表/详情口径一致）。</summary>
+    internal static bool InScope(FinVoucher v, long scope) =>
+        v.Entries.Any(e => e.SalesRepId == scope) || (v.Source == "manual" && v.CreatedBy == scope);
 
     public async Task<FinPeriod> GetOrCreateCurrentPeriodAsync()
     {

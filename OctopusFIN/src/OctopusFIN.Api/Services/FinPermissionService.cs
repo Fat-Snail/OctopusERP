@@ -139,4 +139,16 @@ public class FinPermissionService(IHttpContextAccessor http, FinDbContext? db = 
             .ToListAsync(ct);
         return roles;
     }
+
+    /// <summary>
+    /// 服务端数据范围：业务员（sales 视角）仅本人，返回其 UMC 用户 ID；
+    /// 总裁/会计/无本地角色返回 null 表示全量。
+    /// 与 BiService 的销售看板口径一致——数据视角来自本地角色镜像，不信任前端传参。
+    /// </summary>
+    public async Task<long?> GetScopedSalesRepIdAsync(long userId, CancellationToken ct = default)
+    {
+        var roles = await GetLocalRolesAsync(userId, ct);
+        return roles.Any(r => string.Equals(r, OctopusCommon.Seeding.DemoCompanyProfile.FinRoles.Sales,
+            StringComparison.OrdinalIgnoreCase)) ? userId : null;
+    }
 }

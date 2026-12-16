@@ -10,9 +10,12 @@ namespace OctopusFIN.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/voucher")]
-public class VoucherController(VoucherService svc) : ControllerBase
+public class VoucherController(VoucherService svc, FinPermissionService perm) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
+
+    /// <summary>当前用户的数据范围：业务员仅本人，其余全量（null）。</summary>
+    private Task<long?> ScopeAsync() => perm.GetScopedSalesRepIdAsync(UserId);
 
     [HttpGet]
     [RequirePermission(FinPermissions.VoucherRead)]
@@ -20,7 +23,8 @@ public class VoucherController(VoucherService svc) : ControllerBase
         [FromQuery] long? periodId, [FromQuery] string? status, [FromQuery] string? source,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
-        var (rows, total) = await svc.GetListAsync(periodId, status, source, pageNum, pageSize);
+        var scope = await ScopeAsync();
+        var (rows, total) = await svc.GetListAsync(periodId, status, source, pageNum, pageSize, scope);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 
@@ -28,7 +32,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     [RequirePermission(FinPermissions.VoucherRead)]
     public async Task<IActionResult> GetById(long id)
     {
-        var data = await svc.GetByIdAsync(id);
+        var data = await svc.GetByIdAsync(id, await ScopeAsync());
         if (data == null) return Ok(new { code = 404, msg = "凭证不存在", data = (object?)null });
         return Ok(new { code = 200, msg = "ok", data });
     }
@@ -41,7 +45,7 @@ public class VoucherController(VoucherService svc) : ControllerBase
     [RequirePermission(FinPermissions.VoucherRead)]
     public async Task<IActionResult> GetSource(long id)
     {
-        var voucher = await svc.GetByIdAsync(id);
+        var voucher = await svc.GetByIdAsync(id, await ScopeAsync());
         if (voucher is null) return Ok(new { code = 404, msg = "凭证不存在", data = (object?)null });
 
         var links = new List<RelatedLink>();
@@ -97,6 +101,8 @@ public class VoucherController(VoucherService svc) : ControllerBase
     [OperationLog("过账")]
     public async Task<IActionResult> Post(long id)
     {
+        if (await svc.GetByIdAsync(id, await ScopeAsync()) is null)
+            return Ok(new { code = 404, msg = "凭证不存在", data = (object?)null });
         var (data, error) = await svc.PostAsync(id);
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "已过账", data });
@@ -107,6 +113,8 @@ public class VoucherController(VoucherService svc) : ControllerBase
     [OperationLog("作废凭证")]
     public async Task<IActionResult> Void(long id)
     {
+        if (await svc.GetByIdAsync(id, await ScopeAsync()) is null)
+            return Ok(new { code = 404, msg = "凭证不存在", data = (object?)null });
         var (data, error) = await svc.VoidAsync(id);
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "已作废", data });
