@@ -1,4 +1,6 @@
+using System.Globalization;
 using OctopusCommon.Seeding;
+using D = OctopusCommon.Seeding.DemoCompanyProfile.FinanceDocs;
 
 namespace OctopusFIN.Api.Persistence;
 
@@ -9,7 +11,198 @@ public static class FinDbSeeder
         SeedBaseIfEmpty(db);
         SeedSimulatedBusiness(db); // 幂等：已有 SIM- 凭证则跳过
         SeedLinkedScenarioVouchers(db); // E2E-DEMO：按业务键与 OMS/WMS 串联的跨境凭证
+        SeedLiSiFinance(db); // 易潮玩李四销售应收 + 5 张采购应付（幂等）
         db.SaveChanges();
+    }
+
+    /// <summary>
+    /// 易潮玩演示记账：把李四两笔成交业务（CRM 合同）与 5 张采购单（MES）落到 FIN。
+    /// 幂等键：期间=PeriodCode；应收/应付发票=InvoiceNo；收付款=BankReference；凭证=SourceRef。
+    /// 凭证口径与 ArService/ApService 一致（AR 借应收贷收入、收款借银行贷应收、AP 借库存贷应付）；
+    /// 付款服务本身不生成凭证，这里补记借应付贷银行以保证复式记账完整。
+    /// </summary>
+    public static void SeedLiSiFinance(FinDbContext db)
+    {
+        if (!db.Accounts.Any()) return;
+
+        var accounts = db.Accounts.ToDictionary(a => a.AccountCode);
+        FinAccount A(string code) => accounts[code];
+        var now = DateTime.UtcNow;
+
+        // ---- 补会计期间（按 PeriodCode 幂等；open 允许记账）----
+        foreach (var (code, year, month) in DemoCompanyProfile.FinancePeriods)
+        {
+            if (db.Periods.Any(p => p.PeriodCode == code)) continue;
+            db.Periods.Add(new FinPeriod { PeriodCode = code, Year = year, Month = month, Status = "open" });
+        }
+        db.SaveChanges();
+        FinPeriod P(int year, int month) =>
+            db.Periods.First(p => p.Year == year && p.Month == month);
+
+        var hq = db.Organizations.First(o => o.OrgCode == "HQ").OrganizationId;
+        var pcSales = db.ProfitCenters.First(p => p.CenterCode == "PC-SALES").ProfitCenterId;
+        var pcProd = db.ProfitCenters.First(p => p.CenterCode == "PC-PROD").ProfitCenterId;
+
+        // ---- 凭证 helper：按 SourceRef 幂等，借贷分录一次落库 ----
+        long AddVoucher(string sourceRef, string source, int year, int month, DateTime date,
+            string summary, long orgId, params (string code, decimal debit, decimal credit, long? pc)[] lines)
+        {
+            var existing = db.Vouchers.FirstOrDefault(v => v.SourceRef == sourceRef);
+            if (existing != null) return existing.VoucherId;
+
+            var period = P(year, month);
+            var v = new FinVoucher
+            {
+                VoucherNo = sourceRef,
+                PeriodId = period.PeriodId,
+                VoucherDate = date,
+                VoucherType = "normal",
+                Summary = summary,
+                TotalDebit = lines.Sum(l => l.debit),
+                TotalCredit = lines.Sum(l => l.credit),
+                Status = "posted",
+                Source = source,
+                SourceRef = sourceRef,
+                OrganizationId = orgId,
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                PostedAt = now,
+            };
+            db.Vouchers.Add(v);
+            db.SaveChanges();
+            var lineNo = 0;
+            foreach (var l in lines)
+            {
+                var acct = A(l.code);
+                db.VoucherEntries.Add(new FinVoucherEntry
+                {
+                    VoucherId = v.VoucherId, LineOrder = ++lineNo,
+                    AccountId = acct.AccountId, AccountCode = acct.AccountCode, AccountName = acct.AccountName,
+                    Summary = summary, DebitAmount = l.debit, CreditAmount = l.credit,
+                    Currency = "CNY", ProfitCenterId = l.pc,
+                });
+            }
+            db.SaveChanges();
+            return v.VoucherId;
+        }
+
+        DateTime ParseDate(string s) => DateTime.Parse(s, CultureInfo.InvariantCulture);
+
+        // ================= 销售应收（李四两笔成交业务）=================
+        // ① 郭志业定制单：合同 34,000（500×68）；2026-12-16 收定金 3 万；2027-01-21 出库确认收入
+        var guoAmt = DemoCompanyProfile.LiSiAmount(DemoCompanyProfile.GuoOrderNo);
+        var guoDeposit = new DemoCompanyProfile.CustomOrderSpec().DepositAmount;
+        var guoContractDate = ParseDate("2026-12-16");
+        var guoShipDate = ParseDate(DemoCompanyProfile.LiSiOutboundPlanDate);
+        if (!db.ArInvoices.Any(i => i.InvoiceNo == D.GuoArInvoice))
+        {
+            var revVoucherId = AddVoucher(D.GuoArInvoice, D.SourceAr, 2027, 1, guoShipDate,
+                $"销售确认收入：郭志业 - 合同 {DemoCompanyProfile.BizDocs.CustomContractCode}", hq,
+                ("1122", guoAmt, 0m, pcSales), ("6001", 0m, guoAmt, pcSales));
+            var ar = new FinArInvoice
+            {
+                InvoiceNo = D.GuoArInvoice,
+                CrmContractId = DemoCompanyProfile.CrmContractIdFor(DemoCompanyProfile.BizDocs.CustomContractCode),
+                CustomerName = "淘乐乐淘宝店铺 / 郭志业", Amount = guoAmt, ReceivedAmount = guoDeposit,
+                Currency = "CNY", InvoiceDate = guoContractDate, DueDate = guoShipDate.AddDays(30),
+                Status = "partial", VoucherId = revVoucherId, CreatedAt = now,
+            };
+            db.ArInvoices.Add(ar);
+            db.SaveChanges();
+            if (!db.ArReceipts.Any(r => r.BankReference == D.GuoDepositReceipt))
+            {
+                var depVoucherId = AddVoucher(D.GuoDepositReceipt, D.SourceReceipt, 2026, 12, guoContractDate,
+                    $"收定制定金：郭志业 - {DemoCompanyProfile.BizDocs.DepositCode}", hq,
+                    ("1002", guoDeposit, 0m, pcSales), ("1122", 0m, guoDeposit, pcSales));
+                db.ArReceipts.Add(new FinArReceipt
+                {
+                    ReceiptNo = D.GuoDepositReceipt, InvoiceId = ar.InvoiceId, Amount = guoDeposit,
+                    ReceiptDate = guoContractDate, PaymentMethod = "bank", BankReference = D.GuoDepositReceipt,
+                    VoucherId = depVoucherId, CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId, CreatedAt = now,
+                });
+            }
+        }
+
+        // ② 李百诚月度订购：两款 SKU 共 9,700（4,500+5,200）；OMS 订单 paid，2026-12-01 确认收入并全额收款
+        var liAmt = DemoCompanyProfile.LiSiAmount(DemoCompanyProfile.LiQcOrderNo)
+                  + DemoCompanyProfile.LiSiAmount(DemoCompanyProfile.LiWoOrderNo);
+        var liDate = ParseDate("2026-12-01");
+        if (!db.ArInvoices.Any(i => i.InvoiceNo == D.LiArInvoice))
+        {
+            var revVoucherId = AddVoucher(D.LiArInvoice, D.SourceAr, 2026, 12, liDate,
+                $"销售确认收入：李百诚 - 合同 {DemoCompanyProfile.BizDocs.SubscriptionContractCode}", hq,
+                ("1122", liAmt, 0m, pcSales), ("6001", 0m, liAmt, pcSales));
+            var ar = new FinArInvoice
+            {
+                InvoiceNo = D.LiArInvoice,
+                CrmContractId = DemoCompanyProfile.CrmContractIdFor(DemoCompanyProfile.BizDocs.SubscriptionContractCode),
+                CustomerName = "福州天成超市 / 李百诚", Amount = liAmt, ReceivedAmount = liAmt,
+                Currency = "CNY", InvoiceDate = liDate, DueDate = liDate.AddDays(30),
+                Status = "closed", VoucherId = revVoucherId, CreatedAt = now,
+            };
+            db.ArInvoices.Add(ar);
+            db.SaveChanges();
+            if (!db.ArReceipts.Any(r => r.BankReference == D.LiReceipt))
+            {
+                var rcptVoucherId = AddVoucher(D.LiReceipt, D.SourceReceipt, 2026, 12, liDate,
+                    $"收回应收账款：李百诚 - 发票 {D.LiArInvoice}", hq,
+                    ("1002", liAmt, 0m, pcSales), ("1122", 0m, liAmt, pcSales));
+                db.ArReceipts.Add(new FinArReceipt
+                {
+                    ReceiptNo = D.LiReceipt, InvoiceId = ar.InvoiceId, Amount = liAmt,
+                    ReceiptDate = liDate, PaymentMethod = "bank", BankReference = D.LiReceipt,
+                    VoucherId = rcptVoucherId, CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId, CreatedAt = now,
+                });
+            }
+        }
+
+        // ================= 采购应付（5 张 PO，回链 MES 采购单）=================
+        foreach (var po in DemoCompanyProfile.Purchases)
+        {
+            var apNo = DemoCompanyProfile.ApInvoiceNoFor(po.Code);
+            var apAmt = DemoCompanyProfile.PurchaseAmount(po);
+            var supplierName = Array.Find(DemoCompanyProfile.Suppliers, s => s.Code == po.SupplierCode).Name;
+            var poDate = ParseDate(po.ExpectedDelivery);
+            if (db.ApInvoices.Any(i => i.InvoiceNo == apNo)) continue;
+
+            var apVoucherId = AddVoucher(apNo, D.SourceAp, 2026, 12, poDate,
+                $"采购入库：{supplierName} - 采购单 {po.Code}", hq,
+                ("1405", apAmt, 0m, pcProd), ("2202", 0m, apAmt, pcProd));
+            var ap = new FinApInvoice
+            {
+                InvoiceNo = apNo,
+                MesPurchaseOrderId = DemoCompanyProfile.PurchaseIdFor(po.Code),
+                SupplierName = supplierName, Amount = apAmt, PaidAmount = 0m,
+                Currency = "CNY", InvoiceDate = poDate, DueDate = poDate.AddDays(30),
+                Status = "open", VoucherId = apVoucherId, CreatedAt = now,
+            };
+            db.ApInvoices.Add(ap);
+            db.SaveChanges();
+
+            // 合理 Mock：3 张全额付款 + 2 张部分付款，演示 closed / partial 两种状态。
+            // 付款服务不生成凭证，这里补记 借应付 / 贷银行，保证复式记账平衡。
+            var payAmt = po.Code switch
+            {
+                "PO-EY-003" => Math.Round(apAmt * 0.5m, 2),
+                "PO-EY-005" => Math.Round(apAmt * 0.5m, 2),
+                _ => apAmt,
+            };
+            var payRef = $"PAY-{apNo}";
+            var payDate = poDate.AddDays(3);
+            var payVoucherId = AddVoucher(payRef, D.SourceApPayment, 2026, 12, payDate,
+                $"支付应付账款：{supplierName} - 采购单 {po.Code}", hq,
+                ("2202", payAmt, 0m, pcProd), ("1002", 0m, payAmt, pcProd));
+            db.ApPayments.Add(new FinApPayment
+            {
+                PaymentNo = payRef, InvoiceId = ap.InvoiceId, Amount = payAmt,
+                PaymentDate = payDate, PaymentMethod = "bank", BankReference = payRef,
+                VoucherId = payVoucherId, CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId, CreatedAt = now,
+            });
+            ap.PaidAmount = payAmt;
+            ap.Status = payAmt >= apAmt ? "closed" : "partial";
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[FinDbSeeder] 易潮玩财务种子完成：应收 2 + 应付 {DemoCompanyProfile.Purchases.Length}（幂等）");
     }
 
     /// <summary>

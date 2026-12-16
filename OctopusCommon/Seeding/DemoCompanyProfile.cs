@@ -449,4 +449,47 @@ public static class DemoCompanyProfile
     public const long LiSiOutboundId = 9701;
     public const string LiSiOutboundWarehouseCode = "WH-001"; // 华南主仓（成品）
     public const string LiSiOutboundPlanDate = "2027-01-21";
+
+    // ================================================================
+    // FIN 财务管理（应收 / 应付 / 凭证）：李四销售 + 易潮玩采购
+    // ================================================================
+    /// <summary>李四三张订单的平台单号，供 FIN 记账取金额（与 LiSiOrders 对齐）。</summary>
+    public const string GuoOrderNo = "EY-LS-CUSTOM-001";
+    public const string LiQcOrderNo = "EY-LS-SUB-QC-001";
+    public const string LiWoOrderNo = "EY-LS-SUB-WO-001";
+
+    /// <summary>按平台订单号取李四订单金额（数量 × 单价）。</summary>
+    public static decimal LiSiAmount(string externalOrderNo)
+    {
+        var o = Array.Find(LiSiOrders, x => x.ExternalOrderNo == externalOrderNo);
+        return o is null ? 0 : Math.Round(o.Quantity * o.UnitPrice, 2);
+    }
+
+    /// <summary>FIN 需补齐的会计期间（幂等按 PeriodCode；均 open 允许记账）。</summary>
+    public static readonly (string Code, int Year, int Month)[] FinancePeriods =
+    [
+        ("2026-12", 2026, 12),
+        ("2027-01", 2027, 1),
+    ];
+
+    /// <summary>
+    /// FIN 业务单号：作为应收/应付发票号、收款/付款 BankReference 与凭证 SourceRef 的稳定业务键。
+    /// Source 取 crm-ar / crm-receipt / mes-ap，与 ArService/ApService 既有口径一致。
+    /// </summary>
+    public static class FinanceDocs
+    {
+        public const string GuoArInvoice = "AR-LS-001";        // 郭志业定制单应收（¥34,000）
+        public const string LiArInvoice = "AR-LS-003";         // 李百诚月度应收（¥9,700）
+        public const string GuoDepositReceipt = "RCP-LS-001";  // 郭志业定金收款（¥30,000，2026-12-16）
+        public const string LiReceipt = "RCP-LS-003";          // 李百诚月度收款（¥9,700，2026-12-01，OMS 订单 paid）
+        public const string ApInvoicePrefix = "AP-EY-";        // 采购应付发票前缀（AP-EY-001..005）
+        public const string SourceAr = "crm-ar";
+        public const string SourceReceipt = "crm-receipt";
+        public const string SourceAp = "mes-ap";
+        public const string SourceApPayment = "mes-ap-payment";
+    }
+
+    /// <summary>由采购单号派生应付发票号（PO-EY-001 → AP-EY-001）。</summary>
+    public static string ApInvoiceNoFor(string purchaseCode) =>
+        $"{FinanceDocs.ApInvoicePrefix}{purchaseCode[PurchaseCodePrefix.Length..]}";
 }

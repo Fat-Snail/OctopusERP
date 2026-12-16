@@ -186,6 +186,31 @@
 - 固定 ID 段：OMS OrderId 9601+；WMS OutboundId 9701；CRM 合同 ID 由 `CrmContractIdFor(合同号)` 固定（跨库无法查询）。
 - 幂等 marker：OMS=ExternalOrderNo；WMS=OutboundCode。固定 ID 被占用时自动回退自增。
 
+### 8.6 财务记账（FIN，2026-12-16 补）
+
+原因：FIN 凭证库原本只有期初凭证、`SIM-` 通用模拟与跨境 `CBV-` 凭证，易潮玩业务从未在 FIN 记账（与 OMS 同源：各模块独立库、seeder 直写库不触发审批回调）。本轮按真实业务日期把销售应收与采购应付落账。
+
+**新增会计期间**（`fin_period`，按 PeriodCode 幂等，均 open）：`2026-12`、`2027-01`。
+
+**销售应收**（`fin_ar_invoice` / `fin_ar_receipt`）：
+| 发票号 | 客户 | 金额 | 已收 | 状态 | 回链合同 | 收入确认日 |
+|---|---|---|---|---|---|---|
+| `AR-LS-001` | 淘乐乐淘宝店铺 / 郭志业 | ¥34,000（500×68） | ¥30,000 定金 | partial | HT-LS-001（Id=7） | 2027-01-21 出库 |
+| `AR-LS-003` | 福州天成超市 / 李百诚 | ¥9,700（4,500+5,200） | ¥9,700 | closed | HT-LS-003（Id=8） | 2026-12-01 |
+
+- 收款单：`RCP-LS-001`（郭志业定金 3 万 / 2026-12-16）、`RCP-LS-003`（李百诚 9,700 / 2026-12-01，OMS 订单 paid）。
+
+**采购应付**（`fin_ap_invoice` / `fin_ap_payment`）：5 张 `AP-EY-001..005`，金额取 `PurchaseAmount(PO)`，回链 `MesPurchaseOrderId=9401..9405`。结算 Mock：3 张全额付（closed）、2 张付 50%（PO-EY-003/005，partial）。
+
+**凭证**（`fin_voucher` + `fin_voucher_entry`，共 14 张，全部借贷平衡 / posted）：口径对齐 `ArService`/`ApService`——
+- 收入确认：借 1122 应收 / 贷 6001 收入
+- 收款：借 1002 银行 / 贷 1122 应收
+- 采购入库：借 1405 库存商品 / 贷 2202 应付
+- 付款：借 2202 应付 / 贷 1002 银行（付款服务本身不生成凭证，种子补记以保证复式平衡）
+
+- 契约新增：`FinanceDocs`（发票号/收款号/Source 常量）、`FinancePeriods`、`LiSiAmount(平台单号)`、`ApInvoiceNoFor(PO)`。
+- 幂等 marker：期间=PeriodCode；应收/应付发票=InvoiceNo；收付款=BankReference；凭证=SourceRef。
+
 ---
 
 ## 9. 落地顺序与验收
