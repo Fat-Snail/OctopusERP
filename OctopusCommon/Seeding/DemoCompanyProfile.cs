@@ -492,4 +492,119 @@ public static class DemoCompanyProfile
     /// <summary>由采购单号派生应付发票号（PO-EY-001 → AP-EY-001）。</summary>
     public static string ApInvoiceNoFor(string purchaseCode) =>
         $"{FinanceDocs.ApInvoicePrefix}{purchaseCode[PurchaseCodePrefix.Length..]}";
+
+    // ================================================================
+    // FIN 角色化 BI 与成本核算（FIN_SYSTEM_PLAN.md Phase 1）
+    // ================================================================
+
+    /// <summary>
+    /// CRM 客户固定 CustomerId（跨库维度引用用）。取自 CRM 种子顺序，与 CrmContractIdFor 同策略：
+    /// FIN 分录无法本地查 CRM 库，维度只能靠契约固定 ID 关联。
+    /// </summary>
+    public static long CrmCustomerIdFor(string customerCode) => customerCode switch
+    {
+        "CUS-LS-001" => 30L, // 淘乐乐淘宝店铺 / 郭志业
+        "CUS-LS-002" => 31L, // 天使美贸易公司 / 林美轩
+        "CUS-LS-003" => 32L, // 福州天成超市 / 李百诚
+        _ => 0,
+    };
+
+    /// <summary>按李四订单的客户名取客户编码（FIN 维度回填用）。</summary>
+    public static string CustomerCodeForOrder(string externalOrderNo)
+    {
+        var o = Array.Find(LiSiOrders, x => x.ExternalOrderNo == externalOrderNo);
+        if (o is null) return string.Empty;
+        return o.CustomerName.Contains("郭志业") || o.CustomerName.Contains("淘乐乐") ? "CUS-LS-001"
+             : o.CustomerName.Contains("李百诚") || o.CustomerName.Contains("天成") ? "CUS-LS-003"
+             : string.Empty;
+    }
+
+    /// <summary>
+    /// OMS 渠道固定 ChannelId（FIN 分录渠道维度用）。取自 OMS 渠道种子顺序。
+    /// 只列易潮玩业务涉及的渠道，其余返回 0（表示未分配）。
+    /// </summary>
+    public static long OmsChannelIdFor(string channelCode) => channelCode switch
+    {
+        "ALIBABA" => 9L,
+        "BAIDU" => 10L,
+        "WECHAT_PRIVATE" => 12L,
+        "DOUYIN" => 4L,
+        _ => 0,
+    };
+
+    /// <summary>按店铺编码取渠道编码（易潮玩店铺 → 渠道）。</summary>
+    public static string ChannelCodeForShop(string shopCode) => shopCode switch
+    {
+        "EY-ALI-01" or "EY-ALI-02" or "EY-ALI-03" or "EY-ALI-04" or "EY-ALI-05" => "ALIBABA",
+        "EY-DOUYIN" => "DOUYIN",
+        "EY-WECHAT" => "WECHAT_PRIVATE",
+        _ => string.Empty,
+    };
+
+    /// <summary>FIN 角色（数据视角，不是权限放大器；数据范围由服务端强制过滤）。</summary>
+    public static class FinRoles
+    {
+        public const string Ceo = "ceo";                // 集团总裁：经营全貌
+        public const string Sales = "sales";            // 业务员：仅本人数据
+        public const string Accountant = "accountant";  // 会计：账务待办与平衡
+    }
+
+    /// <summary>
+    /// FIN 角色镜像（UMC 用户 → FIN 角色）。演示用映射，落地到 fin_user_role 表。
+    /// admin 同时具备全部视角；editor 为既有「记账员」，映射为会计。
+    /// </summary>
+    public static readonly (long UmcUserId, string UserName, string FinRole)[] FinUserRoles =
+    [
+        (1L, "admin",    FinRoles.Ceo),
+        (2L, "zhangsan", FinRoles.Ceo),
+        (3L, "lisi",     FinRoles.Sales),
+        (5L, "editor",   FinRoles.Accountant),
+    ];
+
+    // ---------------- 成本核算参数 ----------------
+
+    /// <summary>人工小时费率（元/工时）。成本卷积用，Mock 值可改。</summary>
+    public const decimal LaborHourRate = 30m;
+
+    /// <summary>制造费用率（元/工时，按直接人工工时分摊）。成本卷积用，Mock 值可改。</summary>
+    public const decimal OverheadRatePerHour = 60m;
+
+    /// <summary>产品成本版本号（幂等键之一）。</summary>
+    public const string CostVersion = "V1.0";
+
+    /// <summary>物料最新采购单价（从 Purchases 明细取；未采购过的物料返回 0）。</summary>
+    public static decimal MaterialUnitPrice(string materialCode)
+    {
+        decimal price = 0m;
+        foreach (var p in Purchases)
+            foreach (var l in p.Lines)
+                if (l.MaterialCode == materialCode) price = l.UnitPrice; // 后出现者覆盖，取最新采购价
+        return price;
+    }
+
+    /// <summary>一款成品的标准成本拆解：(直接材料, 直接人工, 制造费用, 合计)。</summary>
+    public static (decimal Material, decimal Labor, decimal Overhead, decimal Total) ProductStandardCost(string skuCode)
+    {
+        var mfg = Array.Find(Manufacturing, x => x.SkuCode == skuCode);
+        if (mfg is null) return (0m, 0m, 0m, 0m);
+
+        // 直接材料 = Σ(用量 × (1+损耗率) × 物料采购单价)
+        var material = mfg.Lines.Sum(l =>
+            l.Quantity * (1m + l.LossRate) * MaterialUnitPrice(l.MaterialCode));
+
+        // 直接人工 = Σ(工序标准工时秒) × 人工小时费率 ÷ 3600
+        // 先乘后除：避免「秒÷3600」产生无限小数后再乘费率导致精度截断（165s×30/3600=1.375 精确）
+        var totalCycleSec = mfg.Operations.Sum(o => o.CycleSec);
+        var labor = Math.Round(totalCycleSec * LaborHourRate / 3600m, 2);
+
+        // 制造费用 = 直接人工工时 × 制造费用率（同为秒 × 费率 ÷ 3600）
+        var overhead = Math.Round(totalCycleSec * OverheadRatePerHour / 3600m, 2);
+
+        material = Math.Round(material, 2);
+        return (material, labor, overhead, Math.Round(material + labor + overhead, 2));
+    }
+
+    /// <summary>销售成本（COGS）= 数量 × 产品标准成本。</summary>
+    public static decimal CogsFor(string skuCode, decimal quantity) =>
+        Math.Round(ProductStandardCost(skuCode).Total * quantity, 2);
 }

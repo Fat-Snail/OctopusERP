@@ -211,6 +211,55 @@
 - 契约新增：`FinanceDocs`（发票号/收款号/Source 常量）、`FinancePeriods`、`LiSiAmount(平台单号)`、`ApInvoiceNoFor(PO)`。
 - 幂等 marker：期间=PeriodCode；应收/应付发票=InvoiceNo；收付款=BankReference；凭证=SourceRef。
 
+### 8.7 成本核算与角色化 BI（FIN，2026-12-16 补）
+
+原因：FIN 原先只有组织 + 利润中心两个维度，无法回答"哪个业务员/客户/产品赚钱"；成本是拍脑袋填的（契约 `Products.Cost` 28/18/22 与 BOM 卷积严重不符）。本轮补业务维度与真实成本核算，规划见 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)。
+
+**业务维度**（`fin_voucher_entry` 新增 5 列，均可空，null = 未分配）：
+
+| 列 | 关联 | 固定 ID 来源 |
+|---|---|---|
+| `CustomerId` | CRM `crm_customer` | `CrmCustomerIdFor(code)`：CUS-LS-001→30、002→31、003→32 |
+| `SalesRepId` | UMC `sys_user` | `SalesRepLiSiUserId = 3` |
+| `ProductId` | PLM `plm_product` | `ProductIdFor(sku)`：9001/9002/9003 |
+| `ChannelId` | OMS `oms_channel` | `OmsChannelIdFor(code)`：ALIBABA→9、WECHAT_PRIVATE→12 |
+| `ContractId` | CRM `crm_contract` | `CrmContractIdFor(code)`：HT-LS-001→7、HT-LS-003→8 |
+
+- 会计约束：已过账凭证不拆分分录。李百诚一张应收含两款产品，其收入分录 `ProductId` 留空，BI 归为"混合订单"。
+- 存量库自愈：FIN 用 `EnsureCreated`（只对不存在的库建表），故启动时显式补表（`EnsureTablesExist`）+ 补列（`EnsureCompatibleSchema`），幂等可重复执行。
+
+**成本核算**（`fin_cost_object` / `fin_product_cost` / `fin_cost_component`）：
+
+```
+直接材料 = Σ( BOM 用量 × (1 + 损耗率) × 物料最新采购单价 )
+直接人工 = Σ( 工序标准工时秒 ) × 人工小时费率 ÷ 3600     ← 先乘后除，避免精度截断
+制造费用 = Σ( 工序标准工时秒 ) × 制造费用率 ÷ 3600
+标准成本 = 直接材料 + 直接人工 + 制造费用
+```
+
+参数（Mock，可改）：人工小时费率 `¥30/h`、制造费用率 `¥60/工时`、成本版本 `V1.0`。
+
+| 产品 | 直接材料 | 直接人工 | 制造费用 | **标准成本** | 售价 | 毛利率 |
+|---|---|---|---|---|---|---|
+| 鸣潮联名盲盒 | 10.38 | 1.29 | 2.58 | **14.25** | 68 | 79.0% |
+| 童趣·霹雳赛车 | 17.95 | 1.11 | 2.22 | **21.28** | 45 | 52.7% |
+| 童趣·艾莎玩偶 | 15.79 | 1.38 | 2.75 | **19.92** | 52 | 61.7% |
+
+- 口径唯一：卷积实现在契约 `ProductStandardCost(sku)`，FIN 种子与测试都调用它，不重复实现。
+- COGS 结转：出库时借 6401 / 贷 1405，金额 = 数量 × 标准成本，分录带完整业务维度。已落地 `COGS-LS-001`（郭志业 500 只，¥7,125，2027-01-21）、`COGS-LS-003`（李百诚两款各 100 只，¥4,120，2026-12-01，按订单拆两条分录）。
+- 幂等 marker：成本对象=ObjectCode；产品成本=(ObjectId, Version)；明细=(CostId, CostElement, RefCode)；COGS 凭证=SourceRef。
+
+**FIN 角色镜像**（`fin_user_role`，支撑角色化 BI 数据视角）：
+
+| UMC 用户 | FIN 角色 | 看板 |
+|---|---|---|
+| admin(1) / zhangsan(2) | `ceo` | 总裁：营收/毛利/净利/现金/应收应付 + 四维排行 |
+| lisi(3) | `sales` | 业务员：仅本人业绩与回款（服务端强制过滤） |
+| editor(5) | `accountant` | 会计：待过账/期间/试算平衡/异常预警 |
+
+- 角色是数据视角，不是权限放大器；`sales` 只拿到 `fin:bi:sales`，数据范围由服务端按当前登录用户强制过滤，不接受前端传参。
+- 权限接入：覆写 `FinPermissionService.GetLocalRolesAsync` 查镜像表，判定链路沿用 `SystemPermissionService` 不变。
+
 ---
 
 ## 9. 落地顺序与验收

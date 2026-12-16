@@ -74,6 +74,18 @@ public class FinVoucherEntry
     /// <summary>利润中心维度（阿米巴核算，null 表示全局/未分配）</summary>
     public long? ProfitCenterId { get; set; }
 
+    // ── 业务维度（角色化 BI 下钻用；null 表示未分配）──────────────
+    /// <summary>客户维度 → CRM crm_customer（契约固定 ID）</summary>
+    public long? CustomerId { get; set; }
+    /// <summary>业务员维度 → UMC sys_user</summary>
+    public long? SalesRepId { get; set; }
+    /// <summary>产品维度 → PLM plm_product（契约固定 ID 9001-9003）</summary>
+    public long? ProductId { get; set; }
+    /// <summary>渠道维度 → OMS oms_channel（契约固定 ID）</summary>
+    public long? ChannelId { get; set; }
+    /// <summary>合同维度 → CRM crm_contract（契约固定 ID）</summary>
+    public long? ContractId { get; set; }
+
     public FinVoucher? Voucher { get; set; }
 }
 
@@ -285,5 +297,70 @@ public class FinBankStatement
     public long? MatchedPaymentId { get; set; }
     /// <summary>外部银行流水号</summary>
     public string? ExternalTxnId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>成本对象（Phase 1：产品 SKU；后续可扩展批次/订单）</summary>
+public class FinCostObject
+{
+    public long ObjectId { get; set; }
+    /// <summary>业务键：产品为 SkuCode</summary>
+    public string ObjectCode { get; set; } = string.Empty;
+    public string ObjectName { get; set; } = string.Empty;
+    /// <summary>product / batch / order</summary>
+    public string ObjectType { get; set; } = "product";
+    /// <summary>active / disabled</summary>
+    public string Status { get; set; } = "active";
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>产品成本主表（标准成本卷积结果）</summary>
+public class FinProductCost
+{
+    public long CostId { get; set; }
+    public long ObjectId { get; set; }
+    public FinCostObject? CostObject { get; set; }
+    /// <summary>成本版本（与 BOM 制造版本对应）</summary>
+    public string Version { get; set; } = "V1.0";
+    /// <summary>直接材料</summary>
+    public decimal MaterialCost { get; set; }
+    /// <summary>直接人工</summary>
+    public decimal LaborCost { get; set; }
+    /// <summary>制造费用</summary>
+    public decimal OverheadCost { get; set; }
+    /// <summary>标准成本合计 = 材料 + 人工 + 制费</summary>
+    public decimal TotalCost { get; set; }
+    public DateTime EffectiveFrom { get; set; }
+    /// <summary>active / archived</summary>
+    public string Status { get; set; } = "active";
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>成本项目明细（可追溯到 BOM 物料与工序）</summary>
+public class FinCostComponent
+{
+    public long ComponentId { get; set; }
+    public long CostId { get; set; }
+    public FinProductCost? ProductCost { get; set; }
+    /// <summary>material / labor / overhead</summary>
+    public string CostElement { get; set; } = "material";
+    /// <summary>物料编码或工序编码</summary>
+    public string RefCode { get; set; } = string.Empty;
+    public string RefName { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal Amount { get; set; }
+}
+
+/// <summary>FIN 本地角色镜像（UMC 用户 → FIN 角色），支撑角色化 BI 数据视角</summary>
+public class FinUserRole
+{
+    public long Id { get; set; }
+    public long UmcUserId { get; set; }
+    public string UserName { get; set; } = string.Empty;
+    /// <summary>ceo / sales / accountant</summary>
+    public string FinRole { get; set; } = string.Empty;
+    /// <summary>active / disabled</summary>
+    public string Status { get; set; } = "active";
     public DateTime CreatedAt { get; set; }
 }

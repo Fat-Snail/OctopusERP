@@ -22,6 +22,10 @@ public class FinDbContext : DbContext
     public DbSet<FinTaxReturn> TaxReturns => Set<FinTaxReturn>();
     public DbSet<FinBankAccount> BankAccounts => Set<FinBankAccount>();
     public DbSet<FinBankStatement> BankStatements => Set<FinBankStatement>();
+    public DbSet<FinCostObject> CostObjects => Set<FinCostObject>();
+    public DbSet<FinProductCost> ProductCosts => Set<FinProductCost>();
+    public DbSet<FinCostComponent> CostComponents => Set<FinCostComponent>();
+    public DbSet<FinUserRole> UserRoles => Set<FinUserRole>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -41,6 +45,10 @@ public class FinDbContext : DbContext
         b.Entity<FinTaxReturn>().ToTable("fin_tax_return");
         b.Entity<FinBankAccount>().ToTable("fin_bank_account");
         b.Entity<FinBankStatement>().ToTable("fin_bank_statement");
+        b.Entity<FinCostObject>().ToTable("fin_cost_object");
+        b.Entity<FinProductCost>().ToTable("fin_product_cost");
+        b.Entity<FinCostComponent>().ToTable("fin_cost_component");
+        b.Entity<FinUserRole>().ToTable("fin_user_role");
 
         b.Entity<FinAccount>().HasKey(x => x.AccountId);
         b.Entity<FinAccount>().Property(x => x.AccountId).ValueGeneratedOnAdd();
@@ -141,5 +149,45 @@ public class FinDbContext : DbContext
         b.Entity<FinBankStatement>().Property(x => x.StatementId).ValueGeneratedOnAdd();
         b.Entity<FinBankStatement>().HasIndex(x => x.ExternalTxnId);
         b.Entity<FinBankStatement>().Property(x => x.Amount).HasColumnType("decimal(18,4)");
+
+        // ── 业务维度索引：角色化 BI 高频过滤（业务员/客户/产品）──────
+        b.Entity<FinVoucherEntry>().HasIndex(x => x.SalesRepId);
+        b.Entity<FinVoucherEntry>().HasIndex(x => x.CustomerId);
+        b.Entity<FinVoucherEntry>().HasIndex(x => x.ProductId);
+
+        // ── 成本核算 ─────────────────────────────────────────────
+        b.Entity<FinCostObject>().HasKey(x => x.ObjectId);
+        b.Entity<FinCostObject>().Property(x => x.ObjectId).ValueGeneratedOnAdd();
+        b.Entity<FinCostObject>().HasIndex(x => x.ObjectCode).IsUnique();
+
+        b.Entity<FinProductCost>().HasKey(x => x.CostId);
+        b.Entity<FinProductCost>().Property(x => x.CostId).ValueGeneratedOnAdd();
+        b.Entity<FinProductCost>().HasIndex(x => new { x.ObjectId, x.Version }).IsUnique();
+        b.Entity<FinProductCost>().Property(x => x.MaterialCost).HasColumnType("decimal(18,4)");
+        b.Entity<FinProductCost>().Property(x => x.LaborCost).HasColumnType("decimal(18,4)");
+        b.Entity<FinProductCost>().Property(x => x.OverheadCost).HasColumnType("decimal(18,4)");
+        b.Entity<FinProductCost>().Property(x => x.TotalCost).HasColumnType("decimal(18,4)");
+        b.Entity<FinProductCost>()
+            .HasOne(x => x.CostObject)
+            .WithMany()
+            .HasForeignKey(x => x.ObjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<FinCostComponent>().HasKey(x => x.ComponentId);
+        b.Entity<FinCostComponent>().Property(x => x.ComponentId).ValueGeneratedOnAdd();
+        b.Entity<FinCostComponent>().HasIndex(x => new { x.CostId, x.CostElement, x.RefCode }).IsUnique();
+        b.Entity<FinCostComponent>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+        b.Entity<FinCostComponent>().Property(x => x.UnitPrice).HasColumnType("decimal(18,4)");
+        b.Entity<FinCostComponent>().Property(x => x.Amount).HasColumnType("decimal(18,4)");
+        b.Entity<FinCostComponent>()
+            .HasOne(x => x.ProductCost)
+            .WithMany()
+            .HasForeignKey(x => x.CostId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // ── FIN 本地角色镜像 ─────────────────────────────────────
+        b.Entity<FinUserRole>().HasKey(x => x.Id);
+        b.Entity<FinUserRole>().Property(x => x.Id).ValueGeneratedOnAdd();
+        b.Entity<FinUserRole>().HasIndex(x => x.UmcUserId).IsUnique();
     }
 }

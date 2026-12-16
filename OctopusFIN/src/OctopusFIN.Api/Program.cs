@@ -102,6 +102,8 @@ builder.Services.AddScoped<ReportsService>();
 builder.Services.AddScoped<ProfitCenterService>();
 builder.Services.AddScoped<TaxService>();
 builder.Services.AddScoped<BankService>();
+builder.Services.AddScoped<BiService>();
+builder.Services.AddScoped<CostService>();
 
 // 税务平台适配器：凭证配置齐全走金税云真实 API，否则走 Mock 确定性仿真
 var taxCloudCfg = builder.Configuration["TaxCloud:MercNumber"];

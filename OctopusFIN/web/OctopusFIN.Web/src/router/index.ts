@@ -43,6 +43,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ReportsView.vue'),
         meta: { title: '财务报表', perm: 'fin:report:read' }
       },
+      {
+        path: 'cost',
+        name: 'Cost',
+        component: () => import('@/views/CostView.vue'),
+        meta: { title: '成本核算', perm: 'fin:cost:read' }
+      },
     ]
   },
   { path: '/:pathMatch(.*)*', redirect: '/home' }

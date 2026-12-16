@@ -1,4 +1,7 @@
 using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using OctopusCommon.Seeding;
 using D = OctopusCommon.Seeding.DemoCompanyProfile.FinanceDocs;
 
@@ -8,10 +11,17 @@ public static class FinDbSeeder
 {
     public static void Seed(FinDbContext db)
     {
+        // 存量库自愈：EnsureCreated 仅在库不存在时建表，旧 octopus_fin.db 不会增量加表/加列。
+        EnsureTablesExist(db);
+        EnsureCompatibleSchema(db);
+
         SeedBaseIfEmpty(db);
         SeedSimulatedBusiness(db); // 幂等：已有 SIM- 凭证则跳过
         SeedLinkedScenarioVouchers(db); // E2E-DEMO：按业务键与 OMS/WMS 串联的跨境凭证
         SeedLiSiFinance(db); // 易潮玩李四销售应收 + 5 张采购应付（幂等）
+        SeedChiChaoWanCost(db); // 产品标准成本卷积（幂等）
+        SeedFinUserRoles(db); // FIN 角色镜像（幂等）
+        SeedDimensionBackfill(db); // 存量易潮玩凭证补业务维度（幂等）
         db.SaveChanges();
     }
 
@@ -465,5 +475,376 @@ public static class FinDbSeeder
             ("2202", 250000m, 0m, pcProd), ("1002", 0m, 250000m, pcProd));
 
         db.SaveChanges();
+    }
+
+    // ================================================================
+    // 存量库自愈（FIN 用 EnsureCreated，仅在库不存在时建表；旧库不会增量加表/加列）
+    // ================================================================
+
+    /// <summary>补建 EF 模型中新增但旧库缺失的表与索引（幂等，可重复执行）。</summary>
+    public static void EnsureTablesExist(FinDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            var required = new[] { "fin_cost_object", "fin_product_cost", "fin_cost_component", "fin_user_role" };
+            if (!required.Any(t => !TableExists(conn, t))) return;
+
+            var creator = (IRelationalDatabaseCreator)db.GetService<IDatabaseCreator>();
+            foreach (var raw in creator.GenerateCreateScript().Split(';'))
+            {
+                var stmt = raw.Trim();
+                if (stmt.Length == 0) continue;
+                if (!stmt.StartsWith("CREATE TABLE", StringComparison.OrdinalIgnoreCase) &&
+                    !stmt.StartsWith("CREATE INDEX", StringComparison.OrdinalIgnoreCase) &&
+                    !stmt.StartsWith("CREATE UNIQUE INDEX", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var safe = stmt
+                    .Replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", StringComparison.OrdinalIgnoreCase)
+                    .Replace("CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ", StringComparison.OrdinalIgnoreCase)
+                    .Replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", StringComparison.OrdinalIgnoreCase);
+
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = safe;
+                try { cmd.ExecuteNonQuery(); }
+                catch (Exception ex) { Console.WriteLine($"[FinDbSeeder] 自愈建表跳过：{ex.Message}"); }
+            }
+            Console.WriteLine("[FinDbSeeder] Schema 自愈完成（已补齐缺失的表/索引）");
+        }
+        finally { if (!wasOpen) conn.Close(); }
+    }
+
+    /// <summary>列级自愈：旧库缺少业务维度列时 ALTER TABLE 补齐（幂等）。</summary>
+    public static void EnsureCompatibleSchema(FinDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            var expected = new (string Table, string Col, string Def)[]
+            {
+                ("fin_voucher_entry", "CustomerId", "INTEGER NULL"),
+                ("fin_voucher_entry", "SalesRepId", "INTEGER NULL"),
+                ("fin_voucher_entry", "ProductId",  "INTEGER NULL"),
+                ("fin_voucher_entry", "ChannelId",  "INTEGER NULL"),
+                ("fin_voucher_entry", "ContractId", "INTEGER NULL"),
+            };
+
+            foreach (var (table, col, def) in expected)
+            {
+                if (!TableExists(conn, table)) continue;
+                if (ColumnExists(conn, table, col)) continue;
+                try
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {col} {def}";
+                    cmd.ExecuteNonQuery();
+                    Console.WriteLine($"[FinDbSeeder] 列级自愈：{table}.{col} 已补齐 ({def})");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[FinDbSeeder] ALTER TABLE 失败 {table}.{col}：{ex.Message}");
+                }
+            }
+        }
+        finally { if (!wasOpen) conn.Close(); }
+    }
+
+    private static bool TableExists(System.Data.Common.DbConnection conn, string tableName)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name=@n LIMIT 1";
+        var p = cmd.CreateParameter();
+        p.ParameterName = "@n";
+        p.Value = tableName;
+        cmd.Parameters.Add(p);
+        return cmd.ExecuteScalar() != null;
+    }
+
+    private static bool ColumnExists(System.Data.Common.DbConnection conn, string table, string col)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info('{table}')";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+            if (string.Equals(reader.GetString(1), col, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // ================================================================
+    // 成本核算种子（产品标准成本卷积，FIN_SYSTEM_PLAN.md 第 5 节）
+    // ================================================================
+
+    /// <summary>
+    /// 三款成品的成本对象 + 标准成本 + 成本项目明细。幂等键：成本对象=ObjectCode；
+    /// 产品成本=(ObjectId, Version)；明细=(CostId, CostElement, RefCode)。
+    /// 口径唯一来自契约 ProductStandardCost()，不重复实现卷积逻辑。
+    /// </summary>
+    public static void SeedChiChaoWanCost(FinDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        foreach (var (sku, name, _, _, _) in DemoCompanyProfile.Products)
+        {
+            var obj = db.CostObjects.FirstOrDefault(o => o.ObjectCode == sku);
+            if (obj == null)
+            {
+                obj = new FinCostObject
+                {
+                    ObjectCode = sku, ObjectName = name, ObjectType = "product",
+                    Status = "active", CreatedAt = now,
+                };
+                db.CostObjects.Add(obj);
+                db.SaveChanges();
+            }
+
+            if (db.ProductCosts.Any(c => c.ObjectId == obj.ObjectId && c.Version == DemoCompanyProfile.CostVersion))
+                continue;
+
+            var (material, labor, overhead, total) = DemoCompanyProfile.ProductStandardCost(sku);
+            var cost = new FinProductCost
+            {
+                ObjectId = obj.ObjectId, Version = DemoCompanyProfile.CostVersion,
+                MaterialCost = material, LaborCost = labor, OverheadCost = overhead, TotalCost = total,
+                EffectiveFrom = now, Status = "active", CreatedAt = now,
+            };
+            db.ProductCosts.Add(cost);
+            db.SaveChanges();
+
+            var mfg = Array.Find(DemoCompanyProfile.Manufacturing, m => m.SkuCode == sku);
+            if (mfg == null) continue;
+
+            // 直接材料明细：实际耗用量 = 用量 × (1 + 损耗率)
+            foreach (var line in mfg.Lines)
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                var qty = Math.Round(line.Quantity * (1m + line.LossRate), 4);
+                var price = DemoCompanyProfile.MaterialUnitPrice(line.MaterialCode);
+                db.CostComponents.Add(new FinCostComponent
+                {
+                    CostId = cost.CostId, CostElement = "material",
+                    RefCode = line.MaterialCode, RefName = mat.Name,
+                    Quantity = qty, UnitPrice = price, Amount = Math.Round(qty * price, 4),
+                });
+            }
+
+            // 直接人工明细：先乘后除，避免秒÷3600 的无限小数截断（与主表口径一致）
+            foreach (var op in mfg.Operations)
+            {
+                var hours = Math.Round(op.CycleSec / 3600m, 4);
+                db.CostComponents.Add(new FinCostComponent
+                {
+                    CostId = cost.CostId, CostElement = "labor",
+                    RefCode = op.Code, RefName = op.Name,
+                    Quantity = hours, UnitPrice = DemoCompanyProfile.LaborHourRate,
+                    Amount = Math.Round(op.CycleSec * DemoCompanyProfile.LaborHourRate / 3600m, 4),
+                });
+            }
+
+            // 制造费用：按直接人工总工时分摊
+            var totalCycleSec = mfg.Operations.Sum(o => o.CycleSec);
+            db.CostComponents.Add(new FinCostComponent
+            {
+                CostId = cost.CostId, CostElement = "overhead",
+                RefCode = "OVERHEAD", RefName = "制造费用分摊",
+                Quantity = Math.Round(totalCycleSec / 3600m, 4),
+                UnitPrice = DemoCompanyProfile.OverheadRatePerHour,
+                Amount = Math.Round(totalCycleSec * DemoCompanyProfile.OverheadRatePerHour / 3600m, 4),
+            });
+
+            db.SaveChanges();
+        }
+
+        Console.WriteLine("[FinDbSeeder] 易潮玩产品标准成本种子完成（幂等）");
+    }
+
+    // ================================================================
+    // FIN 角色镜像种子（角色化 BI 的数据视角）
+    // ================================================================
+
+    /// <summary>UMC 用户 → FIN 角色镜像。幂等键：UmcUserId。</summary>
+    public static void SeedFinUserRoles(FinDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var (userId, userName, role) in DemoCompanyProfile.FinUserRoles)
+        {
+            var existing = db.UserRoles.FirstOrDefault(r => r.UmcUserId == userId);
+            if (existing == null)
+            {
+                db.UserRoles.Add(new FinUserRole
+                {
+                    UmcUserId = userId, UserName = userName, FinRole = role,
+                    Status = "active", CreatedAt = now,
+                });
+            }
+            else if (existing.FinRole != role || existing.UserName != userName)
+            {
+                existing.FinRole = role;
+                existing.UserName = userName;
+            }
+        }
+        db.SaveChanges();
+    }
+
+    // ================================================================
+    // 业务维度回填 + COGS 结转（存量凭证补维度，新出库结转成本）
+    // ================================================================
+
+    /// <summary>
+    /// 给易潮玩凭证分录补业务维度，并按出库计划结转销售成本。
+    /// 幂等：维度仅在为空时写入；COGS 凭证按 SourceRef 判重。
+    /// 会计约束：已过账凭证不拆分分录——李百诚一张应收含两款产品，产品维度留空（BI 归为"混合订单"）。
+    /// </summary>
+    public static void SeedDimensionBackfill(FinDbContext db)
+    {
+        if (!db.Accounts.Any()) return;
+
+        var accounts = db.Accounts.ToDictionary(a => a.AccountCode);
+        var lisi = DemoCompanyProfile.SalesRepLiSiUserId;
+        var guoCustomer = DemoCompanyProfile.CrmCustomerIdFor("CUS-LS-001");
+        var liCustomer = DemoCompanyProfile.CrmCustomerIdFor("CUS-LS-003");
+        var aliChannel = DemoCompanyProfile.OmsChannelIdFor("ALIBABA");
+        var wechatChannel = DemoCompanyProfile.OmsChannelIdFor("WECHAT_PRIVATE");
+        var guoContract = DemoCompanyProfile.CrmContractIdFor(DemoCompanyProfile.BizDocs.CustomContractCode);
+        var liContract = DemoCompanyProfile.CrmContractIdFor(DemoCompanyProfile.BizDocs.SubscriptionContractCode);
+        var blindBox = DemoCompanyProfile.ProductIdFor("MC-FRXX-LM-054-A");
+
+        // SourceRef → 维度（ProductId 为 null 表示混合订单，不拆分已过账分录）
+        var dimMap = new Dictionary<string, (long? CustomerId, long? SalesRepId, long? ProductId, long? ChannelId, long? ContractId)>
+        {
+            [D.GuoArInvoice] = (guoCustomer, lisi, blindBox, aliChannel, guoContract),
+            [D.GuoDepositReceipt] = (guoCustomer, lisi, blindBox, aliChannel, guoContract),
+            [D.LiArInvoice] = (liCustomer, lisi, null, wechatChannel, liContract),
+            [D.LiReceipt] = (liCustomer, lisi, null, wechatChannel, liContract),
+        };
+
+        var changed = false;
+        foreach (var (sourceRef, dim) in dimMap)
+        {
+            var voucher = db.Vouchers.FirstOrDefault(v => v.SourceRef == sourceRef);
+            if (voucher == null) continue;
+            foreach (var e in db.VoucherEntries.Where(x => x.VoucherId == voucher.VoucherId))
+            {
+                if (e.CustomerId != null || e.SalesRepId != null) continue; // 已有维度，不覆盖
+                e.CustomerId = dim.CustomerId;
+                e.SalesRepId = dim.SalesRepId;
+                e.ProductId = dim.ProductId;
+                e.ChannelId = dim.ChannelId;
+                e.ContractId = dim.ContractId;
+                changed = true;
+            }
+        }
+        if (changed) db.SaveChanges();
+
+        SeedCogsVouchers(db, accounts);
+    }
+
+    /// <summary>按出库计划结转销售成本（借 6401 / 贷 1405），分录带完整业务维度。</summary>
+    private static void SeedCogsVouchers(FinDbContext db, Dictionary<string, FinAccount> accounts)
+    {
+        var now = DateTime.UtcNow;
+        var hq = db.Organizations.FirstOrDefault(o => o.OrgCode == "HQ")?.OrganizationId;
+        var pcSales = db.ProfitCenters.FirstOrDefault(p => p.CenterCode == "PC-SALES")?.ProfitCenterId;
+        var lisi = DemoCompanyProfile.SalesRepLiSiUserId;
+
+        FinPeriod? PeriodOf(int year, int month) => db.Periods.FirstOrDefault(p => p.Year == year && p.Month == month);
+        var p2027 = PeriodOf(2027, 1);
+        var p2026 = PeriodOf(2026, 12);
+        if (p2027 == null || p2026 == null) return;
+        if (!accounts.TryGetValue("6401", out var cogs) || !accounts.TryGetValue("1405", out var stock)) return;
+
+        // (SourceRef, 期间, 日期, 摘要, 分录明细)
+        var plans = new List<(string SourceRef, FinPeriod Period, DateTime Date, string Summary,
+            (string SkuCode, decimal Quantity)[] Lines)>();
+
+        // 郭志业定制单：2027-01-21 出库 500 只盲盒
+        var guoOrder = Array.Find(DemoCompanyProfile.LiSiOrders, o => o.ExternalOrderNo == DemoCompanyProfile.GuoOrderNo);
+        if (guoOrder != null)
+        {
+            plans.Add(("COGS-LS-001", p2027,
+                DateTime.Parse(DemoCompanyProfile.LiSiOutboundPlanDate, CultureInfo.InvariantCulture),
+                "结转销售成本：郭志业定制盲盒出库",
+                [(guoOrder.SkuCode, guoOrder.Quantity)]));
+        }
+
+        // 李百诚月度订购：2026-12 两款各 100 只（按订单拆两条分录，产品维度精确）
+        var liLines = DemoCompanyProfile.LiSiOrders
+            .Where(o => o.ContractCode == DemoCompanyProfile.BizDocs.SubscriptionContractCode)
+            .Select(o => (o.SkuCode, o.Quantity)).ToArray();
+        if (liLines.Length > 0)
+        {
+            plans.Add(("COGS-LS-003", p2026,
+                DateTime.Parse("2026-12-01", CultureInfo.InvariantCulture),
+                "结转销售成本：李百诚月度订购出库", liLines));
+        }
+
+        foreach (var (sourceRef, period, date, summary, lines) in plans)
+        {
+            if (db.Vouchers.Any(v => v.SourceRef == sourceRef)) continue;
+
+            var amounts = lines.Select(l => DemoCompanyProfile.CogsFor(l.SkuCode, l.Quantity)).ToArray();
+            var total = amounts.Sum();
+
+            var v = new FinVoucher
+            {
+                VoucherNo = sourceRef, PeriodId = period.PeriodId, VoucherDate = date,
+                VoucherType = "normal", Summary = summary,
+                TotalDebit = total, TotalCredit = total,
+                Status = "posted", Source = "wms-cogs", SourceRef = sourceRef,
+                OrganizationId = hq, CreatedBy = lisi, CreatedAt = now, PostedAt = now,
+            };
+            db.Vouchers.Add(v);
+            db.SaveChanges();
+
+            var order = Array.Find(DemoCompanyProfile.LiSiOrders, o =>
+                lines.Any(l => l.SkuCode == o.SkuCode && l.Quantity == o.Quantity));
+            var customerCode = order == null ? string.Empty : DemoCompanyProfile.CustomerCodeForOrder(order.ExternalOrderNo);
+            var channelCode = order == null ? string.Empty : DemoCompanyProfile.ChannelCodeForShop(order.ShopCode);
+            var contractCode = order?.ContractCode ?? string.Empty;
+
+            var lineNo = 0;
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var sku = lines[i].SkuCode;
+                var amt = amounts[i];
+                var productId = DemoCompanyProfile.ProductIdFor(sku);
+
+                // 借：主营业务成本
+                db.VoucherEntries.Add(new FinVoucherEntry
+                {
+                    VoucherId = v.VoucherId, LineOrder = ++lineNo,
+                    AccountId = cogs.AccountId, AccountCode = cogs.AccountCode, AccountName = cogs.AccountName,
+                    Summary = $"{summary} - {DemoCompanyProfile.RequireProduct(sku).ProductName}",
+                    DebitAmount = amt, CreditAmount = 0m, Currency = "CNY", ProfitCenterId = pcSales,
+                    CustomerId = DemoCompanyProfile.CrmCustomerIdFor(customerCode),
+                    SalesRepId = lisi, ProductId = productId,
+                    ChannelId = DemoCompanyProfile.OmsChannelIdFor(channelCode),
+                    ContractId = DemoCompanyProfile.CrmContractIdFor(contractCode),
+                });
+                // 贷：库存商品
+                db.VoucherEntries.Add(new FinVoucherEntry
+                {
+                    VoucherId = v.VoucherId, LineOrder = ++lineNo,
+                    AccountId = stock.AccountId, AccountCode = stock.AccountCode, AccountName = stock.AccountName,
+                    Summary = $"{summary} - {DemoCompanyProfile.RequireProduct(sku).ProductName}",
+                    DebitAmount = 0m, CreditAmount = amt, Currency = "CNY", ProfitCenterId = pcSales,
+                    CustomerId = DemoCompanyProfile.CrmCustomerIdFor(customerCode),
+                    SalesRepId = lisi, ProductId = productId,
+                    ChannelId = DemoCompanyProfile.OmsChannelIdFor(channelCode),
+                    ContractId = DemoCompanyProfile.CrmContractIdFor(contractCode),
+                });
+            }
+            db.SaveChanges();
+        }
+
+        Console.WriteLine("[FinDbSeeder] 业务维度回填与 COGS 结转完成（幂等）");
     }
 }

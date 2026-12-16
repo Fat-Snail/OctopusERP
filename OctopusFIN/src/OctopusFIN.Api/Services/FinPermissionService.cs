@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Security;
+using OctopusFIN.Api.Persistence;
 
 namespace OctopusFIN.Api.Services;
 
@@ -52,6 +54,43 @@ public static class FinPermissions
     public const string ProfitCenterRead = "fin:profitcenter:read";
     public const string ProfitCenterManage = "fin:profitcenter:manage";
 
+    // ── 角色化 BI / 成本核算 ────────────────────────────
+    public const string BiCeo = "fin:bi:ceo";
+    public const string BiSales = "fin:bi:sales";
+    public const string BiAccountant = "fin:bi:accountant";
+    public const string CostRead = "fin:cost:read";
+    public const string CostManage = "fin:cost:manage";
+
+    /// <summary>集团总裁：经营全貌只读 + 成本查询（不涉及记账与资金动作）</summary>
+    private static readonly string[] CeoRole =
+    [
+        BiCeo, ReportRead, CostRead, ArRead, ApRead, AccountRead, PeriodRead, ProfitCenterRead,
+    ];
+
+    /// <summary>业务员：仅本人业绩看板（数据范围由服务端强制，不信任前端传参）</summary>
+    private static readonly string[] SalesRole = [BiSales];
+
+    /// <summary>会计：账务待办看板 + 记账权限 + 成本查询</summary>
+    private static readonly string[] AccountantRole =
+    [
+        BiAccountant, CostRead,
+        VoucherRead, VoucherWrite, VoucherPost,
+        AccountRead, PeriodRead, ReportRead,
+        TaxRead, BankRead, ArRead, ApRead, ProfitCenterRead,
+    ];
+
+    /// <summary>
+    /// FIN 本地角色（fin_user_role 镜像表）→ 权限集合。
+    /// 角色是数据视角，不是权限放大器：sales 只拿到自己的看板权限。
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string[]> LocalRoleMap =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ceo"] = CeoRole,
+            ["sales"] = SalesRole,
+            ["accountant"] = AccountantRole,
+        };
+
     /// <summary>记账员（UMC editor）：录入与过账 + 全面只读台账</summary>
     private static readonly string[] Bookkeeper =
     [
@@ -73,16 +112,31 @@ public static class FinPermissions
 }
 
 /// <summary>
-/// FIN 权限解析：只依赖 UMC 平台角色，暂无本地角色体系。
-/// 将来要区分「会计 / 出纳 / 财务主管」时，补一张本地用户角色镜像表并覆写
-/// <see cref="SystemPermissionService.GetLocalRolesAsync"/> 即可，判定链路不用改。
+/// FIN 权限解析：平台角色（UMC JWT）+ 本地角色镜像表（fin_user_role）取并集。
+/// 本地角色用于区分「总裁 / 业务员 / 会计」的数据视角；判定链路沿用基类，不用改。
+/// db 可空：单元测试直接 new 时退化为「无本地角色」，既有行为零变化。
 /// </summary>
-public class FinPermissionService(IHttpContextAccessor http)
+public class FinPermissionService(IHttpContextAccessor http, FinDbContext? db = null)
     : SystemPermissionService(http)
 {
     protected override IReadOnlyDictionary<string, string[]> PlatformRolePermissions
         => FinPermissions.PlatformRoleMap;
 
+    protected override IReadOnlyDictionary<string, string[]> LocalRolePermissions
+        => FinPermissions.LocalRoleMap;
+
     // 财务不是全员系统：无可识别角色时不给任何权限（fail-closed）
     protected override string[] FallbackPermissions => [];
+
+    /// <summary>本地角色来源：按 UMC 用户 ID 查 fin_user_role 镜像表。</summary>
+    protected override async Task<IReadOnlyList<string>> GetLocalRolesAsync(
+        long? userId, CancellationToken ct = default)
+    {
+        if (db == null || userId is null) return [];
+        var roles = await db.UserRoles
+            .Where(r => r.UmcUserId == userId.Value && r.Status == "active")
+            .Select(r => r.FinRole)
+            .ToListAsync(ct);
+        return roles;
+    }
 }

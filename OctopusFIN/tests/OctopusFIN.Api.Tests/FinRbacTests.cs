@@ -59,7 +59,10 @@ public class FinRbacTests : IClassFixture<FinTestFactory>
     [Fact]
     public async Task CommonUser_MyPerms_IsEmpty()
     {
-        var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/fin/my-perms", role: "common"));
+        // userId 用 99：不在 fin_user_role 角色镜像表内。
+        // （sub=1 在契约里映射为 ceo，真实系统中 sub=1 的平台角色必然是 admin；
+        //  用 sub=1 + role=common 会构造出矛盾身份，本地角色表按 userId 命中后不再为空。）
+        var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/fin/my-perms", role: "common", userId: "99"));
         resp.EnsureSuccessStatusCode();
         var list = await resp.Content.ReadFromJsonAsync<JsonElement>(Json);
         list.GetProperty("data").GetArrayLength().Should().Be(0, "财务不是全员系统，common 应零权限");

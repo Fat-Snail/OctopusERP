@@ -263,3 +263,151 @@ export interface MyMenus {
 export async function getMyMenus(): Promise<MyMenus> {
   return unwrap(await http.get<ApiResponse<MyMenus>>('/fin/my-menus'))
 }
+
+// ── 角色化 BI（FIN_SYSTEM_PLAN.md 第 3 节）──────────────────────
+
+export interface DimRankRow {
+  dimensionId: number | null
+  label: string
+  revenue: number
+  cogs: number
+  grossProfit: number
+  grossMargin: number
+}
+
+export interface TrendRow {
+  periodCode: string
+  revenue: number
+  cogs: number
+  grossProfit: number
+  grossMargin: number
+}
+
+export interface CeoDashboard {
+  revenue: number
+  cogs: number
+  grossProfit: number
+  grossMargin: number
+  netProfit: number
+  cash: number
+  arOpen: number
+  apOpen: number
+  arOverdueCount: number
+  byChannel: DimRankRow[]
+  byProduct: DimRankRow[]
+  byCustomer: DimRankRow[]
+  bySalesRep: DimRankRow[]
+  trend: TrendRow[]
+}
+
+export interface SalesCustomerRow {
+  customerId: number
+  customerName: string
+  orderAmount: number
+}
+
+export interface SalesDashboard {
+  salesRepId: number
+  salesRepName: string
+  orderAmount: number
+  cogs: number
+  commissionBase: number
+  received: number
+  unreceived: number
+  collectionRate: number
+  customerCount: number
+  arInvoiceCount: number
+  customers: SalesCustomerRow[]
+  byProduct: DimRankRow[]
+}
+
+export interface SourceRow {
+  source: string
+  count: number
+  amount: number
+}
+
+export interface AccountantDashboard {
+  draftVoucherCount: number
+  draftVoucherAmount: number
+  currentPeriodCode: string
+  currentPeriodStatus: string
+  trialDebit: number
+  trialCredit: number
+  isBalanced: boolean
+  arOpen: number
+  arOpenCount: number
+  apOpen: number
+  apOpenCount: number
+  unmatchedBankCount: number
+  alerts: string[]
+  bySource: SourceRow[]
+}
+
+/** 当前用户的 FIN 角色（ceo / sales / accountant，空串表示无） */
+export async function getBiRole(): Promise<string> {
+  return unwrap(await http.get<ApiResponse<string>>('/bi/role'))
+}
+
+export async function getCeoDashboard(params?: { periodId?: number; organizationId?: number }): Promise<CeoDashboard> {
+  return unwrap(await http.get<ApiResponse<CeoDashboard>>('/bi/ceo', { params }))
+}
+
+/** 业务员看板：服务端强制按当前登录用户过滤，不接受传 salesRepId */
+export async function getSalesDashboard(params?: { periodId?: number }): Promise<SalesDashboard> {
+  return unwrap(await http.get<ApiResponse<SalesDashboard>>('/bi/sales', { params }))
+}
+
+export async function getAccountantDashboard(params?: { periodId?: number }): Promise<AccountantDashboard> {
+  return unwrap(await http.get<ApiResponse<AccountantDashboard>>('/bi/accountant', { params }))
+}
+
+// ── 成本核算（FIN_SYSTEM_PLAN.md 第 5 节）──────────────────────
+
+export interface CostObject {
+  objectId: number
+  objectCode: string
+  objectName: string
+  objectType: string
+  status: string
+}
+
+export interface ProductCost {
+  costId: number
+  objectId: number
+  objectCode: string
+  objectName: string
+  version: string
+  materialCost: number
+  laborCost: number
+  overheadCost: number
+  totalCost: number
+  price: number
+  grossMargin: number
+}
+
+export interface CostComponent {
+  componentId: number
+  costElement: string
+  refCode: string
+  refName: string
+  quantity: number
+  unitPrice: number
+  amount: number
+}
+
+export async function getCostObjects(): Promise<CostObject[]> {
+  return unwrap(await http.get<ApiResponse<CostObject[]>>('/cost/objects'))
+}
+
+export async function getProductCosts(): Promise<ProductCost[]> {
+  return unwrap(await http.get<ApiResponse<ProductCost[]>>('/cost/products'))
+}
+
+export async function getCostComponents(costId: number): Promise<CostComponent[]> {
+  return unwrap(await http.get<ApiResponse<CostComponent[]>>(`/cost/products/${costId}/components`))
+}
+
+export async function recalculateCosts(): Promise<{ updated: number }> {
+  return unwrap(await http.post<ApiResponse<{ updated: number }>>('/cost/recalculate'))
+}
