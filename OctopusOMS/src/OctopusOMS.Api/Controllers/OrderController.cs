@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OctopusCommon.Security;
 using OctopusCommon.Linking;
 using OctopusOMS.Api.Filters;
+using OctopusOMS.Api.Persistence;
 using OctopusOMS.Api.Services;
 
 namespace OctopusOMS.Api.Controllers;
@@ -10,9 +11,12 @@ namespace OctopusOMS.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/order")]
-public class OrderController(OrderService svc) : ControllerBase
+public class OrderController(OrderService svc, OmsPermissionService perm) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
+
+    /// <summary>服务端强制的数据范围：业务员仅本人，admin/租户管理员为 null（全量）。</summary>
+    private long? ScopeCreatedBy => perm.ScopedUserId();
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] long? shopId, [FromQuery] string? status,
@@ -22,7 +26,7 @@ public class OrderController(OrderService svc) : ControllerBase
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
         var (rows, total) = await svc.GetListAsync(shopId, status, pageNum, pageSize,
-            keyword, channelId, dateFrom, dateTo, orderType, createdBy);
+            keyword, channelId, dateFrom, dateTo, orderType, createdBy, ScopeCreatedBy);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 
@@ -30,8 +34,24 @@ public class OrderController(OrderService svc) : ControllerBase
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);
-        if (data == null) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        if (data == null || !InScope(data)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
         return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>越权判定：有数据范围时只允许本人订单，防业务员凭 ID 探测/操作他人订单。</summary>
+    private bool InScope(OmsOrder order)
+    {
+        var scope = ScopeCreatedBy;
+        return !scope.HasValue || order.CreatedBy == scope.Value;
+    }
+
+    /// <summary>写操作前置校验：订单不存在或超出本人数据范围时返回 404。</summary>
+    private async Task<bool> CanOperateAsync(long id)
+    {
+        var scope = ScopeCreatedBy;
+        if (!scope.HasValue) return true; // admin/租户管理员全量，省一次查询
+        var order = await svc.GetByIdAsync(id);
+        return order is not null && order.CreatedBy == scope.Value;
     }
 
     /// <summary>
@@ -42,7 +62,7 @@ public class OrderController(OrderService svc) : ControllerBase
     public async Task<IActionResult> GetFulfillment(long id)
     {
         var order = await svc.GetByIdAsync(id);
-        if (order is null) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        if (order is null || !InScope(order)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
 
         var links = new List<RelatedLink>();
         if (order.WmsOutboundOrderId.HasValue)
@@ -82,6 +102,7 @@ public class OrderController(OrderService svc) : ControllerBase
     [OperationLog("订单支付")]
     public async Task<IActionResult> Pay(long id, [FromBody] PayRequest req)
     {
+        if (!await CanOperateAsync(id)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
         var (data, error) = await svc.MarkPaidAsync(id, req.Amount);
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "已支付", data });
@@ -92,6 +113,7 @@ public class OrderController(OrderService svc) : ControllerBase
     [OperationLog("下推 WMS")]
     public async Task<IActionResult> PushWms(long id)
     {
+        if (!await CanOperateAsync(id)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
         var (data, error) = await svc.PushToWmsAsync(id);
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "已下推", data });
@@ -102,6 +124,7 @@ public class OrderController(OrderService svc) : ControllerBase
     [OperationLog("预售转正式")]
     public async Task<IActionResult> ActivatePresale(long id)
     {
+        if (!await CanOperateAsync(id)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
         var (data, error) = await svc.ActivatePresaleAsync(id);
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "预售已激活", data });
@@ -112,6 +135,7 @@ public class OrderController(OrderService svc) : ControllerBase
     [OperationLog("取消订单")]
     public async Task<IActionResult> Cancel(long id, [FromBody] CancelRequest req)
     {
+        if (!await CanOperateAsync(id)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
         var (data, error) = await svc.CancelAsync(id, req.Reason ?? "");
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "已取消", data });

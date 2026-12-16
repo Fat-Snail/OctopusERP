@@ -82,16 +82,17 @@
 | YE-18 | 订单管理多条件筛选 | `/orders` 支持关键字（订单号/平台单号/客户名/电话）、渠道、店铺、状态、订单类型、业务员（UMC ID）、下单日期范围，条件可叠加并正确分页 | ✅ | `OrderService.GetListAsync` + `OrderController.List` + `OrdersView.vue` + `api/index.ts` | S |
 | YE-19 | 角色化 BI 看板 | 总裁（营收/毛利/净利/现金/应收应付 + 渠道·产品·客户·业务员排行）、业务员（仅本人业绩与回款，服务端强制过滤）、会计（待过账/期间/试算平衡/异常预警）三视角；首页按角色分流 | ✅ SRC-08 补齐（规划见 FIN_SYSTEM_PLAN.md） | `BiService` + `BiController` + `fin_user_role` + 三个看板组件 + `HomeView` 角色分发 | L |
 | YE-20 | 成本核算 | 三款产品标准成本 = 直接材料(BOM 卷积) + 直接人工(工序工时) + 制造费用；成本可追溯到 BOM 物料与工序；出库自动结转 COGS | ✅ SRC-08 补齐（¥14.25 / ¥21.28 / ¥19.92） | `fin_cost_object` / `fin_product_cost` / `fin_cost_component` + `CostService` + `CostController` + `CostView.vue` | L |
+| YE-21 | OMS 订单数据范围（行级权限） | 李四(yiyi_sales)登录 OMS 仅见本人订单(CreatedBy=3)；admin/租户管理员全量；前端 createdBy 传参不可绕过；详情/履约/写操作越权返回 404 | ✅ | `OmsPermissionService.ScopedUserId` + `OrderService.GetListAsync(scopeCreatedBy)` + `OrderController` 统一收紧 | M |
 
-### 当前进度总览（截至 2026-12-16）
+### 当前进度总览（截至 2026-12-17）
 
 | 指标 | 数值 |
 |---|---|
-| 需求总数 | 20 项 |
-| ✅ 已实现 | **20 项（全部收口）** |
+| 需求总数 | 21 项 |
+| ✅ 已实现 | **21 项（全部收口）** |
 | ⬜ 待补 | 0 项 |
 | 已覆盖模块 | UMC / PLM / MES / WMS / CRM / OMS / FIN |
-| 本轮全量回归 | PLM 72 ｜ MES 169 ｜ WMS 495 ｜ OMS 110 ｜ FIN 93 全绿 |
+| 本轮全量回归 | PLM 72 ｜ MES 169 ｜ WMS 495 ｜ OMS 117 ｜ FIN 100 全绿 |
 | 数据落地点 | 各模块 `DbSeeder`（服务启动时幂等补种） |
 
 ---
@@ -124,9 +125,10 @@
 | 2026-12-16 | SRC-07 财务记账补齐（YE-13）：契约新增 FinanceDocs/FinancePeriods/金额 helper；FIN 种子补 2026-12+2027-01 期间、2 张应收（郭志业定金3万+应收3.4万、李百诚9,700）+ 收付款、5 张应付（3 closed+2 partial）+ 付款凭证，共 14 张平衡凭证按 SourceRef 幂等；新增 5 个种子测试 | `9402677` |
 | 2026-12-16 | SRC-08 角色化 BI + 成本核算（YE-19/20）：新建 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)；分录扩展 5 个业务维度列 + 存量库自愈（补表/补列）；3 张成本表 + 契约卷积口径（¥14.25/21.28/19.92）+ COGS 结转；`fin_user_role` 本地角色镜像 + 三类看板与首页角色分流；新增 13 个测试（成本/维度/COGS/角色/BI 数据隔离/自愈），FIN 全量 93 通过，前端 vue-tsc 与构建通过 | `3110948` |
 | 2026-12-16 | YE-11 生产流程 + YE-14 端到端校验（用户选择"按 Mock 补生产"）：契约新增 3 张工单 `WO-EY-*` + 12 道工序报工 + 完工入库 `IN-PRD-EY-*`（ID 段 9801+/9901+）+ 李百诚两张出库单 `OUT-LS-002/003` + 物料齐套 helper；采购追加 `PO-EY-006` 贴纸补料（盲盒 500 只需 1,010 张，首批仅 600 张）；MES 新增 `SeedChiChaoWanProduction`、WMS 新增 `SeedChiChaoWanProductionInbound` 并把销售出库改为按契约循环；新增 15 个测试（生产报工/时效指标/幂等/齐套/完工入库/出库覆盖/库存覆盖/端到端链路），MES 169 + WMS 495 + FIN 93 全绿 | `9f6a9b0` |
-| 2026-12-16 | FIN Phase 1 补漏：AR/AP 账龄分析与应付付款计划（`FIN_SYSTEM_PLAN.md` 差距矩阵标"Phase 1 补账龄"但实际漏做）。契约固定 4 档账龄桶与 5 档付款计划桶；新增 `AgingService` + `GET /api/ar/aging`、`GET /api/ap/aging`、`GET /api/ap/payment-plan`（复用 `ar:read`/`ap:read` 权限）；`ArApView.vue` 新增账龄分析页签；新增 5 个口径测试（桶边界/未结余额/逾期判定/closed 排除/付款计划分桶），FIN 全量 98 通过、vue-tsc 与构建通过 | 未提交（工作区，待确认） |
-| 2026-12-16 | 演示账号与权限：新建易尤集团租户管理员 `yiyi_admin`(UserId=510, RoleId=10, DataScope=2 挂 DeptId=500)——功能权限齐全（全菜单）但 RoleKey 非 admin、不拿通配；李四(UserId=3)追加 `yiyi_sales`(RoleId=11) 业务员角色，保留原 common+editor 不破坏既有语义；契约新增账号常量与管理员 FIN `ceo` 镜像；UMC `DbSeeder.SeedYiYouAccounts` 幂等落地；新增 5 个账号测试，UMC 325 + FIN 98 全绿 | 未提交（工作区，待确认） |
-| 2026-12-16 | 跨系统单点登出（见 [CROSS_SYSTEM_LOGOUT.md](CROSS_SYSTEM_LOGOUT.md)）：修复「退出 admin 换李四登录后子系统仍显示 admin」。通道 A 前端会话信号——UMC 读写 `umc_session_signal` cookie（host 共享跨端口），11 个子系统 oidcService 比对 signal 与 token.sub 不符即清本地会话；通道 B 服务端 back-channel——UMC 退出撤销全部 OIDC token + HMAC 签名通知 8 后端写撤销缓存，JWT 校验拒绝旧令牌。新增共享组件 3 个 + 各后端端点/注册 + 2 个测试文件；UMC 329 + FIN 100 + 其余 7 模块全绿，11 前端类型检查通过 | 未提交（工作区，待确认） |
+| 2026-12-16 | FIN Phase 1 补漏：AR/AP 账龄分析与应付付款计划（`FIN_SYSTEM_PLAN.md` 差距矩阵标"Phase 1 补账龄"但实际漏做）。契约固定 4 档账龄桶与 5 档付款计划桶；新增 `AgingService` + `GET /api/ar/aging`、`GET /api/ap/aging`、`GET /api/ap/payment-plan`（复用 `ar:read`/`ap:read` 权限）；`ArApView.vue` 新增账龄分析页签；新增 5 个口径测试（桶边界/未结余额/逾期判定/closed 排除/付款计划分桶），FIN 全量 98 通过、vue-tsc 与构建通过 | `7619ec7` |
+| 2026-12-16 | 演示账号与权限：新建易尤集团租户管理员 `yiyi_admin`(UserId=510, RoleId=10, DataScope=2 挂 DeptId=500)——功能权限齐全（全菜单）但 RoleKey 非 admin、不拿通配；李四(UserId=3)追加 `yiyi_sales`(RoleId=11) 业务员角色，保留原 common+editor 不破坏既有语义；契约新增账号常量与管理员 FIN `ceo` 镜像；UMC `DbSeeder.SeedYiYouAccounts` 幂等落地；新增 5 个账号测试，UMC 325 + FIN 98 全绿 | `7619ec7` |
+| 2026-12-16 | 跨系统单点登出（见 [CROSS_SYSTEM_LOGOUT.md](CROSS_SYSTEM_LOGOUT.md)）：修复「退出 admin 换李四登录后子系统仍显示 admin」。通道 A 前端会话信号——UMC 读写 `umc_session_signal` cookie（host 共享跨端口），11 个子系统 oidcService 比对 signal 与 token.sub 不符即清本地会话；通道 B 服务端 back-channel——UMC 退出撤销全部 OIDC token + HMAC 签名通知 8 后端写撤销缓存，JWT 校验拒绝旧令牌。新增共享组件 3 个 + 各后端端点/注册 + 2 个测试文件；UMC 329 + FIN 100 + 其余 7 模块全绿，11 前端类型检查通过 | `7619ec7` |
+| 2026-12-17 | OMS 订单数据范围（行级权限）：修复「李四登录 OMS 能看到全公司订单」。`OmsPermissionService.ScopedUserId()` 以 JWT 角色判定范围（admin/yiyi_admin 全量、`yiyi_sales` 仅本人、其余向后兼容），不依赖 UMC effective-policy（李四多角色按 Min() 会合并成"本部门"）；`OrderService.GetListAsync` 增 `scopeCreatedBy` 服务端强制过滤（覆盖前端 createdBy 传参）；`OrderController` 列表/详情/履约聚合/写操作（支付/下推/预售/取消）统一收紧，越权返回 404；测试工厂支持逗号分隔多角色以模拟真实李四(editor+yiyi_sales)；新增 7 个范围测试，OMS 全量 117 通过 | 待提交 |
 
 ---
 

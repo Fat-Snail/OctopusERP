@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using OctopusCommon.Seeding;
 using OctopusCommon.Security;
 
 namespace OctopusOMS.Api.Services;
@@ -56,4 +58,33 @@ public class OmsPermissionService(IHttpContextAccessor http)
         => OmsPermissions.PlatformRoleMap;
 
     protected override string[] FallbackPermissions => [];
+
+    /// <summary>
+    /// 当前请求强制的订单数据范围用户 ID（服务端事实源，不接受前端传参覆盖）。
+    /// 返回非 null 时，订单列表/详情/履约只允许 CreatedBy == 该值；null 表示全量。
+    ///
+    /// 判定口径（与 FIN 的 sales 视角对齐，见 BiController）：
+    /// - <c>admin</c> / <c>yiyi_admin</c>（集团租户管理员）→ 全量；
+    /// - <c>yiyi_sales</c>（易尤业务员，契约 DataScope=4 仅本人）→ 当前 sub，仅本人；
+    /// - 其余角色 → 全量（保持存量账号与既有测试行为不变）。
+    ///
+    /// 为何不读 UMC effective-policy：李四同时挂 common(4)+editor(3)+yiyi_sales(4)，
+    /// UMC 按 Min() 合并会得 3（本部门），放不到「仅本人」；而 OMS 订单无部门维度，
+    /// 故直接以显式的 yiyi_sales 角色判定，语义确定且不依赖跨系统调用。
+    /// </summary>
+    public long? ScopedUserId()
+    {
+        var principal = http.HttpContext?.User;
+        if (principal?.Identity?.IsAuthenticated != true) return null;
+
+        var roles = principal.FindAll("role").Select(c => c.Value)
+            .Concat(principal.FindAll(ClaimTypes.Role).Select(c => c.Value))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (roles.Contains("admin") || roles.Contains(DemoCompanyProfile.YiYouAdminRoleKey))
+            return null;
+        if (roles.Contains(DemoCompanyProfile.YiYouSalesRoleKey))
+            return ReadUserId(principal);
+        return null;
+    }
 }

@@ -77,8 +77,10 @@ public class OmsTestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> opt
         {
             new("sub", userIdStr),
             new("name", userIdStr == "1" ? "admin" : $"user{userIdStr}"),
-            new("role", role),
         };
+        // 支持逗号分隔多角色（如真实李四 = editor + yiyi_sales）；单角色行为保持不变
+        foreach (var r in role.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            claims.Add(new Claim("role", r));
         // 字段级权限测试：模拟 UMC JWT 里的 permission claim。
         foreach (var perm in Request.Headers["X-Test-Permission"])
             if (!string.IsNullOrWhiteSpace(perm)) claims.Add(new Claim("permission", perm));

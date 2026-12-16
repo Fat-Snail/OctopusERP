@@ -13,12 +13,14 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
     /// <summary>
     /// 订单列表多条件筛选。所有条件可叠加；keyword 覆盖订单号/平台单号/客户名/电话，
     /// 日期按自然日闭区间（含结束日全天），渠道通过店铺表间接过滤。
+    /// <paramref name="scopeCreatedBy"/> 为服务端强制的数据范围（非 null 时只返回该业务员订单），
+    /// 与前端传入的 <paramref name="createdBy"/> 取交集，且不受前端传参绕过。
     /// </summary>
     public async Task<(List<OmsOrder> rows, int total)> GetListAsync(
         long? shopId, string? status, int pageNum, int pageSize,
         string? keyword = null, long? channelId = null,
         DateTime? dateFrom = null, DateTime? dateTo = null,
-        string? orderType = null, long? createdBy = null)
+        string? orderType = null, long? createdBy = null, long? scopeCreatedBy = null)
     {
         var q = db.Orders.Include(x => x.Items).AsQueryable();
         if (shopId.HasValue) q = q.Where(x => x.ShopId == shopId.Value);
@@ -37,6 +39,8 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         if (dateTo.HasValue) q = q.Where(x => x.OrderDate < dateTo.Value.Date.AddDays(1));
         if (!string.IsNullOrEmpty(orderType)) q = q.Where(x => x.OrderType == orderType);
         if (createdBy.HasValue) q = q.Where(x => x.CreatedBy == createdBy.Value);
+        // 服务端强制数据范围：优先级高于前端 createdBy，业务员无法传入他人 ID 绕过
+        if (scopeCreatedBy.HasValue) q = q.Where(x => x.CreatedBy == scopeCreatedBy.Value);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.OrderDate).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(rows);
