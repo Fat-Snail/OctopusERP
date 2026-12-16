@@ -343,6 +343,45 @@ public static class DemoCompanyProfile
         Array.Find(Materials, m => m.Code == materialCode);
 
     // ================================================================
+    // 产品类型（ItemType）与半成品产品（PLM plm_product）
+    // ================================================================
+    /// <summary>
+    /// PLM 产品类型：成品 / 半成品。主流 ERP 把成品、半成品统一为"物料/产品"，
+    /// 靠类型字段区分，BOM 自关联（半成品既作子项又作父项），不拆成两张表。
+    /// </summary>
+    public static class ItemTypes
+    {
+        public const string Finished = "finished";       // 成品
+        public const string SemiFinished = "semi_finished"; // 半成品
+
+        public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
+            { Finished, SemiFinished };
+
+        public static bool IsValid(string? t) => !string.IsNullOrWhiteSpace(t) && All.Contains(t.Trim());
+    }
+
+    /// <summary>
+    /// 半成品产品：与 semi_finished 物料一一对应（SkuCode = MaterialCode，靠业务键关联）。
+    /// 幂等种子提升为 plm_product，使产品库同时能看到成品与半成品；物料表身份保留供采购/BOM 引用。
+    /// 半成品成本价取物料基准采购价，售价 0（不直接对外销售）。
+    /// </summary>
+    public sealed record SemiFinishedProductSpec(string SkuCode, string ProductName, string Unit, decimal CostPrice);
+
+    public static readonly SemiFinishedProductSpec[] SemiFinishedProducts =
+    [
+        new("MAT-EY-001", "盲盒公仔白胚（半成品）", "只", 8.0m),
+        new("MAT-EY-004", "霹雳赛车白胚（半成品）", "辆", 12.0m),
+        new("MAT-EY-007", "艾莎公主玩偶白胚（半成品）", "只", 12.0m),
+    ];
+
+    /// <summary>半成品产品固定 ProductId（9101+ 段，避开成品 9001-9003 与既有自增）。</summary>
+    public static long SemiFinishedProductIdFor(string skuCode)
+    {
+        var idx = Array.FindIndex(SemiFinishedProducts, p => p.SkuCode == skuCode);
+        return idx < 0 ? 0 : 9101 + idx;
+    }
+
+    // ================================================================
     // 成品 BOM 与工序（PLM ManufacturingVersion + BomItem + Operation）
     // ================================================================
     /// <summary>BOM 明细：(物料编码, 单机用量, 损耗率)。</summary>

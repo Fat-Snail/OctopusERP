@@ -146,6 +146,7 @@ public class PlmDbContext : DbContext
             e.ToTable("plm_product");
             e.HasKey(x => x.ProductId);
             e.Property(x => x.ProductName).HasMaxLength(300).IsRequired();
+            e.Property(x => x.ItemType).HasMaxLength(20).IsRequired().HasDefaultValue("finished");
             e.Property(x => x.Status).HasMaxLength(20).IsRequired();
             e.Property(x => x.MainImage).HasMaxLength(500);
             e.HasIndex(x => x.SourceId);

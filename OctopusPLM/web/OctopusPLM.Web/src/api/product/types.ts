@@ -64,6 +64,7 @@ export interface ProductResponse {
   categoryId: number
   categoryName: string
   productName: string
+  itemType: string
   description: string | null
   mainImage: string | null
   images: string[]
@@ -85,6 +86,7 @@ export interface ProductListRow {
   categoryName: string
   productName: string
   mainImage: string | null
+  itemType: string
   status: string
   statusLabel: string
   statusInt: number
@@ -106,6 +108,7 @@ export interface ProductListQuery {
   keyword?: string
   categoryId?: number
   status?: string
+  itemType?: string
   minPrice?: number
   maxPrice?: number
   createdFrom?: string

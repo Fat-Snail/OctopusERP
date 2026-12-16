@@ -23,6 +23,12 @@ public class Product
     /// <summary>来源渠道类目名称（冗余存储，方便溯源）</summary>
     public string? SourceCategoryName { get; set; }
 
+    /// <summary>
+    /// 产品类型：finished（成品）/ semi_finished（半成品）。默认 finished 向后兼容存量数据。
+    /// 主流 ERP 把成品、半成品统一为一种物料，靠类型字段区分，BOM 自关联。
+    /// </summary>
+    public string ItemType { get; set; } = "finished";
+
     /// <summary>draft / pending_review / approved / rejected / active / discontinued</summary>
     public string Status { get; set; } = "draft";
     public long CreatedBy { get; set; }

@@ -75,6 +75,7 @@ const stats = ref<ProductStatsResponse | null>(null);
 // ── Search state ──────────────────────────────────────────────────────────────
 const keyword = ref("");
 const statusFilter = ref("");
+const itemTypeFilter = ref("");
 const categoryFilter = ref<number | "">("");
 const minPriceFilter = ref<number | "">("");
 const maxPriceFilter = ref<number | "">("");
@@ -221,6 +222,16 @@ const statusOptions = [
   { value: "discontinued", label: "已下架" }
 ];
 
+const itemTypeOptions = [
+  { value: "", label: "全部类型" },
+  { value: "finished", label: "成品" },
+  { value: "semi_finished", label: "半成品" }
+];
+const itemTypeLabel: Record<string, string> = {
+  finished: "成品",
+  semi_finished: "半成品"
+};
+
 const sourceChannelLabel: Record<string, string> = {
   "1688": "1688",
   taobao: "淘宝",
@@ -234,13 +245,22 @@ const columns = columnHelper.columns([
   columnHelper.accessor("productName", {
     id: "productName",
     header: "商品名称",
-    cell: info =>
-      h(
-        "span",
-        { class: "text-[12px] font-medium text-foreground" },
-        info.getValue()
-      ),
-    size: 220,
+    cell: info => {
+      const r = info.row.original;
+      return h(
+        "div",
+        { class: "flex items-center gap-1.5" },
+        [
+          h("span", { class: "text-[12px] font-medium text-foreground" }, info.getValue()),
+          h(
+            BadgeVue,
+            { variant: r.itemType === "semi_finished" ? "warning" : "info", class: "text-[10px]" },
+            () => itemTypeLabel[r.itemType] ?? "成品"
+          )
+        ]
+      );
+    },
+    size: 240,
     enableHiding: false
   }),
   columnHelper.accessor("mainImage", {
@@ -579,6 +599,7 @@ async function loadData() {
       size: size.value,
       keyword: keyword.value || undefined,
       status: statusFilter.value || undefined,
+      itemType: itemTypeFilter.value || undefined,
       categoryId: categoryFilter.value || undefined,
       minPrice:
         minPriceFilter.value !== "" ? Number(minPriceFilter.value) : undefined,
@@ -605,6 +626,7 @@ function search() {
 function reset() {
   keyword.value = "";
   statusFilter.value = "";
+  itemTypeFilter.value = "";
   categoryFilter.value = "";
   minPriceFilter.value = "";
   maxPriceFilter.value = "";
@@ -921,6 +943,19 @@ onUnmounted(() => {
             :style="{ paddingLeft: cat.level * 12 + 'px' }"
           >
             {{ " ".repeat(cat.level * 2) }}{{ cat.name }}
+          </option>
+        </select>
+        <select
+          v-model="itemTypeFilter"
+          class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-3 text-[12px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          @change="search"
+        >
+          <option
+            v-for="opt in itemTypeOptions"
+            :key="opt.value"
+            :value="opt.value"
+          >
+            {{ opt.label }}
           </option>
         </select>
         <select

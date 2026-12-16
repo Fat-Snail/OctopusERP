@@ -25,6 +25,9 @@ public static class PlmDbSeeder
         // 易潮玩三款在售产品：幂等(以 SkuCode 为 marker)，存量库也能补种
         try { SeedChiChaoWanProducts(db); }
         catch (Exception ex) { Console.WriteLine($"[PlmDbSeeder] SeedChiChaoWanProducts 失败(已跳过): {ex.Message}"); }
+        // 易潮玩半成品产品 + 存量成品 ItemType 回填，存量库也能补种
+        try { SeedSemiFinishedProducts(db); }
+        catch (Exception ex) { Console.WriteLine($"[PlmDbSeeder] SeedSemiFinishedProducts 失败(已跳过): {ex.Message}"); }
         // 易潮玩 BOM：物料 + 已发布制造版本(BOM 明细 + 工序)，存量库也能补种
         try { SeedChiChaoWanManufacturing(db); }
         catch (Exception ex) { Console.WriteLine($"[PlmDbSeeder] SeedChiChaoWanManufacturing 失败(已跳过): {ex.Message}"); }
@@ -756,6 +759,7 @@ public static class PlmDbSeeder
                 Description = $"易潮玩在售产品·{p.Series}，型号 {p.SkuCode}",
                 Series = p.Series,
                 SourceChannel = "易潮玩",
+                ItemType = DemoCompanyProfile.ItemTypes.Finished,
                 Status = "active",
                 CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
                 CreatedAt = now,
@@ -776,6 +780,77 @@ public static class PlmDbSeeder
         }
         db.SaveChanges();
         Console.WriteLine($"[PlmDbSeeder] 易潮玩产品种子完成：{DemoCompanyProfile.Products.Length} 款（幂等）");
+    }
+
+    /// <summary>
+    /// 易潮玩半成品产品（契约 SemiFinishedProducts）+ 存量成品 ItemType 回填。
+    /// 半成品既是成品 BOM 的子项、又可当制造版本父项；SkuCode=MaterialCode 与物料表一一关联。
+    /// 幂等：按 SkuCode 判重，固定 ProductId 9101+ 被占用时回退自增。
+    /// </summary>
+    public static void SeedSemiFinishedProducts(PlmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // 1) 存量自愈：旧库新增 ItemType 列后默认为空，成品行回填 finished（避免产品列表类型缺失）
+        var finishedCodes = DemoCompanyProfile.Products.Select(p => p.SkuCode).ToHashSet();
+        var toBackfill = db.ProductSkus
+            .Where(s => finishedCodes.Contains(s.SkuCode))
+            .Select(s => s.ProductId).ToList();
+        if (toBackfill.Count > 0)
+        {
+            var products = db.Products.Where(p => toBackfill.Contains(p.ProductId)).ToList();
+            foreach (var p in products)
+                if (string.IsNullOrWhiteSpace(p.ItemType)) p.ItemType = DemoCompanyProfile.ItemTypes.Finished;
+        }
+
+        // 2) 半成品产品幂等播种
+        var cat = db.Categories.FirstOrDefault(c => c.Name == DemoCompanyProfile.ProductCategoryName);
+        if (cat == null)
+        {
+            cat = new Category
+            {
+                Name = DemoCompanyProfile.ProductCategoryName,
+                Path = "005", Level = 1, OrderNum = 5, Status = 1, CreateTime = now,
+            };
+            db.Categories.Add(cat);
+            db.SaveChanges();
+        }
+
+        foreach (var s in DemoCompanyProfile.SemiFinishedProducts)
+        {
+            if (db.ProductSkus.Any(x => x.SkuCode == s.SkuCode)) continue;
+
+            var fixedId = DemoCompanyProfile.SemiFinishedProductIdFor(s.SkuCode);
+            if (fixedId != 0 && db.Products.Any(x => x.ProductId == fixedId)) fixedId = 0;
+            var product = new Product
+            {
+                ProductId = fixedId,
+                CategoryId = cat.CategoryId,
+                ProductName = s.ProductName,
+                Description = $"易潮玩半成品·型号 {s.SkuCode}（关联物料 {s.SkuCode}）",
+                Series = "半成品",
+                SourceChannel = "易潮玩",
+                ItemType = DemoCompanyProfile.ItemTypes.SemiFinished,
+                Status = "active",
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.Products.Add(product);
+            db.SaveChanges();
+
+            db.ProductSkus.Add(new ProductSku
+            {
+                ProductId = product.ProductId,
+                SkuCode = s.SkuCode,
+                Price = 0,
+                CostPrice = s.CostPrice,
+                Stock = 0,
+                Status = 1,
+            });
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[PlmDbSeeder] 半成品产品种子完成：{DemoCompanyProfile.SemiFinishedProducts.Length} 款（幂等）");
     }
 
     /// <summary>

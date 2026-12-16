@@ -58,6 +58,8 @@ public class ProductResponse
     public long CategoryId { get; set; }
     public string CategoryName { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+    /// <summary>产品类型 finished / semi_finished</summary>
+    public string ItemType { get; set; } = "finished";
     public string? Description { get; set; }
     public string? MainImage { get; set; }
     public List<string> Images { get; set; } = new();
@@ -92,6 +94,8 @@ public class ProductListRow
     public string CategoryName { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
     public string? MainImage { get; set; }
+    /// <summary>产品类型 finished / semi_finished</summary>
+    public string ItemType { get; set; } = "finished";
     public string Status { get; set; } = string.Empty;
     public string StatusLabel { get; set; } = string.Empty;
     public int StatusInt { get; set; }

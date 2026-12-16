@@ -33,7 +33,7 @@
 | 完工入库单 InboundCode | `IN-PRD-EY-` | `IN-PRD-EY-001` | 固定 InboundId 9901+，与采购入库 `IN-EY-` 区分 |
 
 > **跨库固定 ID 段一览**（互不重叠，由 `ChiChaoWanEndToEndChainTests` 断言唯一性）：
-> PLM 产品 9001+ ｜ PLM 物料 9301+ ｜ MES 采购单 9401+ ｜ WMS 采购入库 9501+ ｜ OMS 订单 9601+ ｜
+> PLM 成品 9001+ ｜ PLM 半成品产品 9101+ ｜ PLM 物料 9301+ ｜ MES 采购单 9401+ ｜ WMS 采购入库 9501+ ｜ OMS 订单 9601+ ｜
 > WMS 销售出库 9701+ ｜ MES 工单 9801+ ｜ WMS 完工入库 9901+。
 
 > **幂等 marker**：组织=根节点名称"易尤集团"；渠道/店铺=ChannelCode / ShopCode；供应商=SupplierCode；客户=CustomerCode。存在即跳过，重启无副作用。
@@ -147,6 +147,22 @@
 | `MAT-EY-006` | 童趣系列贴纸 | sticker | 张 | 铜版纸不干胶 30×30mm | SUP-EY-005 |
 | `MAT-EY-007` | 艾莎公主玩偶白胚 | semi_finished | 只 | 毛绒填充 25cm | SUP-EY-003 |
 | `MAT-EY-008` | 玩偶开窗礼品盒 | packaging | 个 | 220×160×80mm | SUP-EY-002 |
+
+### 8.1.1 半成品产品（PLM `plm_product`，ID 段 9101+，2026-12-17 补）
+
+> 主流 ERP 把成品、半成品统一为"物料/产品"，靠 `ItemType` 字段区分，BOM 自关联——
+> 半成品既是成品 BOM 的子项，又能作为下层 BOM 的父项。为此把 3 种 `semi_finished` 白胚
+> 提升为 plm_product 的半成品产品，`SkuCode = MaterialCode` 与物料表一一关联；物料表身份保留供采购/BOM 引用。
+
+| 半成品产品 SKU(=物料编码) | 名称 | 单位 | 成本价 | ProductId | ItemType |
+|---|---|---|---|---|---|
+| `MAT-EY-001` | 盲盒公仔白胚（半成品） | 只 | ¥8.00 | 9101 | semi_finished |
+| `MAT-EY-004` | 霹雳赛车白胚（半成品） | 辆 | ¥12.00 | 9102 | semi_finished |
+| `MAT-EY-007` | 艾莎公主玩偶白胚（半成品） | 只 | ¥12.00 | 9103 | semi_finished |
+
+> 三款在售成品 `ItemType=finished`（9001-9003）。产品列表可按成品/半成品筛选，产品名带类型标签。
+> 半成品售价 0（不直接对外销售）。现有 BOM 仅一层（白胚为外购半成品，无下层 BOM），
+> 表结构已支持父项通用化——未来白胚转自制时直接给它挂制造版本即可，无需改表。
 
 ### 8.2 成品 BOM 与工序（PLM `plm_manufacturing_version` 等，版本 V1.0 / 状态 released）
 

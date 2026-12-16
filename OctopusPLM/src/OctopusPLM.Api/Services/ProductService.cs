@@ -27,12 +27,14 @@ public class ProductService
     public async Task<(List<ProductListRow> Rows, int Total)> GetListAsync(
         int page, int size, long? categoryId, string? keyword, string? status,
         decimal? minPrice = null, decimal? maxPrice = null,
-        DateTime? createdFrom = null, DateTime? createdTo = null)
+        DateTime? createdFrom = null, DateTime? createdTo = null, string? itemType = null)
     {
         var query = _db.Products.AsQueryable();
 
         if (categoryId.HasValue && categoryId > 0)
             query = query.Where(p => p.CategoryId == categoryId.Value);
+        if (!string.IsNullOrEmpty(itemType))
+            query = query.Where(p => p.ItemType == itemType);
         if (!string.IsNullOrEmpty(keyword))
             // SQLite 的 LIKE 对 ASCII 大小写不敏感；用 Contains 会被翻译成大小写敏感比较，
             // 导致「iphone」搜不到「iPhone 15 Pro」。搜索场景用 Like 更符合预期。
@@ -70,6 +72,7 @@ public class ProductService
             CategoryName = p.Category?.Name ?? "",
             ProductName = p.ProductName,
             MainImage = p.MainImage,
+            ItemType = p.ItemType,
             Status = p.Status,
             StatusLabel = StatusLabels.GetValueOrDefault(p.Status, p.Status),
             StatusInt = p.Status switch { "active" => 1, "draft" => 0, "pending_review" => 2, _ => 0 },
@@ -157,6 +160,7 @@ public class ProductService
             CategoryName = p.Category?.Name ?? "",
             ProductName = p.ProductName,
             MainImage = p.MainImage,
+            ItemType = p.ItemType,
             Status = p.Status,
             StatusLabel = StatusLabels.GetValueOrDefault(p.Status, p.Status),
             StatusInt = p.Status switch { "active" => 1, "draft" => 0, "pending_review" => 2, _ => 0 },
