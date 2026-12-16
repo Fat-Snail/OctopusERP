@@ -47,6 +47,8 @@ public static class MesDbSeeder
         SeedCompanyProfileSuppliers(db);
         // 易潮玩采购链：采购单(关联供应商) + 镜像 BOM 快照（幂等）
         SeedChiChaoWanPurchases(db);
+        // 易潮玩生产链：生产工单 + 工序报工（幂等，完工后由 WMS 完工入库回链）
+        SeedChiChaoWanProduction(db);
     }
 
     /// <summary>
@@ -175,6 +177,101 @@ public static class MesDbSeeder
         }
         db.SaveChanges();
         Console.WriteLine($"[MesDbSeeder] 易潮玩采购种子完成：{DemoCompanyProfile.Purchases.Length} 张 PO + {DemoCompanyProfile.Manufacturing.Length} 份 BOM 快照（幂等）");
+    }
+
+    /// <summary>
+    /// 易潮玩生产工单 + 工序报工（契约 ProductionOrders）：3 张 WO 对应三款成品，
+    /// 计划数量与 OMS 已成交订单一致（盲盒 500 只、霹雳赛车/艾莎玩偶各 100）。
+    /// 工序按契约 Manufacturing 的工艺路线展开，并写入报工结果（合格/不良/返工/停机/操作工）。
+    /// 幂等：以 WorkOrderCode（WO-EY-）判定；固定 WorkOrderId 9801+，WMS 完工入库单据此回链 MesWorkOrderId。
+    /// 各工序的起止时间按标准工时占比在工单实际周期内分摊，便于看板上观察工序推进。
+    /// </summary>
+    public static void SeedChiChaoWanProduction(MesDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var added = 0;
+
+        foreach (var spec in DemoCompanyProfile.ProductionOrders)
+        {
+            if (db.WorkOrders.Any(w => w.WorkOrderCode == spec.Code)) continue;
+
+            var mfg = Array.Find(DemoCompanyProfile.Manufacturing, m => m.SkuCode == spec.SkuCode);
+            if (mfg == null) continue; // 契约缺制造版本，跳过（下次启动补种）
+            var product = DemoCompanyProfile.RequireProduct(spec.SkuCode);
+
+            var workOrderId = DemoCompanyProfile.WorkOrderIdFor(spec.Code);
+            if (workOrderId != 0 && db.WorkOrders.Any(w => w.WorkOrderId == workOrderId)) workOrderId = 0;
+
+            var plannedStart = DateTime.Parse(spec.PlannedStart, CultureInfo.InvariantCulture);
+            var plannedEnd = DateTime.Parse(spec.PlannedEnd, CultureInfo.InvariantCulture);
+            var actualStart = DateTime.Parse(spec.ActualStart, CultureInfo.InvariantCulture);
+            var actualEnd = DateTime.Parse(spec.ActualEnd, CultureInfo.InvariantCulture);
+
+            var workOrder = new MesWorkOrder
+            {
+                WorkOrderId = workOrderId,
+                WorkOrderCode = spec.Code,
+                PlmProductId = DemoCompanyProfile.ProductIdFor(spec.SkuCode),
+                ProductName = product.ProductName,
+                Spec = $"{spec.SkuCode} · 制造版本 {mfg.Version}",
+                PlannedQty = spec.PlannedQty,
+                CompletedQty = spec.CompletedQty,
+                Unit = DemoCompanyProfile.ProductUnitFor(spec.SkuCode),
+                Status = spec.Status,
+                PlannedStart = plannedStart,
+                PlannedEnd = plannedEnd,
+                ActualStart = actualStart,
+                ActualEnd = actualEnd,
+                WorkshopName = spec.Workshop,
+                Remark = spec.Remark,
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+                // P12 时效指标：实际生产周期与排程偏差（正=逾期）
+                LeadTimeHr = Math.Round((actualEnd - actualStart).TotalHours, 2),
+                ScheduleVarianceHr = Math.Round((actualEnd - plannedEnd).TotalHours, 2),
+            };
+
+            var totalCycleSec = mfg.Operations.Sum(o => o.CycleSec);
+            var span = actualEnd - actualStart;
+            var elapsedSec = 0;
+            var step = 1;
+            foreach (var op in mfg.Operations)
+            {
+                var report = spec.Reports.FirstOrDefault(r => r.OperationCode == op.Code);
+                if (report == null) continue;
+
+                // 工序起止：按标准工时占比切分工单实际周期
+                var stepStart = actualStart.AddSeconds(span.TotalSeconds * elapsedSec / Math.Max(totalCycleSec, 1));
+                elapsedSec += op.CycleSec;
+                var stepEnd = actualStart.AddSeconds(span.TotalSeconds * elapsedSec / Math.Max(totalCycleSec, 1));
+
+                workOrder.Processes.Add(new MesWorkOrderProcess
+                {
+                    StepOrder = step++,
+                    ProcessName = op.Name,
+                    WorkCenter = DemoCompanyProfile.WorkCenterFor(op.Capability),
+                    Status = "completed",
+                    StartedAt = stepStart,
+                    FinishedAt = stepEnd,
+                    StandardCycleSec = op.CycleSec,
+                    ActualCycleSec = report.ActualCycleSec,
+                    QualifiedQty = report.QualifiedQty,
+                    DefectQty = report.DefectQty,
+                    ReworkQty = report.ReworkQty,
+                    OperatorName = report.OperatorName,
+                    DowntimeMinutes = report.DowntimeMinutes,
+                    DowntimeReason = report.DowntimeReason,
+                    Remark = $"报工：合格 {report.QualifiedQty} / 不良 {report.DefectQty} / 返工 {report.ReworkQty}",
+                });
+            }
+
+            db.WorkOrders.Add(workOrder);
+            added++;
+        }
+
+        if (added > 0) db.SaveChanges();
+        Console.WriteLine($"[MesDbSeeder] 易潮玩生产种子完成：{DemoCompanyProfile.ProductionOrders.Length} 张工单 + 工序报工（幂等）");
     }
 
     /// <summary>供应商门户询价/资质种子（幂等，以各表 Count==0 为 gate）。</summary>

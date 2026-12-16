@@ -33,8 +33,9 @@
 | SRC-06 | 2026-12-16 | "订单的筛选条件太少"；处理选择："全套筛选"（关键字 + 渠道 + 店铺 + 状态 + 订单类型 + 业务员 + 下单日期范围，条件叠加）。 | YE-18 |
 | SRC-07 | 2026-12-16 | "FIN 财务管理 没有这块数据"；处理选择："销售+采购全套 + 按真实业务日期补期间"。诊断同 SRC-05：数据从未进 FIN 库。 | YE-13 |
 | SRC-08 | 2026-12-16 | "FIN 还是太简单了，没有针对不同用户的 BI，譬如集团总裁的视角、业务员视角、会计人员的视角；帮我整理一副比较标准的 FIN 系统并列好各种开发细节"；处理选择：BI 维度底座用**分录扩展业务维度**；交付范围 = **规划文档 + 角色化 BI + 成本核算**。 | YE-19、YE-20 |
+| SRC-09 | 2026-12-16 | "继续"（在提交 SRC-08 之后）；处理选择：**"按 Mock 补生产（YE-11）"**，并连带完成端到端链路校验（YE-14）。 | YE-11、YE-14 |
 
-> 说明：SRC-01 中"产供销一条龙"为**总体目标**。产品、BOM、采购由 SRC-03 + SRC-04 补齐；国内/私域销售订单由 SRC-05 补齐（OMS 订单管理现可见）；财务记账由 SRC-07 补齐（凭证管理/应收应付现可见）；角色化 BI 与成本核算由 SRC-08 补齐（见 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)）。**仅生产流程细节（工序路线、委外）与端到端链路校验仍待补充**，见第 4 节。
+> 说明：SRC-01 中"产供销一条龙"为**总体目标**。产品、BOM、采购由 SRC-03 + SRC-04 补齐；国内/私域销售订单由 SRC-05 补齐（OMS 订单管理现可见）；财务记账由 SRC-07 补齐（凭证管理/应收应付可见）；角色化 BI 与成本核算由 SRC-08 补齐（见 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)）；生产流程（工单/报工/完工入库）与端到端链路校验由 SRC-09 补齐。**20 项需求已全部收口。**
 
 ---
 
@@ -74,10 +75,10 @@
 | YE-08 | 潮玩产品与 SKU 主数据 | PLM 有易潮玩产品/SKU（含名称、分类、渠道映射） | ✅ | `plm_product`、`plm_product_sku`、`plm_category` | M |
 | YE-09 | 产品 BOM / 物料清单 | PLM→MES 有可用 BOM（成品→包装/半成品/贴纸） | ✅ | `plm_material`、`plm_manufacturing_version`、`plm_manufacturing_bom_item`、`plm_manufacturing_operation`、`mes_product`、`mes_bom`、`mes_bom_item` | M |
 | YE-10 | 采购流程（供应商→采购单→入库） | 采购单关联易潮玩供应商，审批后生成 WMS 入库单 | ✅ | `mes_purchase_order`、`mes_purchase_item`、`wms_inbound_order`、`wms_inbound_item` | M |
-| YE-11 | 生产流程（生产单→工序→完工入库） | 生产单可按 BOM 领料、报工，完工生成入库单 | ⬜ 缺生产单/报工/完工入库数据（表与 `MesWorkOrderId` 关联字段均齐备） | `mes_production_order`、`mes_routing`、`mes_operation_task`、`mes_work_order` | L |
+| YE-11 | 生产流程（生产单→工序→完工入库） | 生产单可按 BOM 领料、报工，完工生成入库单 | ✅ 按 Mock 补齐：3 张工单 + 12 道工序报工 + 3 张完工入库（数量与成交订单一致）；物料齐套由契约测试守护 | `mes_work_order`、`mes_work_order_process`、`wms_inbound_order`（`MesWorkOrderId` 回链） | L |
 | YE-12 | 多渠道销售订单 | 各渠道店铺产生订单，SKU 映射到易潮玩产品 | ✅ 跨境 + 国内阿里店 / 企微私域订单均可见（SRC-05 补 3 张） | `oms_order`、`oms_order_item`、`oms_channel`、`oms_shop` | S |
 | YE-13 | 财务记账闭环 | 销售应收（郭志业定金3万/应收3.4万、李百诚月度9,700）、采购应付（5张PO）、凭证过账按业务键可追溯，借贷平衡 | ✅ SRC-07 补齐易潮玩全链（凭证管理/应收应付可见） | `FinDbSeeder.SeedLiSiFinance` + `fin_ar_invoice`/`fin_ap_invoice`/`fin_voucher`/`fin_voucher_entry` + 补 `fin_period` 2026-12/2027-01 | M |
-| YE-14 | 端到端链路校验 | 一条易潮玩订单从研发→采购→生产→入库→销售→发货→记账全链可查 | ⬜ | 扩展 `DemoScenarioCatalog`（新增易潮玩链路） | L |
+| YE-14 | 端到端链路校验 | 一条易潮玩订单从研发→采购→生产→入库→销售→发货→记账全链可查 | ✅ 契约级链路测试：跨模块固定 ID 唯一、业务时间线单调、订单↔生产↔出入库↔财务金额闭环 | `ChiChaoWanEndToEndChainTests`（WMS 测试项目）+ 各模块种子测试 | L |
 | YE-18 | 订单管理多条件筛选 | `/orders` 支持关键字（订单号/平台单号/客户名/电话）、渠道、店铺、状态、订单类型、业务员（UMC ID）、下单日期范围，条件可叠加并正确分页 | ✅ | `OrderService.GetListAsync` + `OrderController.List` + `OrdersView.vue` + `api/index.ts` | S |
 | YE-19 | 角色化 BI 看板 | 总裁（营收/毛利/净利/现金/应收应付 + 渠道·产品·客户·业务员排行）、业务员（仅本人业绩与回款，服务端强制过滤）、会计（待过账/期间/试算平衡/异常预警）三视角；首页按角色分流 | ✅ SRC-08 补齐（规划见 FIN_SYSTEM_PLAN.md） | `BiService` + `BiController` + `fin_user_role` + 三个看板组件 + `HomeView` 角色分发 | L |
 | YE-20 | 成本核算 | 三款产品标准成本 = 直接材料(BOM 卷积) + 直接人工(工序工时) + 制造费用；成本可追溯到 BOM 物料与工序；出库自动结转 COGS | ✅ SRC-08 补齐（¥14.25 / ¥21.28 / ¥19.92） | `fin_cost_object` / `fin_product_cost` / `fin_cost_component` + `CostService` + `CostController` + `CostView.vue` | L |
@@ -87,27 +88,25 @@
 | 指标 | 数值 |
 |---|---|
 | 需求总数 | 20 项 |
-| ✅ 已实现 | 18 项（YE-01～10、YE-12/13、YE-15～20） |
-| ⬜ 待补 | 2 项（YE-11 生产流程、YE-14 端到端链路校验） |
+| ✅ 已实现 | **20 项（全部收口）** |
+| ⬜ 待补 | 0 项 |
 | 已覆盖模块 | UMC / PLM / MES / WMS / CRM / OMS / FIN |
-| 本轮全量回归 | PLM 72 ｜ MES 164 ｜ WMS 485 ｜ OMS 110 ｜ FIN 93 全绿 |
+| 本轮全量回归 | PLM 72 ｜ MES 169 ｜ WMS 495 ｜ OMS 110 ｜ FIN 93 全绿 |
 | 数据落地点 | 各模块 `DbSeeder`（服务启动时幂等补种） |
 
 ---
 
 ## 4. 待用户补充的业务资料
 
-第三批需求中 **YE-08/09/10（产品、BOM、采购）已按 SRC-04 用合理 Mock 补齐，YE-12（国内/私域销售订单）已按 SRC-05 补齐，YE-13（财务记账）已按 SRC-07 补齐**；其余仍**卡在资料**而非系统能力。请按以下顺序补充（想到哪说到哪，不必一次齐全）：
+**20 项需求已全部按合理 Mock 收口**（YE-11 生产、YE-14 端到端校验于 2026-12-16 补齐），目前**无阻塞项**。以下资料若后续提供，可直接替换对应 Mock 值（均在 `DemoCompanyProfile.cs` 单一契约内，改一处全模块生效）：
 
 1. ~~卖什么：1～3 款潮玩产品/SKU 名称、大致售价~~ ✅ 已由 SRC-03 落地（YE-15）。
 2. ~~BOM 结构：成品由哪些包装/半成品/贴纸组成，各用量多少~~ ✅ 已由 SRC-04 合理 Mock（YE-09，见 DEMO_COMPANY_PROFILE 第 8 节）。
-3. ~~采购：向哪些已录供应商采购什么、数量、单价~~ ✅ 已由 SRC-04 合理 Mock（YE-10，5 张 PO 共 ¥19,960）。
-4. **生产**：是否自有生产、工序有哪些（如注塑→上色→组装→包装）、有无委外。
-   - 需要的资料：① 自有生产还是委外；② 工序路线（工序名/顺序/工时）；③ 生产单号/数量/计划日期；④ 报工与完工入库节点。
-   - 现状：BOM 内已带 4 道工序（成型→表面处理→组装→包装）作为 Mock，**尚无生产单/报工/完工入库数据**（YE-11）。若按 Mock 直接补，说一句"按 Mock 补生产"即可。
+3. ~~采购：向哪些已录供应商采购什么、数量、单价~~ ✅ 已由 SRC-04 合理 Mock（YE-10，6 张 PO 共 ¥20,140，含贴纸追加备料 PO-EY-006）。
+4. ~~生产：是否自有生产、工序有哪些、有无委外~~ ✅ 已按 Mock 补齐（YE-11：自有生产、4 道工序、无委外；3 张工单 + 12 道报工 + 3 张完工入库）。**可替换项**：车间名称、工序工时、报工不良率、操作工姓名、计划/实际日期。
 5. ~~关键数字：订单数量、金额、日期~~ ✅ 三笔业务数字已落地；月度订单数量（100 只/SKU）为合理 Mock，可随时改。
-6. ~~结算方式/财务记账~~ ✅ 已由 SRC-07 合理 Mock（YE-13：定金/应收/应付/付款凭证，日期按真实业务时间线；5 张 PO 中 3 全付 + 2 部分付演示 closed/partial）。
-7. **端到端链路校验（YE-14）**：不单独缺资料，待 YE-11 生产数据补齐后，即可一次性串通"研发→采购→生产→入库→销售→发货→记账"全链校验。
+6. ~~结算方式/财务记账~~ ✅ 已由 SRC-07 合理 Mock（YE-13：定金/应收/应付/付款凭证；6 张 PO 中 4 全付 + 2 部分付演示 closed/partial）。
+7. ~~端到端链路校验（YE-14）~~ ✅ 已由契约级链路测试守护（跨库 ID 唯一 / 时间线单调 / 数量金额闭环），数据变更若破坏链路会直接测试失败。
 
 ---
 
@@ -123,7 +122,8 @@
 | 2026-12-16 | SRC-05 销售订单补齐（YE-12）：契约新增企微私域店 + 3 张 `EY-LS-*` 订单（回链 CRM 合同/PLM 产品）+ WMS `OUT-LS-001` 待出库单；新增 2 个种子测试文件 | `0f31d6c` |
 | 2026-12-16 | SRC-06 订单多条件筛选（YE-18）：后端 7 参数叠加过滤（关键字/渠道/店铺/状态/类型/业务员/日期闭区间）+ 前端渠道-店铺级联与重置；新增 5 个 HTTP 层筛选测试，vue-tsc 通过 | `0f31d6c` |
 | 2026-12-16 | SRC-07 财务记账补齐（YE-13）：契约新增 FinanceDocs/FinancePeriods/金额 helper；FIN 种子补 2026-12+2027-01 期间、2 张应收（郭志业定金3万+应收3.4万、李百诚9,700）+ 收付款、5 张应付（3 closed+2 partial）+ 付款凭证，共 14 张平衡凭证按 SourceRef 幂等；新增 5 个种子测试 | `9402677` |
-| 2026-12-16 | SRC-08 角色化 BI + 成本核算（YE-19/20）：新建 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)；分录扩展 5 个业务维度列 + 存量库自愈（补表/补列）；3 张成本表 + 契约卷积口径（¥14.25/21.28/19.92）+ COGS 结转；`fin_user_role` 本地角色镜像 + 三类看板与首页角色分流；新增 13 个测试（成本/维度/COGS/角色/BI 数据隔离/自愈），FIN 全量 93 通过，前端 vue-tsc 与构建通过 | 未提交（工作区，待确认） |
+| 2026-12-16 | SRC-08 角色化 BI + 成本核算（YE-19/20）：新建 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)；分录扩展 5 个业务维度列 + 存量库自愈（补表/补列）；3 张成本表 + 契约卷积口径（¥14.25/21.28/19.92）+ COGS 结转；`fin_user_role` 本地角色镜像 + 三类看板与首页角色分流；新增 13 个测试（成本/维度/COGS/角色/BI 数据隔离/自愈），FIN 全量 93 通过，前端 vue-tsc 与构建通过 | `3110948` |
+| 2026-12-16 | YE-11 生产流程 + YE-14 端到端校验（用户选择"按 Mock 补生产"）：契约新增 3 张工单 `WO-EY-*` + 12 道工序报工 + 完工入库 `IN-PRD-EY-*`（ID 段 9801+/9901+）+ 李百诚两张出库单 `OUT-LS-002/003` + 物料齐套 helper；采购追加 `PO-EY-006` 贴纸补料（盲盒 500 只需 1,010 张，首批仅 600 张）；MES 新增 `SeedChiChaoWanProduction`、WMS 新增 `SeedChiChaoWanProductionInbound` 并把销售出库改为按契约循环；新增 15 个测试（生产报工/时效指标/幂等/齐套/完工入库/出库覆盖/库存覆盖/端到端链路），MES 169 + WMS 495 + FIN 93 全绿 | 未提交（工作区，待确认） |
 
 ---
 
@@ -150,19 +150,19 @@
 | 2 | `plm_material` / `plm_manufacturing_version` / `plm_manufacturing_bom_item` / `plm_manufacturing_operation` | PLM | ✅ 补数据（8 物料 + 3 版本 + BOM/工序） | SRC-04 Mock | S |
 | 3 | `mes_product` / `mes_bom` / `mes_bom_item` | MES | ✅ 补数据（MES 侧 BOM 快照，ProductCode=SkuCode） | 同上 | S |
 | 4 | `mes_supplier` | MES | 已加 `Category`，补关联（供应商↔品类） | 无需新增 | — |
-| 5 | `mes_purchase_order` / `mes_purchase_item` | MES | ✅ 补数据（5 张 PO→供应商→入库单） | SRC-04 Mock | S |
-| 6 | `mes_production_order` / `mes_routing` / `mes_operation_task` / `mes_work_order` | MES | ⬜ 补数据（生产单+工序，YE-11） | 工序流程 | M |
-| 7 | `wms_inbound_order` / `wms_inbound_item` | WMS | ✅ 补数据（5 张采购入库）；生产入库随 6 派生 | 随 5、6 派生 | S |
+| 5 | `mes_purchase_order` / `mes_purchase_item` | MES | ✅ 补数据（6 张 PO→供应商→入库单） | SRC-04 Mock + 生产齐套追加 | S |
+| 6 | `mes_work_order` / `mes_work_order_process` | MES | ✅ 补数据（3 张工单 + 12 道工序报工，YE-11） | 工序流程（Mock） | M |
+| 7 | `wms_inbound_order` / `wms_inbound_item` | WMS | ✅ 补数据（6 张采购入库 + 3 张完工入库） | 随 5、6 派生 | S |
 | 8 | `oms_sku_mapping` | OMS | ✅ 补数据（平台 SKU→PLM SKU，已有 13 条） | 各平台 SKU | S |
 | 9 | `oms_order` / `oms_order_item` | OMS | ✅ 补数据（3 张 `EY-LS-*` 订单，回链 CRM 合同） | SRC-03 数字 + SRC-05 Mock | S |
-| 10 | `wms_outbound_order` / `wms_outbound_item` | WMS | ✅ 补数据（郭志业 `OUT-LS-001` 待出库） | 随 9 派生 | S |
-| 11 | `fin_ar_invoice` / `fin_ap_invoice` / `fin_voucher` / `fin_voucher_entry` / `fin_ar_receipt` / `fin_ap_payment` / `fin_period` | FIN | ✅ 补数据（2 应收 + 5 应付 + 14 平衡凭证；补 2026-12/2027-01 期间） | SRC-07 Mock | S |
-| 12 | `DemoScenarioCatalog.cs` | Common | ⬜ 扩展契约（新增易潮玩完整链路 + 派生单号，YE-14） | 待 YE-11 完成后 | M |
+| 10 | `wms_outbound_order` / `wms_outbound_item` | WMS | ✅ 补数据（`OUT-LS-001/002/003` 三张待出库） | 随 9 派生 | S |
+| 11 | `fin_ar_invoice` / `fin_ap_invoice` / `fin_voucher` / `fin_voucher_entry` / `fin_ar_receipt` / `fin_ap_payment` / `fin_period` | FIN | ✅ 补数据（2 应收 + 6 应付 + 16 平衡凭证；补 2026-12/2027-01 期间） | SRC-07 Mock | S |
+| 12 | `DemoCompanyProfile.cs`（生产链路 + 端到端校验） | Common | ✅ 扩展契约（工单/报工/完工入库/出库 + 齐套 helper + 链路测试，YE-14） | Mock | M |
 | 13 | `fin_voucher_entry`（+5 维度列） | FIN | ✅ **加 5 列** `CustomerId`/`SalesRepId`/`ProductId`/`ChannelId`/`ContractId` + 存量库自愈 + 维度回填 | SRC-08 | M |
 | 14 | `fin_cost_object` / `fin_product_cost` / `fin_cost_component` | FIN | ✅ **新建 3 表** + 卷积服务 + 成本页 | SRC-08 | L |
 | 15 | `fin_user_role` | FIN | ✅ **新建表**（本地角色镜像）+ 权限接入 `GetLocalRolesAsync` | SRC-08 | S |
 
-**第三批进度**：15 组表改动中 **13 组已完成、2 组待补**（#6 生产数据、#12 契约扩展）。前 12 组为纯幂等补数据；SRC-08 起引入 **5 处加列 + 4 张新表**（业务维度、成本核算、角色镜像），并配套存量库自愈。剩余工作量集中在 YE-11 生产资料与 YE-14 端到端校验。
+**第三批进度**：15 组表改动 **全部完成**。前 12 组为纯幂等补数据；SRC-08 起引入 **5 处加列 + 4 张新表**（业务维度、成本核算、角色镜像），并配套存量库自愈；YE-11/14 补齐生产工单、报工、完工入库与端到端链路测试。**20 项需求全部收口，无待补项。**
 
 ### C. 明确不需要改的表
 
@@ -176,4 +176,4 @@
 
 每完成一条需求，更新本文件的"状态"列与"变更记录"表（含提交号），并在 `.workbuddy/memory/YYYY-MM-DD.md` 追加工作日志。数据与业务键的变更须同步到 [DEMO_COMPANY_PROFILE.md](DEMO_COMPANY_PROFILE.md) 与 `DemoCompanyProfile.cs`，保持单一真相源。
 
-**生效方式**：所有演示数据由各模块 `DbSeeder` 在服务启动时幂等落地（业务键判重，重复启动不产生脏数据）；新增种子后需**重启对应服务**才能在页面看到。本次财务批次对应 FIN 服务；此前 OMS/WMS/PLM/MES 批次同理。
+**生效方式**：所有演示数据由各模块 `DbSeeder` 在服务启动时幂等落地（业务键判重，重复启动不产生脏数据）；新增种子后需**重启对应服务**才能在页面看到。本次财务批次对应 FIN 服务；此前 OMS/WMS/PLM/MES 批次同理；生产批次对应 **MES + WMS** 两个服务（工单/报工在 MES，完工入库与新增出库单在 WMS）。

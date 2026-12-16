@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Seeding;
 
@@ -58,8 +59,11 @@ public static class WmsDbSeeder
         // 易潮玩采购入库：5 张 IN-EY-*，MesPurchaseOrderId 回链 MES 采购单（幂等）。
         SeedChiChaoWanInbound(db);
         db.SaveChanges();
-        // 李四郭志业定制单销售出库：OUT-LS-001，回链 OMS 订单 + CRM 合同（幂等）。
+        // 李四销售出库：OUT-LS-001/002/003，回链 OMS 订单 + CRM 合同（幂等）。
         SeedLiSiOutbound(db);
+        db.SaveChanges();
+        // 易潮玩完工入库：IN-PRD-EY-*，MesWorkOrderId 回链 MES 生产工单（幂等）。
+        SeedChiChaoWanProductionInbound(db);
         db.SaveChanges();
         // 阶段 2：存量库回填——把主表已有的跨境字段补进外挂表（幂等，不覆盖已镜像记录）。
         BackfillOutboundCustomsInfo(db);
@@ -126,53 +130,112 @@ public static class WmsDbSeeder
     }
 
     /// <summary>
-    /// 李四郭志业定制单的销售出库单（500 只鸣潮联名盲盒，计划 2027-01-21 出库）。
-    /// 幂等：按 OutboundCode（OUT-LS-001）判定；固定 OutboundId 9701，被占用时回退自增。
-    /// 跨库关联：OmsOrderId = OrderIdFor(EY-LS-CUSTOM-001)、CrmContractId = CrmContractIdFor(HT-LS-001)。
-    /// 状态 pending + ShippedAt 为空，表示尚未出库（与 2027-01-21 的计划日期一致）。
+    /// 李四三张成交订单的销售出库单（契约 SalesOutbounds）：
+    /// 郭志业定制盲盒 500 只（2027-01-21）、李百诚月度霹雳赛车/艾莎玩偶各 100 只（2027-01-16）。
+    /// 幂等：按 OutboundCode（OUT-LS-）判定；固定 OutboundId 9701+，被占用时回退自增。
+    /// 跨库关联：OmsOrderId = OrderIdFor(平台单号)、CrmContractId = CrmContractIdFor(合同号)。
+    /// 状态 pending + ShippedAt 为空，表示尚未发货（与完工入库后的 2027-01 发货计划一致）。
     /// </summary>
     public static void SeedLiSiOutbound(WmsDbContext db)
     {
-        if (db.OutboundOrders.Any(o => o.OutboundCode == DemoCompanyProfile.LiSiOutboundCode)) return;
-
         var warehouse = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == DemoCompanyProfile.LiSiOutboundWarehouseCode)
                         ?? db.Warehouses.FirstOrDefault();
         if (warehouse == null) return; // 仓库种子未落地，跳过（下次启动补种）
 
-        var outboundId = DemoCompanyProfile.LiSiOutboundId;
-        if (db.OutboundOrders.Any(o => o.OutboundId == outboundId)) outboundId = 0;
+        foreach (var ob in DemoCompanyProfile.SalesOutbounds)
+        {
+            if (db.OutboundOrders.Any(o => o.OutboundCode == ob.Code)) continue;
 
-        var spec = DemoCompanyProfile.LiSiOrders[0];
-        var prod = DemoCompanyProfile.RequireProduct(spec.SkuCode);
-        var outbound = new WmsOutboundOrder
-        {
-            OutboundId = outboundId,
-            OutboundCode = DemoCompanyProfile.LiSiOutboundCode,
-            OutboundType = "sales",
-            WarehouseId = warehouse.WarehouseId,
-            CrmContractId = DemoCompanyProfile.CrmContractIdFor(spec.ContractCode),
-            OmsOrderId = DemoCompanyProfile.OrderIdFor(spec.ExternalOrderNo),
-            PlatformOrderNo = spec.ExternalOrderNo,
-            Status = "pending",
-            Recipient = "郭志业 / 淘乐乐淘宝店铺",
-            ShipAddress = "浙江省金华市义乌市福田街道国际商贸城 2 区",
-            Remark = $"鸣潮·凡人联名盲盒定制 500 只；定金 3 万已收，计划 {DemoCompanyProfile.LiSiOutboundPlanDate} 出库",
-            CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
-            CreatedAt = DateTime.UtcNow,
-        };
-        outbound.Items.Add(new WmsOutboundItem
-        {
-            PlmProductId = DemoCompanyProfile.ProductIdFor(spec.SkuCode),
-            SkuCode = spec.SkuCode,
-            ProductName = prod.ProductName,
-            Spec = prod.Series,
-            Unit = "只",
-            RequestedQty = spec.Quantity,
-            ShippedQty = 0m,
-        });
-        db.OutboundOrders.Add(outbound);
+            var orderSpec = DemoCompanyProfile.LiSiOrders.FirstOrDefault(o => o.ExternalOrderNo == ob.ExternalOrderNo);
+            if (orderSpec == null) continue; // 契约缺订单定义，跳过
+
+            var outboundId = ob.Id;
+            if (db.OutboundOrders.Any(o => o.OutboundId == outboundId)) outboundId = 0;
+
+            var prod = DemoCompanyProfile.RequireProduct(orderSpec.SkuCode);
+            var outbound = new WmsOutboundOrder
+            {
+                OutboundId = outboundId,
+                OutboundCode = ob.Code,
+                OutboundType = "sales",
+                WarehouseId = warehouse.WarehouseId,
+                CrmContractId = DemoCompanyProfile.CrmContractIdFor(orderSpec.ContractCode),
+                OmsOrderId = DemoCompanyProfile.OrderIdFor(orderSpec.ExternalOrderNo),
+                PlatformOrderNo = orderSpec.ExternalOrderNo,
+                Status = "pending",
+                Recipient = ob.Recipient,
+                ShipAddress = ob.ShipAddress,
+                Remark = $"{orderSpec.Remark}；计划 {ob.PlanDate} 出库",
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = DateTime.UtcNow,
+            };
+            outbound.Items.Add(new WmsOutboundItem
+            {
+                PlmProductId = DemoCompanyProfile.ProductIdFor(orderSpec.SkuCode),
+                SkuCode = orderSpec.SkuCode,
+                ProductName = prod.ProductName,
+                Spec = prod.Series,
+                Unit = DemoCompanyProfile.ProductUnitFor(orderSpec.SkuCode),
+                RequestedQty = orderSpec.Quantity,
+                ShippedQty = 0m,
+            });
+            db.OutboundOrders.Add(outbound);
+        }
         db.SaveChanges();
-        Console.WriteLine($"[WmsDbSeeder] 李四销售出库种子完成：{DemoCompanyProfile.LiSiOutboundCode}（幂等）");
+        Console.WriteLine($"[WmsDbSeeder] 李四销售出库种子完成：{DemoCompanyProfile.SalesOutbounds.Length} 张（幂等）");
+    }
+
+    /// <summary>
+    /// 易潮玩完工入库（契约 ProductionOrders）：每张 completed 工单一张生产入库单。
+    /// 幂等：以 InboundCode（IN-PRD-EY-）判定；固定 InboundId 9901+，MesWorkOrderId 9801+ 与 MES 跨库对齐。
+    /// 仓库用成品仓 WH-001；ReceivedQty = 工单完工数，入库时间取工单实际完工日。
+    /// </summary>
+    public static void SeedChiChaoWanProductionInbound(WmsDbContext db)
+    {
+        var warehouse = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == DemoCompanyProfile.FinishedGoodsWarehouseCode)
+                        ?? db.Warehouses.FirstOrDefault();
+        if (warehouse == null) return; // 仓库种子未落地，跳过（下次启动补种）
+
+        foreach (var wo in DemoCompanyProfile.ProductionOrders)
+        {
+            if (wo.Status != "completed") continue;
+            var inboundCode = DemoCompanyProfile.ProductionInboundCodeFor(wo.Code);
+            if (db.InboundOrders.Any(i => i.InboundCode == inboundCode)) continue;
+
+            var inboundId = DemoCompanyProfile.ProductionInboundIdFor(wo.Code);
+            if (inboundId != 0 && db.InboundOrders.Any(i => i.InboundId == inboundId)) inboundId = 0;
+
+            var product = DemoCompanyProfile.RequireProduct(wo.SkuCode);
+            var completedAt = DateTime.Parse(wo.ActualEnd, CultureInfo.InvariantCulture);
+
+            var inbound = new WmsInboundOrder
+            {
+                InboundId = inboundId,
+                InboundCode = inboundCode,
+                InboundType = "production",
+                WarehouseId = warehouse.WarehouseId,
+                MesWorkOrderId = DemoCompanyProfile.WorkOrderIdFor(wo.Code),
+                Status = "completed",
+                Supplier = wo.Workshop,
+                Remark = $"易潮玩完工入库·对应工单 {wo.Code}",
+                CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                CreatedAt = completedAt,
+                ReceivedAt = completedAt,
+            };
+            inbound.Items.Add(new WmsInboundItem
+            {
+                PlmProductId = DemoCompanyProfile.ProductIdFor(wo.SkuCode),
+                ProductName = product.ProductName,
+                Spec = $"{wo.SkuCode} · {product.Series}",
+                Unit = DemoCompanyProfile.ProductUnitFor(wo.SkuCode),
+                ExpectedQty = wo.PlannedQty,
+                ReceivedQty = wo.CompletedQty,
+                LocationId = null,
+            });
+            db.InboundOrders.Add(inbound);
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[WmsDbSeeder] 易潮玩完工入库种子完成：{DemoCompanyProfile.ProductionOrders.Length} 张（幂等）");
     }
 
     /// <summary>

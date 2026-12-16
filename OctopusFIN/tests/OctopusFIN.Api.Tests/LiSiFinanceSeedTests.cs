@@ -55,10 +55,10 @@ public class LiSiFinanceSeedTests
     }
 
     [Fact]
-    public void PurchaseAp_FiveInvoices_AreLinkedToMesPurchaseOrders()
+    public void PurchaseAp_AllInvoices_AreLinkedToMesPurchaseOrders()
     {
         using var db = NewDb();
-        db.ApInvoices.Should().HaveCount(5);
+        db.ApInvoices.Should().HaveCount(DemoCompanyProfile.Purchases.Length);
         foreach (var po in DemoCompanyProfile.Purchases)
         {
             var ap = db.ApInvoices.Single(i => i.MesPurchaseOrderId == DemoCompanyProfile.PurchaseIdFor(po.Code));
@@ -66,8 +66,9 @@ public class LiSiFinanceSeedTests
             ap.InvoiceNo.Should().Be(DemoCompanyProfile.ApInvoiceNoFor(po.Code));
             db.ApPayments.Should().ContainSingle(p => p.InvoiceId == ap.InvoiceId);
         }
+        // 3 张全额付款（PO-EY-003/005 为部分付款）演示 closed / partial 两种状态
         db.ApInvoices.Count(i => i.Status == "partial").Should().Be(2);
-        db.ApInvoices.Count(i => i.Status == "closed").Should().Be(3);
+        db.ApInvoices.Count(i => i.Status == "closed").Should().Be(DemoCompanyProfile.Purchases.Length - 2);
     }
 
     [Fact]
@@ -86,8 +87,8 @@ public class LiSiFinanceSeedTests
             v.TotalDebit.Should().BeGreaterThan(0);
             v.Status.Should().Be("posted");
         }
-        // 2 应收 + 2 收款 + 5 应付入库 + 5 付款 = 14
-        lsVouchers.Should().HaveCount(14);
+        // 2 应收 + 2 收款 + N 应付入库 + N 付款（每张采购单一对凭证）
+        lsVouchers.Should().HaveCount(4 + DemoCompanyProfile.Purchases.Length * 2);
     }
 
     [Fact]

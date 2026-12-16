@@ -205,6 +205,13 @@ public static class DemoCompanyProfile
     public static (string SkuCode, string ProductName, string Series, decimal Price, decimal Cost) RequireProduct(string skuCode) =>
         Array.Find(Products, p => p.SkuCode == skuCode);
 
+    /// <summary>成品计量单位（工单/出入库共用）。</summary>
+    public static string ProductUnitFor(string skuCode) => skuCode switch
+    {
+        "TQ-ETWJ-QC-044-1" => "辆", // 霹雳赛车
+        _ => "只",
+    };
+
     /// <summary>
     /// 三款产品固定 ProductId（跨库关联用）。PLM 播种时显式写入此 ID，
     /// CRM 合同明细 PlmProductId 直接引用（CRM 与 PLM 是不同数据库，无法本地查询）。
@@ -364,7 +371,10 @@ public static class DemoCompanyProfile
     /// <summary>入库单号前缀（独立段，不碰 IN-2024-* / IN-RMA-*）。</summary>
     public const string InboundCodePrefix = "IN-EY-";
 
-    /// <summary>5 张采购单，每家供应商一张；状态 approved = 审批通过，已生成 WMS 入库单。</summary>
+    /// <summary>
+    /// 6 张采购单，每家供应商至少一张；状态 approved = 审批通过，已生成 WMS 入库单。
+    /// PO-EY-006 为盲盒量产前的贴纸追加备料（首批 600 张不足覆盖 500 只 × 2 张/只的 BOM 用量）。
+    /// </summary>
     public static readonly PurchaseSpec[] Purchases =
     [
         new("PO-EY-001", "SUP-EY-001", "approved", "2026-12-20", [new("MAT-EY-002", 600m, 1.5m)]),
@@ -375,6 +385,7 @@ public static class DemoCompanyProfile
         new("PO-EY-004", "SUP-EY-004", "approved", "2026-12-22", [new("MAT-EY-004", 400m, 15.0m)]),
         new("PO-EY-005", "SUP-EY-005", "approved", "2026-12-24",
             [new("MAT-EY-003", 600m, 0.3m), new("MAT-EY-006", 800m, 0.25m)]),
+        new("PO-EY-006", "SUP-EY-005", "approved", "2026-12-26", [new("MAT-EY-003", 600m, 0.3m)]),
     ];
 
     /// <summary>采购单固定 PurchaseId（9401+ 段）。跨库写入 WMS 入库单 MesPurchaseOrderId。</summary>
@@ -398,6 +409,126 @@ public static class DemoCompanyProfile
     /// <summary>由采购单号派生入库单号（PO-EY-001 → IN-EY-001）。</summary>
     public static string InboundCodeFor(string purchaseCode) =>
         $"{InboundCodePrefix}{purchaseCode[PurchaseCodePrefix.Length..]}";
+
+    // ================================================================
+    // 生产流程（MES 工单 + 工序报工 → WMS 完工入库）
+    // ================================================================
+    /// <summary>工单号前缀（独立段，不碰既有 WO-2024* 演示工单）。</summary>
+    public const string WorkOrderCodePrefix = "WO-EY-";
+
+    /// <summary>完工入库单号前缀（独立段，与采购入库 IN-EY- 区分）。</summary>
+    public const string ProductionInboundCodePrefix = "IN-PRD-EY-";
+
+    /// <summary>成品仓（完工入库与销售出库共用）。</summary>
+    public const string FinishedGoodsWarehouseCode = "WH-001";
+
+    /// <summary>工序能力 → 工作中心（报工归属车间）。</summary>
+    public static string WorkCenterFor(string capability) => capability switch
+    {
+        "MOLDING" => "成型车间",
+        "PAINTING" => "涂装车间",
+        "ASSEMBLY" => "组装车间",
+        "PACKAGING" => "包装车间",
+        "CUTTING" => "裁片车间",
+        "SEWING" => "缝制车间",
+        _ => "综合车间",
+    };
+
+    /// <summary>
+    /// 一道工序的报工结果：实际节拍、合格/不良/返工数、停机时长与原因、操作工。
+    /// OperationCode 与 Manufacturing 的工序编码对齐。
+    /// </summary>
+    public sealed record ProcessReportSpec(
+        string OperationCode, int ActualCycleSec, decimal QualifiedQty, decimal DefectQty,
+        decimal ReworkQty, int DowntimeMinutes, string? DowntimeReason, string OperatorName);
+
+    /// <summary>
+    /// 一张生产工单：成品、计划/实际起止、状态、完工数与各工序报工明细。
+    /// 时间线为演示用 Mock：物料 2026-12-26 齐套后开工，2027-01 中旬完工入库，
+    /// 衔接 2027-01-16/21 的销售出库。
+    /// </summary>
+    public sealed record ProductionOrderSpec(
+        string Code, string SkuCode, decimal PlannedQty, string Workshop,
+        string PlannedStart, string PlannedEnd, string ActualStart, string ActualEnd,
+        string Status, decimal CompletedQty, string Remark, ProcessReportSpec[] Reports);
+
+    /// <summary>
+    /// 3 张生产工单：三款成品各一张，数量与 OMS 已成交订单一致
+    /// （盲盒 500 只对应郭志业定制单；霹雳赛车/艾莎玩偶各 100 只对应李百诚月度单）。
+    /// </summary>
+    public static readonly ProductionOrderSpec[] ProductionOrders =
+    [
+        new("WO-EY-001", "MC-FRXX-LM-054-A", 500m, "易潮玩一号车间",
+            "2026-12-28", "2027-01-15", "2026-12-28", "2027-01-14",
+            "completed", 500m, "鸣潮·凡人联名盲盒 500 只（郭志业定制单备货）",
+            [
+                new("OP-EY-MOLD",  48, 500m, 6m, 4m, 30, "模具清理",   "王建国"),
+                new("OP-EY-PAINT", 63, 500m, 4m, 2m, 45, "喷枪堵塞",   "陈志强"),
+                new("OP-EY-ASSY",  31, 500m, 3m, 1m, 0,  null,          "刘晓敏"),
+                new("OP-EY-PACK",  20, 500m, 1m, 0m, 15, "标签纸更换", "周秀兰"),
+            ]),
+        new("WO-EY-002", "TQ-ETWJ-QC-044-1", 100m, "易潮玩二号车间",
+            "2026-12-28", "2027-01-05", "2026-12-28", "2027-01-05",
+            "completed", 100m, "童趣系列·霹雳赛车 100 辆（李百诚月度单备货）",
+            [
+                new("OP-EY-MOLD",  41, 100m, 2m, 1m, 20, "压铸模保养", "王建国"),
+                new("OP-EY-PAINT", 52, 100m, 1m, 1m, 0,  null,          "陈志强"),
+                new("OP-EY-ASSY",  25, 100m, 1m, 0m, 0,  null,          "刘晓敏"),
+                new("OP-EY-PACK",  18, 100m, 0m, 0m, 10, "吸塑机预热", "周秀兰"),
+            ]),
+        new("WO-EY-003", "TQ-ETWJ-WO-014-1", 100m, "易潮玩二号车间",
+            "2026-12-28", "2027-01-08", "2026-12-29", "2027-01-09",
+            "completed", 100m, "童趣系列·艾莎公主玩偶 100 只（李百诚月度单备货）",
+            [
+                new("OP-EY-CUT",   36, 100m, 3m, 2m, 0,  null,          "赵丽华"),
+                new("OP-EY-FILL",  74, 100m, 2m, 1m, 25, "缝纫机断线", "孙桂芳"),
+                new("OP-EY-DRESS", 42, 100m, 1m, 1m, 0,  null,          "刘晓敏"),
+                new("OP-EY-PACK",  20, 100m, 0m, 0m, 0,  null,          "周秀兰"),
+            ]),
+    ];
+
+    /// <summary>生产工单固定 WorkOrderId（9801+ 段）。WMS 完工入库单据此回链 MesWorkOrderId。</summary>
+    public static long WorkOrderIdFor(string workOrderCode)
+    {
+        var idx = Array.FindIndex(ProductionOrders, w => w.Code == workOrderCode);
+        return idx < 0 ? 0 : 9801 + idx;
+    }
+
+    /// <summary>完工入库单固定 InboundId（9901+ 段）。</summary>
+    public static long ProductionInboundIdFor(string workOrderCode)
+    {
+        var idx = Array.FindIndex(ProductionOrders, w => w.Code == workOrderCode);
+        return idx < 0 ? 0 : 9901 + idx;
+    }
+
+    /// <summary>由工单号派生完工入库单号（WO-EY-001 → IN-PRD-EY-001）。</summary>
+    public static string ProductionInboundCodeFor(string workOrderCode) =>
+        $"{ProductionInboundCodePrefix}{workOrderCode[WorkOrderCodePrefix.Length..]}";
+
+    /// <summary>按工单号取工单定义（不存在返回 null）。</summary>
+    public static ProductionOrderSpec? FindProductionOrder(string workOrderCode) =>
+        Array.Find(ProductionOrders, w => w.Code == workOrderCode);
+
+    /// <summary>某款成品生产 quantity 只所需的某物料量（含 BOM 损耗率）。</summary>
+    public static decimal MaterialRequirementFor(string skuCode, string materialCode, decimal quantity)
+    {
+        var mfg = Array.Find(Manufacturing, x => x.SkuCode == skuCode);
+        var line = mfg?.Lines.FirstOrDefault(l => l.MaterialCode == materialCode);
+        return line is null ? 0m : Math.Round(line.Quantity * (1m + line.LossRate) * quantity, 2);
+    }
+
+    /// <summary>全部生产工单对某物料的总需求量（含损耗）。</summary>
+    public static decimal TotalMaterialRequirement(string materialCode) =>
+        ProductionOrders.Sum(w => MaterialRequirementFor(w.SkuCode, materialCode, w.PlannedQty));
+
+    /// <summary>某物料的累计采购量（跨全部采购单）。</summary>
+    public static decimal TotalMaterialPurchased(string materialCode) =>
+        Purchases.Where(p => p.Status == "approved")
+                 .Sum(p => p.Lines.Where(l => l.MaterialCode == materialCode).Sum(l => l.Quantity));
+
+    /// <summary>物料是否齐套（累计采购量 ≥ 全部工单需求量）。</summary>
+    public static bool IsMaterialKitComplete(string materialCode) =>
+        TotalMaterialPurchased(materialCode) >= TotalMaterialRequirement(materialCode);
 
     // ================================================================
     // 销售订单（OMS）与出库单（WMS）：李四两笔成交业务
@@ -449,6 +580,28 @@ public static class DemoCompanyProfile
     public const long LiSiOutboundId = 9701;
     public const string LiSiOutboundWarehouseCode = "WH-001"; // 华南主仓（成品）
     public const string LiSiOutboundPlanDate = "2027-01-21";
+
+    /// <summary>
+    /// 一张销售出库单：(单号, 固定 Id, 平台订单号, 仓库, 计划发货日, 收件人, 地址)。
+    /// 全部为 pending（尚未发货），与完工入库后的 2027-01 发货计划一致。
+    /// </summary>
+    public sealed record SalesOutboundSpec(
+        string Code, long Id, string ExternalOrderNo, string WarehouseCode,
+        string PlanDate, string Recipient, string ShipAddress);
+
+    /// <summary>
+    /// 3 张销售出库单，与 3 张 OMS 订单一一对应：
+    /// 郭志业定制盲盒 500 只（2027-01-21）；李百诚月度两款各 100 只（2027-01-16）。
+    /// </summary>
+    public static readonly SalesOutboundSpec[] SalesOutbounds =
+    [
+        new(LiSiOutboundCode, LiSiOutboundId, "EY-LS-CUSTOM-001", LiSiOutboundWarehouseCode,
+            LiSiOutboundPlanDate, "郭志业 / 淘乐乐淘宝店铺", "浙江省金华市义乌市福田街道国际商贸城 2 区"),
+        new("OUT-LS-002", 9702, "EY-LS-SUB-QC-001", LiSiOutboundWarehouseCode,
+            "2027-01-16", "李百诚 / 福州天成超市", "福建省福州市鼓楼区五四路 128 号"),
+        new("OUT-LS-003", 9703, "EY-LS-SUB-WO-001", LiSiOutboundWarehouseCode,
+            "2027-01-16", "李百诚 / 福州天成超市", "福建省福州市鼓楼区五四路 128 号"),
+    ];
 
     // ================================================================
     // FIN 财务管理（应收 / 应付 / 凭证）：李四销售 + 易潮玩采购

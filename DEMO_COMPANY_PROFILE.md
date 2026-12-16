@@ -29,6 +29,12 @@
 | 店铺 ShopCode | `EY-` | `EY-ALI-01` / `EY-AMZ-DE` | 独立段，绝不复用 AMZ-DE/SHP-EU 等链路店铺 |
 | 供应商 SupplierCode | `SUP-EY-` | `SUP-EY-001` | 避开 SUP-001~004 |
 | 客户 CustomerCode | `CUS-EY-` | `CUS-EY-001` | 避开 CUS-20260101-* / CUS-GARM-* |
+| 生产工单 WorkOrderCode | `WO-EY-` | `WO-EY-001` | 固定 WorkOrderId 9801+，避开既有 WO-2024* |
+| 完工入库单 InboundCode | `IN-PRD-EY-` | `IN-PRD-EY-001` | 固定 InboundId 9901+，与采购入库 `IN-EY-` 区分 |
+
+> **跨库固定 ID 段一览**（互不重叠，由 `ChiChaoWanEndToEndChainTests` 断言唯一性）：
+> PLM 产品 9001+ ｜ PLM 物料 9301+ ｜ MES 采购单 9401+ ｜ WMS 采购入库 9501+ ｜ OMS 订单 9601+ ｜
+> WMS 销售出库 9701+ ｜ MES 工单 9801+ ｜ WMS 完工入库 9901+。
 
 > **幂等 marker**：组织=根节点名称"易尤集团"；渠道/店铺=ChannelCode / ShopCode；供应商=SupplierCode；客户=CustomerCode。存在即跳过，重启无副作用。
 
@@ -159,12 +165,14 @@
 | `PO-EY-003` | SUP-EY-003 潮玩半成品 | 盲盒白胚 600 × 8.0；玩偶白胚 400 × 12.0 | ¥9,600.00 | approved | 2026-12-22 |
 | `PO-EY-004` | SUP-EY-004 义乌配件 | 赛车白胚 400 × 15.0 | ¥6,000.00 | approved | 2026-12-22 |
 | `PO-EY-005` | SUP-EY-005 贴纸工艺 | 联名贴纸 600 × 0.3；童趣贴纸 800 × 0.25 | ¥380.00 | approved | 2026-12-24 |
+| `PO-EY-006` | SUP-EY-005 贴纸工艺 | 联名贴纸 600 × 0.3（追加备料） | ¥180.00 | approved | 2026-12-26 |
 
-合计 **¥19,960.00**。数量按三款成品各 400–600 套的备料规模估算，覆盖 SRC-03 郭志业 500 只定制单。
+合计 **¥20,140.00**。数量按三款成品各 400–600 套的备料规模估算，覆盖 SRC-03 郭志业 500 只定制单。
+`PO-EY-006` 为 2026-12-16 补：盲盒 BOM 每只用联名贴纸 2 张，首批 600 张不足以覆盖 500 只 × 2 张 × 1% 损耗（需 1,010 张），故追加一张补料单保证生产齐套。
 
 ### 8.4 WMS 入库单（`wms_inbound_order` / `wms_inbound_item`，ID 段 9501+）
 
-- 每张 approved 采购单对应一张 `InboundType=purchase` 入库单：`IN-EY-001` ~ `IN-EY-005`。
+- 每张 approved 采购单对应一张 `InboundType=purchase` 入库单：`IN-EY-001` ~ `IN-EY-006`。
 - 跨库关联：`WmsInboundOrder.MesPurchaseOrderId = PurchaseIdFor(采购单号)`（固定 ID，无需跨库查询）；
   MES 侧 `MesPurchaseOrder.WmsInboundOrderId = InboundIdFor(采购单号)`（回写闭环）。
 - 仓库使用既有 `WH-003 原材料仓`；明细数量=采购数量，金额不入库（WMS 只管数量）。
@@ -180,11 +188,42 @@
 | `EY-LS-SUB-QC-001` | EY-WECHAT 企微私域店 | 福州天成超市 / 李百诚 | TQ-ETWJ-QC-044-1 | 100 | 45 | ¥4,500 | paid | HT-LS-003（Id=8） |
 | `EY-LS-SUB-WO-001` | EY-WECHAT 企微私域店 | 福州天成超市 / 李百诚 | TQ-ETWJ-WO-014-1 | 100 | 52 | ¥5,200 | paid | HT-LS-003（Id=8） |
 
-- 郭志业定制单配一张 WMS 销售出库单 `OUT-LS-001`（固定 OutboundId=9701，WH-001 华南主仓，状态 pending，`OmsOrderId=9601`，计划 2027-01-21 出库，定金 3 万已收）。
+- 三张成交订单各配一张 WMS 销售出库单（固定 OutboundId 9701~9703，WH-001 华南主仓，状态 pending）：
+  `OUT-LS-001` 郭志业 500 只（计划 2027-01-21）、`OUT-LS-002`/`OUT-LS-003` 李百诚各 100（计划 2027-01-16）。
 - 林美轩询盘未成交，继续只留在 CRM，不生成 OMS 订单。
 - 契约新增店铺 `EY-WECHAT`（渠道 WECHAT_PRIVATE），供李百诚月度订单归属。
-- 固定 ID 段：OMS OrderId 9601+；WMS OutboundId 9701；CRM 合同 ID 由 `CrmContractIdFor(合同号)` 固定（跨库无法查询）。
+- 固定 ID 段：OMS OrderId 9601+；WMS OutboundId 9701+；CRM 合同 ID 由 `CrmContractIdFor(合同号)` 固定（跨库无法查询）。
 - 幂等 marker：OMS=ExternalOrderNo；WMS=OutboundCode。固定 ID 被占用时自动回退自增。
+
+### 8.5.1 生产流程（MES 工单 + 报工 → WMS 完工入库，2026-12-16 补）
+
+原因：前几轮只补了"产/供/销/财"，生产环节（工单、工序报工、完工入库）无数据，端到端链路在"生产"处断开。本轮按合理 Mock 补齐，产量与已成交订单一致。
+
+**生产工单（MES `mes_work_order` / `mes_work_order_process`，ID 段 9801+）**
+
+| 工单 | 成品 | 计划数 | 车间 | 计划起止 | 实际起止 | 状态 | 完工数 | 排程偏差 |
+|---|---|---|---|---|---|---|---|---|
+| `WO-EY-001` | MC-FRXX-LM-054-A 盲盒 | 500 只 | 一号车间 | 12-28 ~ 01-15 | 12-28 ~ 01-14 | completed | 500 | 提前 1 天 |
+| `WO-EY-002` | TQ-ETWJ-QC-044-1 霹雳赛车 | 100 辆 | 二号车间 | 12-28 ~ 01-05 | 12-28 ~ 01-05 | completed | 100 | 按期 |
+| `WO-EY-003` | TQ-ETWJ-WO-014-1 艾莎玩偶 | 100 只 | 二号车间 | 12-28 ~ 01-08 | 12-29 ~ 01-09 | completed | 100 | 逾期 1 天 |
+
+- 工序按 8.2 的工艺路线展开（4 道/工单），工作中心由工序能力映射（成型/涂装/组装/包装/裁片/缝制车间）。
+- 每道工序带报工结果：实际节拍、合格/不良/返工数、停机分钟与原因、操作工（Mock 姓名，无 UMC 账号）。
+- 末道工序合格数 = 工单完工数 = 完工入库数（口径一致）。
+- 工单自动计算 `LeadTimeHr`（实际生产周期）与 `ScheduleVarianceHr`（排程偏差，正=逾期）。
+- 工序起止时间按标准工时占比在工单实际周期内分摊，便于看板观察工序推进。
+
+**完工入库（WMS `wms_inbound_order`，ID 段 9901+）**
+
+- 每张 completed 工单一张 `InboundType=production` 入库单：`IN-PRD-EY-001` ~ `IN-PRD-EY-003`。
+- 跨库关联：`WmsInboundOrder.MesWorkOrderId = WorkOrderIdFor(工单号)`；仓库用成品仓 `WH-001`；
+  `ReceivedQty = 工单完工数`，`ReceivedAt = 工单实际完工日`。
+- 幂等 marker：工单=WorkOrderCode；完工入库=InboundCode。
+
+**物料齐套约束（契约 helper）**
+
+- `MaterialRequirementFor(sku, material, qty)` / `TotalMaterialRequirement(material)` / `TotalMaterialPurchased(material)` / `IsMaterialKitComplete(material)`。
+- 契约级测试断言"累计采购量 ≥ 全部工单需求量（含损耗）"，保证生产数据自洽（`PO-EY-006` 即由此约束推导出的追加备料）。
 
 ### 8.6 财务记账（FIN，2026-12-16 补）
 
@@ -275,7 +314,9 @@
 - CRM 线索管理（`/lead`）：7 条潜客线索，可推进阶段、一键转为客户；
 - OMS 渠道/店铺：阿里 5 店 + 抖音定制号 + 百家号 + 企微私域 + 海外 5 店。
 - PLM 物料库：8 条包装/半成品/贴纸物料；三款成品各有 V1.0 制造版本（BOM 明细 + 4 道工序）。
-- MES 采购单：5 张 `PO-EY-*`，每家易潮玩供应商一张，审批通过并关联入库单。
-- WMS 采购入库：5 张 `IN-EY-*`，`MesPurchaseOrderId` 反查得到对应采购单，链路闭环。
+- MES 采购单：6 张 `PO-EY-*`，每家易潮玩供应商至少一张，审批通过并关联入库单。
+- WMS 采购入库：6 张 `IN-EY-*`，`MesPurchaseOrderId` 反查得到对应采购单，链路闭环。
 - OMS 订单管理（`/orders`）：3 张 `EY-LS-*` 订单可见，回链 CRM 合同号。
-- WMS 销售出库：`OUT-LS-001` 待出库，`OmsOrderId` 反查到郭志业订单。
+- MES 工单管理（`/workorder`）：3 张 `WO-EY-*` 工单，含 4 道工序报工（合格/不良/返工/停机/操作工）。
+- WMS 完工入库：3 张 `IN-PRD-EY-*`，`MesWorkOrderId` 反查得到对应工单。
+- WMS 销售出库：`OUT-LS-001/002/003` 待出库，`OmsOrderId` 反查到对应订单。
