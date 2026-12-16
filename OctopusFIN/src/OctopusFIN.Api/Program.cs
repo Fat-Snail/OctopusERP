@@ -59,6 +59,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ClockSkew = TimeSpan.FromMinutes(5),
         };
     });
+// Back-channel 登出：JWT 校验追加「旧令牌撤销」检查（包装已有配置，不改原 lambda）
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>, OctopusCommon.Security.BackChannelTokenValidator>();
 builder.Services.AddAuthorization();
 
 builder.Services.AddHttpClient();
@@ -98,6 +100,7 @@ builder.Services.AddScoped<PeriodService>();
 builder.Services.AddScoped<ClosingService>();
 builder.Services.AddScoped<ArService>();
 builder.Services.AddScoped<ApService>();
+builder.Services.AddScoped<AgingService>();
 builder.Services.AddScoped<ReportsService>();
 builder.Services.AddScoped<ProfitCenterService>();
 builder.Services.AddScoped<TaxService>();

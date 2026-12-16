@@ -292,12 +292,27 @@
 
 | UMC 用户 | FIN 角色 | 看板 |
 |---|---|---|
-| admin(1) / zhangsan(2) | `ceo` | 总裁：营收/毛利/净利/现金/应收应付 + 四维排行 |
+| admin(1) / zhangsan(2) / yiyi_admin(510) | `ceo` | 总裁：营收/毛利/净利/现金/应收应付 + 四维排行 |
 | lisi(3) | `sales` | 业务员：仅本人业绩与回款（服务端强制过滤） |
 | editor(5) | `accountant` | 会计：待过账/期间/试算平衡/异常预警 |
 
 - 角色是数据视角，不是权限放大器；`sales` 只拿到 `fin:bi:sales`，数据范围由服务端按当前登录用户强制过滤，不接受前端传参。
 - 权限接入：覆写 `FinPermissionService.GetLocalRolesAsync` 查镜像表，判定链路沿用 `SystemPermissionService` 不变。
+
+### 8.8 演示账号与权限（UMC，2026-12-16 补）
+
+两个可登录账号由 `UMC DbSeeder.SeedYiYouAccounts` 幂等落地（重启 UMC 服务生效），统一密码 `Admin@123`：
+
+| 账号 | UserId | UMC 角色 | DataScope | 数据范围 | 说明 |
+|---|---|---|---|---|---|
+| `yiyi_admin` | 510 | `yiyi_admin`(RoleId=10) | 2 本部门及子部门 | 易尤集团部门树 500/501-507 | 易尤集团租户管理员；功能权限齐全（授全部 UMC + 业务菜单），但 RoleKey 非 `admin`，不拿 `*:*:*` 通配，看不到章鱼科技(1)/海星科技(9) |
+| `lisi` | 3 | 追加 `yiyi_sales`(RoleId=11) | 4 仅本人 | 业务员菜单（CRM/OMS/OA） | 复用既有账号（全链路数据引用 UserId=3，不可新建替代）；保留原 common+editor 角色不动，既有数据范围/权限测试语义不变 |
+
+设计要点：
+- **租户管理员不是全局超管**：`RoleKey=yiyi_admin` 使 `DataScopeService`/`UserPermissionResolver` 的 `admin` 分支不触发；归属 DeptId=500 + DataScope=2，展开后恰好覆盖易尤集团整棵树。
+- **权限齐全但不通配**：逐个授权全部菜单（含新上线系统由每次启动补齐），拿到 `system:user:list`、`fin:voucher:read`、`wms:inbound:manage` 等具体权限码；FIN 侧经 `fin_user_role` 镜像获得 `ceo` 经营全貌视角。
+- **李四不新建、不移除旧角色**：新建会导致 CRM/OMS/FIN 历史数据断链；移除 editor 会破坏既有 `DataScopeTests`（lisi common+editor → 本部门=2 人）。业务员隔离在 FIN 由 `sales` 视角 + 服务端 SalesRepId 过滤强制，与 UMC DataScope 无关。
+- 幂等 marker：角色按 `RoleKey`、用户按 `UserName`、关联按 (UserId,RoleId)/(UserId,DeptId)/(RoleId,MenuId) 判重；固定 ID 被占用时回退自增。
 
 ---
 

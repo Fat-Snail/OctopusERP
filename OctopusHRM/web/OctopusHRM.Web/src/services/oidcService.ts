@@ -1,5 +1,21 @@
 import { UserManager, WebStorageStateStore } from 'oidc-client-ts'
 
+// ── 跨系统单点登出信号 ─────────────────────────────────────────────
+// UMC 在同 host（localhost，cookie 不按端口隔离）写 umc_session_signal：
+// 登录=当前 UserId，退出="0"。读本地 OIDC token 时若发现 signal 与 token.sub
+// 不符（UMC 已换账号）或 signal="0"（已退出），立即清除本地会话，使路由守卫跳登录。
+// signal 缺失时不拦截，兼容子系统独立登录 / 老数据。
+function umcSessionMatches(sub: string): boolean {
+  try {
+    const m = document.cookie.match(/(?:^|;\s*)umc_session_signal=([^;]*)/)
+    if (!m) return true // 无信号：不干预既有登录流程
+    const signal = decodeURIComponent(m[1] ?? '')
+    if (!signal || signal === '0') return false
+    return signal === sub
+  } catch { return true }
+}
+
+
 export interface OidcUserClaims {
   sub: string
   name: string
@@ -52,6 +68,10 @@ export const oidcService = {
   },
   isLoggedIn(): boolean {
     const user = this.getUser()
+    if (user && !umcSessionMatches(user.sub)) {
+      try { Object.keys(localStorage).filter(k => k.startsWith('oidc.user:')).forEach(k => localStorage.removeItem(k)) } catch { /* ignore */ }
+      return false
+    }
     return !!user && user.exp > Math.floor(Date.now() / 1000)
   },
   async handleCallback(): Promise<void> { await userManager.signinRedirectCallback() },

@@ -123,7 +123,10 @@
 | 2026-12-16 | SRC-06 订单多条件筛选（YE-18）：后端 7 参数叠加过滤（关键字/渠道/店铺/状态/类型/业务员/日期闭区间）+ 前端渠道-店铺级联与重置；新增 5 个 HTTP 层筛选测试，vue-tsc 通过 | `0f31d6c` |
 | 2026-12-16 | SRC-07 财务记账补齐（YE-13）：契约新增 FinanceDocs/FinancePeriods/金额 helper；FIN 种子补 2026-12+2027-01 期间、2 张应收（郭志业定金3万+应收3.4万、李百诚9,700）+ 收付款、5 张应付（3 closed+2 partial）+ 付款凭证，共 14 张平衡凭证按 SourceRef 幂等；新增 5 个种子测试 | `9402677` |
 | 2026-12-16 | SRC-08 角色化 BI + 成本核算（YE-19/20）：新建 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)；分录扩展 5 个业务维度列 + 存量库自愈（补表/补列）；3 张成本表 + 契约卷积口径（¥14.25/21.28/19.92）+ COGS 结转；`fin_user_role` 本地角色镜像 + 三类看板与首页角色分流；新增 13 个测试（成本/维度/COGS/角色/BI 数据隔离/自愈），FIN 全量 93 通过，前端 vue-tsc 与构建通过 | `3110948` |
-| 2026-12-16 | YE-11 生产流程 + YE-14 端到端校验（用户选择"按 Mock 补生产"）：契约新增 3 张工单 `WO-EY-*` + 12 道工序报工 + 完工入库 `IN-PRD-EY-*`（ID 段 9801+/9901+）+ 李百诚两张出库单 `OUT-LS-002/003` + 物料齐套 helper；采购追加 `PO-EY-006` 贴纸补料（盲盒 500 只需 1,010 张，首批仅 600 张）；MES 新增 `SeedChiChaoWanProduction`、WMS 新增 `SeedChiChaoWanProductionInbound` 并把销售出库改为按契约循环；新增 15 个测试（生产报工/时效指标/幂等/齐套/完工入库/出库覆盖/库存覆盖/端到端链路），MES 169 + WMS 495 + FIN 93 全绿 | 未提交（工作区，待确认） |
+| 2026-12-16 | YE-11 生产流程 + YE-14 端到端校验（用户选择"按 Mock 补生产"）：契约新增 3 张工单 `WO-EY-*` + 12 道工序报工 + 完工入库 `IN-PRD-EY-*`（ID 段 9801+/9901+）+ 李百诚两张出库单 `OUT-LS-002/003` + 物料齐套 helper；采购追加 `PO-EY-006` 贴纸补料（盲盒 500 只需 1,010 张，首批仅 600 张）；MES 新增 `SeedChiChaoWanProduction`、WMS 新增 `SeedChiChaoWanProductionInbound` 并把销售出库改为按契约循环；新增 15 个测试（生产报工/时效指标/幂等/齐套/完工入库/出库覆盖/库存覆盖/端到端链路），MES 169 + WMS 495 + FIN 93 全绿 | `9f6a9b0` |
+| 2026-12-16 | FIN Phase 1 补漏：AR/AP 账龄分析与应付付款计划（`FIN_SYSTEM_PLAN.md` 差距矩阵标"Phase 1 补账龄"但实际漏做）。契约固定 4 档账龄桶与 5 档付款计划桶；新增 `AgingService` + `GET /api/ar/aging`、`GET /api/ap/aging`、`GET /api/ap/payment-plan`（复用 `ar:read`/`ap:read` 权限）；`ArApView.vue` 新增账龄分析页签；新增 5 个口径测试（桶边界/未结余额/逾期判定/closed 排除/付款计划分桶），FIN 全量 98 通过、vue-tsc 与构建通过 | 未提交（工作区，待确认） |
+| 2026-12-16 | 演示账号与权限：新建易尤集团租户管理员 `yiyi_admin`(UserId=510, RoleId=10, DataScope=2 挂 DeptId=500)——功能权限齐全（全菜单）但 RoleKey 非 admin、不拿通配；李四(UserId=3)追加 `yiyi_sales`(RoleId=11) 业务员角色，保留原 common+editor 不破坏既有语义；契约新增账号常量与管理员 FIN `ceo` 镜像；UMC `DbSeeder.SeedYiYouAccounts` 幂等落地；新增 5 个账号测试，UMC 325 + FIN 98 全绿 | 未提交（工作区，待确认） |
+| 2026-12-16 | 跨系统单点登出（见 [CROSS_SYSTEM_LOGOUT.md](CROSS_SYSTEM_LOGOUT.md)）：修复「退出 admin 换李四登录后子系统仍显示 admin」。通道 A 前端会话信号——UMC 读写 `umc_session_signal` cookie（host 共享跨端口），11 个子系统 oidcService 比对 signal 与 token.sub 不符即清本地会话；通道 B 服务端 back-channel——UMC 退出撤销全部 OIDC token + HMAC 签名通知 8 后端写撤销缓存，JWT 校验拒绝旧令牌。新增共享组件 3 个 + 各后端端点/注册 + 2 个测试文件；UMC 329 + FIN 100 + 其余 7 模块全绿，11 前端类型检查通过 | 未提交（工作区，待确认） |
 
 ---
 
@@ -176,4 +179,4 @@
 
 每完成一条需求，更新本文件的"状态"列与"变更记录"表（含提交号），并在 `.workbuddy/memory/YYYY-MM-DD.md` 追加工作日志。数据与业务键的变更须同步到 [DEMO_COMPANY_PROFILE.md](DEMO_COMPANY_PROFILE.md) 与 `DemoCompanyProfile.cs`，保持单一真相源。
 
-**生效方式**：所有演示数据由各模块 `DbSeeder` 在服务启动时幂等落地（业务键判重，重复启动不产生脏数据）；新增种子后需**重启对应服务**才能在页面看到。本次财务批次对应 FIN 服务；此前 OMS/WMS/PLM/MES 批次同理；生产批次对应 **MES + WMS** 两个服务（工单/报工在 MES，完工入库与新增出库单在 WMS）。
+**生效方式**：所有演示数据由各模块 `DbSeeder` 在服务启动时幂等落地（业务键判重，重复启动不产生脏数据）；新增种子后需**重启对应服务**才能在页面看到。本次财务批次对应 FIN 服务；此前 OMS/WMS/PLM/MES 批次同理；生产批次对应 **MES + WMS** 两个服务（工单/报工在 MES，完工入库与新增出库单在 WMS）；演示账号批次对应 **UMC + FIN** 两个服务（账号/角色/菜单授权在 UMC，管理员 ceo 视角镜像在 FIN）。

@@ -27,6 +27,131 @@ public static class DbSeeder
         // 业务系统菜单登记（MENU_UPGRADE_PLAN P0）：8 个系统的菜单与权限码，
         // 按 SystemCode 隔离，每个系统以根节点 MenuId 为 marker，幂等补齐
         BusinessMenuSeeder.Seed(context);
+
+        // 易尤演示账号：租户管理员 + 李四业务员角色。必须在 BusinessMenuSeeder 之后
+        // （依赖业务菜单已落地，才能按 SystemCode 授权）。幂等，每次启动补齐缺失授权。
+        SeedYiYouAccounts(context);
+    }
+
+    /// <summary>
+    /// 易尤集团演示账号（租户管理员 + 业务员角色）。幂等，可重复执行。
+    ///
+    /// 设计：
+    /// - 租户管理员 yiyi_admin：功能权限齐全（授全部 UMC + 业务菜单，等价于 admin 的具体权限码集合），
+    ///   但 RoleKey 不是 admin（不拿 *:*:* 通配），DataScope=2 + 归属 DeptId=500 易尤集团根节点，
+    ///   数据范围 = 易尤集团整棵树（500/501-507），看不到章鱼科技(1)/海星科技(9)。
+    /// - 业务员 yiyi_sales：DataScope=4 仅本人，授工作台 + CRM/OMS/OA 菜单，追加给既有李四(UserId=3)。
+    ///   李四保留原 common+editor 角色——多角色取最宽，既有测试语义不变；FIN 侧业务员隔离
+    ///   由 fin_user_role 的 sales 视角 + 服务端 SalesRepId 过滤强制，与 UMC DataScope 无关。
+    /// </summary>
+    public static void SeedYiYouAccounts(ApplicationDbContext context)
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        // ── 角色（幂等，按 RoleKey 定位；固定 ID 被占用时回退自增）──
+        var adminRole = EnsureDemoRole(context, DemoCompanyProfile.YiYouAdminRoleId,
+            DemoCompanyProfile.YiYouAdminRoleKey, "易尤集团租户管理员", "2", now);
+        var salesRole = EnsureDemoRole(context, DemoCompanyProfile.YiYouSalesRoleId,
+            DemoCompanyProfile.YiYouSalesRoleKey, "易尤业务员", "4", now);
+
+        // ── 租户管理员用户（幂等，按 UserName 定位）──
+        var adminUser = context.Users.FirstOrDefault(u => u.UserName == DemoCompanyProfile.YiYouAdminUserName);
+        if (adminUser == null)
+        {
+            var uid = context.Users.Any(u => u.UserId == DemoCompanyProfile.YiYouAdminUserId)
+                ? 0 : DemoCompanyProfile.YiYouAdminUserId; // 固定 ID 被占用 → 回退自增
+            adminUser = new User
+            {
+                UserId = uid,
+                UserName = DemoCompanyProfile.YiYouAdminUserName,
+                NickName = DemoCompanyProfile.YiYouAdminDisplayName,
+                Email = "yiyi_admin@octopus.com",
+                PhoneNumber = "13800000510",
+                Sex = "1",
+                Status = 1,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(DemoAccountPassword),
+                Remark = "易尤集团租户管理员（演示，数据范围限定易尤集团部门树）",
+                CreateTime = now,
+            };
+            context.Users.Add(adminUser);
+            context.SaveChanges();
+        }
+
+        // 归属易尤集团根节点(500)：DataScope=2 展开后覆盖 500/501-507
+        EnsureUserDept(context, adminUser.UserId, 500, null, isPrimary: true);
+        EnsureUserRole(context, adminUser.UserId, adminRole.RoleId);
+
+        // 功能权限齐全：授全部菜单（UMC 管理菜单 + 全部业务系统菜单）。
+        // 每次启动补齐新增菜单，避免后续系统上线后管理员权限滞后。
+        foreach (var menuId in context.Menus.Select(m => m.MenuId).ToList())
+            EnsureRoleMenu(context, adminRole.RoleId, menuId);
+
+        // ── 李四追加业务员角色（保留既有角色，避免破坏数据范围与权限测试）──
+        var lisi = context.Users.FirstOrDefault(u => u.UserId == DemoCompanyProfile.SalesRepLiSiUserId)
+                   ?? context.Users.FirstOrDefault(u => u.UserName == "lisi");
+        if (lisi != null)
+        {
+            EnsureUserRole(context, lisi.UserId, salesRole.RoleId);
+            // 业务员菜单：工作台 + 个人中心 + CRM/OMS/OA（销售日常），不授 FIN 记账/资金菜单
+            var salesCodes = new[] { "crm", "oms", "oa" };
+            var salesMenuIds = context.Menus
+                .Where(m => m.MenuId == 1 || m.MenuId == 10 ||
+                            (m.SystemCode != null && salesCodes.Contains(m.SystemCode)))
+                .Select(m => m.MenuId).ToList();
+            foreach (var menuId in salesMenuIds)
+                EnsureRoleMenu(context, salesRole.RoleId, menuId);
+        }
+
+        context.SaveChanges();
+    }
+
+    private const string DemoAccountPassword = "Admin@123";
+
+    private static Role EnsureDemoRole(ApplicationDbContext context, long preferredId,
+        string roleKey, string roleName, string dataScope, DateTime now)
+    {
+        var role = context.Roles.FirstOrDefault(r => r.RoleKey == roleKey);
+        if (role == null)
+        {
+            var id = context.Roles.Any(r => r.RoleId == preferredId) ? 0 : preferredId;
+            role = new Role
+            {
+                RoleId = id, RoleKey = roleKey, RoleName = roleName, DataScope = dataScope,
+                RoleSort = (int)preferredId, Status = 1, Remark = "易尤演示角色", CreateTime = now,
+            };
+            context.Roles.Add(role);
+            context.SaveChanges();
+        }
+        else if (role.DataScope != dataScope)
+        {
+            role.DataScope = dataScope; // 存量库口径纠正
+            context.SaveChanges();
+        }
+        return role;
+    }
+
+    private static void EnsureUserRole(ApplicationDbContext context, long userId, long roleId)
+    {
+        if (context.UserRoles.Any(ur => ur.UserId == userId && ur.RoleId == roleId)) return;
+        context.UserRoles.Add(new UserRole { UserId = userId, RoleId = roleId });
+        context.SaveChanges();
+    }
+
+    private static void EnsureUserDept(ApplicationDbContext context, long userId, long deptId,
+        long? postId, bool isPrimary)
+    {
+        if (context.UserDepts.Any(ud => ud.UserId == userId && ud.DeptId == deptId)) return;
+        context.UserDepts.Add(new UserDept
+        {
+            UserId = userId, DeptId = deptId, PostId = postId, IsPrimary = isPrimary,
+        });
+        context.SaveChanges();
+    }
+
+    private static void EnsureRoleMenu(ApplicationDbContext context, long roleId, long menuId)
+    {
+        if (context.RoleMenus.Any(rm => rm.RoleId == roleId && rm.MenuId == menuId)) return;
+        context.RoleMenus.Add(new RoleMenu { RoleId = roleId, MenuId = menuId });
     }
 
     /// <summary>把历史菜单的空 SystemCode 回填为 umc（幂等）。</summary>

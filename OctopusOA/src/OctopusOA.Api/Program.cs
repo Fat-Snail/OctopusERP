@@ -80,6 +80,8 @@ builder.Services.AddAuthentication("Bearer")
         };
     });
 
+// Back-channel 登出：JWT 校验追加「旧令牌撤销」检查（包装已有配置，不改原 lambda）
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>, OctopusCommon.Security.BackChannelTokenValidator>();
 builder.Services.AddAuthorization();
 
 // EF Core：优先使用 MySQL（ConnectionStrings:DefaultConnection），无则回退 SQLite

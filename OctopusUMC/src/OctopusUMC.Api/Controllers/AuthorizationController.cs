@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
+using OctopusCommon.Security;
+using OctopusUMC.Api.Services;
 using OctopusUMC.Infrastructure.Persistence;
 
 namespace OctopusUMC.Api.Controllers;
@@ -13,8 +15,13 @@ namespace OctopusUMC.Api.Controllers;
 public class AuthorizationController : Controller
 {
     private readonly ApplicationDbContext _context;
+    private readonly LogoutNotifier _logoutNotifier;
 
-    public AuthorizationController(ApplicationDbContext context) => _context = context;
+    public AuthorizationController(ApplicationDbContext context, LogoutNotifier logoutNotifier)
+    {
+        _context = context;
+        _logoutNotifier = logoutNotifier;
+    }
 
     /// <summary>授权端点 — OA 跳转到此处发起 OIDC 授权码流</summary>
     [HttpGet("~/connect/authorize")]
@@ -211,7 +218,14 @@ public class AuthorizationController : Controller
     [HttpPost("~/connect/logout")]
     public async Task<IActionResult> Logout()
     {
+        // 先取当前用户（SignOut 后 Principal 清空），用于撤销 token + back-channel 通知
+        var auth = await HttpContext.AuthenticateAsync("Cookies");
+        var userId = long.TryParse(auth.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
         await HttpContext.SignOutAsync("Cookies");
+
+        // 跨系统登出信号：也覆盖「从子系统 OIDC 退出」路径，避免其它子系统残留旧会话
+        CrossSystemSessionSignal.WriteSignedOut(Response);
+        if (userId > 0) await _logoutNotifier.NotifyAsync(userId);
 
         return SignOut(
             authenticationSchemes: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,

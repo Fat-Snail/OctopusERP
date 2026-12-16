@@ -174,6 +174,7 @@ builder.Services.AddOpenIddict()
     });
 
 builder.Services.AddHttpClient();
+builder.Services.AddScoped<OctopusUMC.Api.Services.LogoutNotifier>();
 builder.Services.AddScoped<OctopusUMC.Api.Services.UserSyncService>();
 builder.Services.AddScoped<OctopusUMC.Api.Services.DeptSyncService>();
 builder.Services.AddScoped<OctopusUMC.Api.Services.NoticeSyncService>();

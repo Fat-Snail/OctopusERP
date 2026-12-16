@@ -186,6 +186,53 @@ export async function registerPayment(id: number, data: { amount: number; paymen
   return unwrap(await http.post<ApiResponse<unknown>>(`/ap/${id}/payment`, data))
 }
 
+// ── 应收应付账龄 ────────────────────────────────────────────
+export interface AgingBucketRow {
+  label: string
+  amount: number
+  count: number
+}
+export interface AgingDetailRow {
+  invoiceId: number
+  invoiceNo: string
+  counterparty: string
+  invoiceDate: string
+  dueDate: string | null
+  outstanding: number
+  agingDays: number
+  bucket: string
+  isOverdue: boolean
+}
+export interface AgingReport {
+  asOf: string
+  totalOutstanding: number
+  invoiceCount: number
+  overdueAmount: number
+  overdueCount: number
+  buckets: AgingBucketRow[]
+  items: AgingDetailRow[]
+}
+export interface PaymentPlanBucketRow {
+  label: string
+  amount: number
+  count: number
+}
+export interface PaymentPlanReport {
+  asOf: string
+  totalPlanned: number
+  buckets: PaymentPlanBucketRow[]
+}
+
+export async function getArAging(asOf?: string): Promise<AgingReport> {
+  return unwrap(await http.get<ApiResponse<AgingReport>>('/ar/aging', { params: { asOf } }))
+}
+export async function getApAging(asOf?: string): Promise<AgingReport> {
+  return unwrap(await http.get<ApiResponse<AgingReport>>('/ap/aging', { params: { asOf } }))
+}
+export async function getApPaymentPlan(asOf?: string): Promise<PaymentPlanReport> {
+  return unwrap(await http.get<ApiResponse<PaymentPlanReport>>('/ap/payment-plan', { params: { asOf } }))
+}
+
 // ── 报表 ──────────────────────────────────────────────────────
 export interface TrialBalanceRow {
   accountCode: string

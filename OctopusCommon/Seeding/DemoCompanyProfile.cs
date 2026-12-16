@@ -186,6 +186,29 @@ public static class DemoCompanyProfile
     public const string SalesRepLiSiName = "李四";
 
     // ================================================================
+    // 演示账号（UMC 用户 + 角色，由 UMC DbSeeder 幂等落地）
+    // ================================================================
+    /// <summary>
+    /// 易尤集团租户管理员：功能权限齐全，数据范围限定易尤集团部门树（500+），
+    /// 看不到章鱼科技(1)/海星科技(9)。固定 UserId=510 / RoleId=10，避开既有 1-6/100-105。
+    /// </summary>
+    public const long YiYouAdminUserId = 510;
+    public const string YiYouAdminUserName = "yiyi_admin";
+    public const string YiYouAdminDisplayName = "易尤集团管理员";
+    public const long YiYouAdminRoleId = 10;
+    public const string YiYouAdminRoleKey = "yiyi_admin";
+
+    /// <summary>
+    /// 易尤业务员角色：仅本人数据范围（DataScope=4），授销售相关菜单；
+    /// 追加给既有李四(UserId=3)，与 FIN 的 sales 视角对齐。固定 RoleId=11。
+    /// </summary>
+    public const long YiYouSalesRoleId = 11;
+    public const string YiYouSalesRoleKey = "yiyi_sales";
+
+    /// <summary>统一种子密码（与既有 SeedPasswordPolicyTests 约定一致）。</summary>
+    public const string DemoAccountPassword = "Admin@123";
+
+    // ================================================================
     // 产品 SKU（PLM）：型号 = SkuCode，供 CRM 合同/询盘明细 PlmProductId 关联
     // ================================================================
     /// <summary>
@@ -712,6 +735,7 @@ public static class DemoCompanyProfile
         (2L, "zhangsan", FinRoles.Ceo),
         (3L, "lisi",     FinRoles.Sales),
         (5L, "editor",   FinRoles.Accountant),
+        (YiYouAdminUserId, YiYouAdminUserName, FinRoles.Ceo), // 易尤租户管理员：经营全貌视角
     ];
 
     // ---------------- 成本核算参数 ----------------
@@ -760,4 +784,33 @@ public static class DemoCompanyProfile
     /// <summary>销售成本（COGS）= 数量 × 产品标准成本。</summary>
     public static decimal CogsFor(string skuCode, decimal quantity) =>
         Math.Round(ProductStandardCost(skuCode).Total * quantity, 2);
+
+    // ---------------- 应收应付账龄口径（FIN Phase 1） ----------------
+
+    /// <summary>账龄分桶：(标签, 起天, 止天含)。按发票日起算，未到期（负天数）归入首桶。</summary>
+    public static readonly (string Label, int MinDays, int MaxDays)[] AgingBuckets =
+    [
+        ("0-30 天", 0, 30),
+        ("31-60 天", 31, 60),
+        ("61-90 天", 61, 90),
+        ("90 天以上", 91, int.MaxValue),
+    ];
+
+    /// <summary>付款计划分桶：(标签, 起天, 止天含, 是否逾期)。按到期日起算，负数=逾期。</summary>
+    public static readonly (string Label, int MinDays, int MaxDays)[] PaymentPlanBuckets =
+    [
+        ("已逾期", int.MinValue, -1),
+        ("7 天内", 0, 7),
+        ("8-30 天", 8, 30),
+        ("31-90 天", 31, 90),
+        ("90 天以上", 91, int.MaxValue),
+    ];
+
+    /// <summary>按天数取账龄桶标签（未到期归首桶）。</summary>
+    public static string AgingBucketFor(int days) =>
+        Array.Find(AgingBuckets, b => days >= b.MinDays && days <= b.MaxDays).Label ?? AgingBuckets[0].Label;
+
+    /// <summary>按到期剩余天数取付款计划桶标签。</summary>
+    public static string PaymentPlanBucketFor(int daysUntilDue) =>
+        Array.Find(PaymentPlanBuckets, b => daysUntilDue >= b.MinDays && daysUntilDue <= b.MaxDays).Label ?? PaymentPlanBuckets[^1].Label;
 }

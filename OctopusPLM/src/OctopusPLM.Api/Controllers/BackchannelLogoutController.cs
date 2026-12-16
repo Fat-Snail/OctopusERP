@@ -69,6 +69,38 @@ public class BackchannelLogoutController : ControllerBase
         return Ok(new { code = 200, msg = "登出通知已接收" });
     }
 
+    /// <summary>
+    /// UMC 退出时的 back-channel 撤销通知（共享机制，与上面 Keycloak 风格端点并存）。
+    /// </summary>
+    [HttpPost("~/api/internal/back-channel-logout")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ReceiveUmcRevocation(CancellationToken ct)
+    {
+        var cache = HttpContext.RequestServices.GetService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>();
+        var config = HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+        var env = HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Hosting.IHostEnvironment>();
+
+        var secret = OctopusCommon.Security.BackChannelLogout.ResolveSecret(config, env);
+        if (secret == null) return StatusCode(503);
+
+        string body;
+        using (var reader = new StreamReader(Request.Body, System.Text.Encoding.UTF8))
+            body = await reader.ReadToEndAsync(ct);
+
+        if (!OctopusCommon.Security.BackChannelLogout.Verify(
+                secret, body, Request.Headers[OctopusCommon.Security.BackChannelLogout.HeaderName].FirstOrDefault()))
+            return Forbid();
+
+        OctopusCommon.Security.BackChannelLogout.Payload? payload;
+        try { payload = System.Text.Json.JsonSerializer.Deserialize<OctopusCommon.Security.BackChannelLogout.Payload>(body); }
+        catch { return BadRequest(); }
+        if (payload == null || string.IsNullOrWhiteSpace(payload.Sub)) return BadRequest();
+
+        if (cache != null)
+            await OctopusCommon.Security.BackChannelLogout.RevokeAsync(cache, payload.Sub, payload.LogoutAtUtcSeconds, ct);
+        return Ok(new { code = 200, msg = "ok" });
+    }
+
     private static string PadBase64(string base64)
     {
         base64 = base64.Replace('-', '+').Replace('_', '/');

@@ -9,7 +9,7 @@ namespace OctopusFIN.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/ar")]
-public class ArController(ArService svc) : ControllerBase
+public class ArController(ArService svc, AgingService agingSvc) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -18,6 +18,15 @@ public class ArController(ArService svc) : ControllerBase
     public async Task<IActionResult> List([FromQuery] string? status)
     {
         var data = await svc.GetListAsync(status);
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>应收账龄分析（未结清发票按 0-30/31-60/61-90/90+ 分桶）。</summary>
+    [HttpGet("aging")]
+    [RequirePermission(FinPermissions.ArRead)]
+    public async Task<IActionResult> Aging([FromQuery] DateTime? asOf)
+    {
+        var data = await agingSvc.GetArAsync(asOf);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

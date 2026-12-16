@@ -4,12 +4,12 @@ import { Receipt, Wallet } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
-import { getArList, getApList, registerReceipt, registerPayment, type ArInvoice, type ApInvoice } from '@/api'
+import { getArList, getApList, registerReceipt, registerPayment, getArAging, getApAging, getApPaymentPlan, type ArInvoice, type ApInvoice, type AgingReport, type PaymentPlanReport } from '@/api'
 import { useFinPermsStore } from '@/store/modules/finPerms'
 
 const perms = useFinPermsStore()
 
-const tab = ref<'ar' | 'ap'>('ar')
+const tab = ref<'ar' | 'ap' | 'aging'>('ar')
 const arRows = ref<ArInvoice[]>([])
 const apRows = ref<ApInvoice[]>([])
 const loading = ref(false)
@@ -17,6 +17,28 @@ const settleOpen = ref(false)
 const settleTarget = ref<ArInvoice | ApInvoice | null>(null)
 const settleForm = ref({ amount: 0, paymentMethod: '银行转账', bankReference: '' })
 const error = ref('')
+
+// 账龄分析（口径统一在后端，前端只展示）
+const agingSide = ref<'ar' | 'ap'>('ar')
+const arAging = ref<AgingReport | null>(null)
+const apAging = ref<AgingReport | null>(null)
+const paymentPlan = ref<PaymentPlanReport | null>(null)
+const agingLoading = ref(false)
+const currentAging = computed(() => agingSide.value === 'ar' ? arAging.value : apAging.value)
+
+async function loadAging() {
+  agingLoading.value = true
+  try {
+    const [ar, ap, plan] = await Promise.all([
+      getArAging().catch(() => null),
+      getApAging().catch(() => null),
+      getApPaymentPlan().catch(() => null),
+    ])
+    arAging.value = ar
+    apAging.value = ap
+    paymentPlan.value = plan
+  } finally { agingLoading.value = false }
+}
 
 const statusLabels: Record<string, string> = { open: '未结清', partial: '部分结清', settled: '已结清', closed: '已关闭' }
 const outstandingAr = computed(() => arRows.value.reduce((s, r) => s + (r.amount - r.receivedAmount), 0))
@@ -50,7 +72,7 @@ async function submitSettle() {
 }
 
 function fmt(v: number) { return Number(v ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 }) }
-onMounted(load)
+onMounted(() => { load(); loadAging() })
 </script>
 
 <template>
@@ -60,10 +82,100 @@ onMounted(load)
         <div class="flex gap-1 -mb-px">
           <button :class="['px-4 py-2 text-[12px] border-b-2 cursor-pointer', tab === 'ar' ? 'border-primary text-primary font-medium' : 'border-transparent text-muted-foreground']" @click="tab = 'ar'">应收账款</button>
           <button :class="['px-4 py-2 text-[12px] border-b-2 cursor-pointer', tab === 'ap' ? 'border-primary text-primary font-medium' : 'border-transparent text-muted-foreground']" @click="tab = 'ap'">应付账款</button>
+          <button :class="['px-4 py-2 text-[12px] border-b-2 cursor-pointer', tab === 'aging' ? 'border-primary text-primary font-medium' : 'border-transparent text-muted-foreground']" @click="tab = 'aging'">账龄分析</button>
         </div>
       </template>
     </PageHeader>
-    <div class="p-5">
+    <div v-if="tab === 'aging'" class="p-5 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="flex gap-1 border border-border rounded p-0.5">
+          <button :class="['px-3 py-1 text-[12px] rounded cursor-pointer', agingSide === 'ar' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground']" @click="agingSide = 'ar'">应收账龄</button>
+          <button :class="['px-3 py-1 text-[12px] rounded cursor-pointer', agingSide === 'ap' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground']" @click="agingSide = 'ap'">应付账龄</button>
+        </div>
+        <span v-if="currentAging" class="text-[11px] text-muted-foreground">基准日 {{ currentAging.asOf?.slice(0, 10) }} · {{ currentAging.invoiceCount }} 张未结清发票</span>
+      </div>
+
+      <div v-if="loading || agingLoading" class="text-[12px] text-muted-foreground py-8 text-center">加载中...</div>
+      <template v-else-if="currentAging">
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
+            <div class="text-[12px] text-muted-foreground">{{ agingSide === 'ar' ? '应收未结余额' : '应付未结余额' }}</div>
+            <div class="text-[22px] font-semibold font-mono-tnum text-foreground mt-1">¥ {{ fmt(currentAging.totalOutstanding) }}</div>
+          </div>
+          <div class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
+            <div class="text-[12px] text-muted-foreground">其中已逾期（{{ currentAging.overdueCount }} 张）</div>
+            <div class="text-[22px] font-semibold font-mono-tnum text-danger mt-1">¥ {{ fmt(currentAging.overdueAmount) }}</div>
+          </div>
+        </div>
+
+        <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+          <div class="px-4 py-2.5 text-[12px] font-medium border-b border-border">账龄分桶</div>
+          <table class="w-full text-[12px]">
+            <thead class="bg-muted text-muted-foreground"><tr>
+              <th class="text-left px-4 py-2 font-medium">账龄区间</th>
+              <th class="text-right px-4 py-2 font-medium">发票数</th>
+              <th class="text-right px-4 py-2 font-medium">未结金额</th>
+              <th class="text-left px-4 py-2 font-medium">占比</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="b in currentAging.buckets" :key="b.label" class="border-t border-border">
+                <td class="px-4 py-2">{{ b.label }}</td>
+                <td class="px-4 py-2 text-right font-mono-tnum">{{ b.count }}</td>
+                <td class="px-4 py-2 text-right font-mono-tnum">{{ fmt(b.amount) }}</td>
+                <td class="px-4 py-2 text-muted-foreground">
+                  <div class="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
+                    <div class="h-full bg-primary" :style="{ width: (currentAging.totalOutstanding > 0 ? (b.amount / currentAging.totalOutstanding * 100) : 0) + '%' }" />
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="agingSide === 'ap' && paymentPlan" class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+          <div class="px-4 py-2.5 text-[12px] font-medium border-b border-border">付款计划 · 合计 ¥ {{ fmt(paymentPlan.totalPlanned) }}</div>
+          <table class="w-full text-[12px]">
+            <thead class="bg-muted text-muted-foreground"><tr>
+              <th class="text-left px-4 py-2 font-medium">到期区间</th>
+              <th class="text-right px-4 py-2 font-medium">笔数</th>
+              <th class="text-right px-4 py-2 font-medium">金额</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="b in paymentPlan.buckets" :key="b.label" class="border-t border-border">
+                <td class="px-4 py-2">{{ b.label }}</td>
+                <td class="px-4 py-2 text-right font-mono-tnum">{{ b.count }}</td>
+                <td class="px-4 py-2 text-right font-mono-tnum">{{ fmt(b.amount) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+          <div class="px-4 py-2.5 text-[12px] font-medium border-b border-border">未结清明细</div>
+          <table class="w-full text-[12px]">
+            <thead class="bg-muted text-muted-foreground"><tr>
+              <th class="text-left px-4 py-2 font-medium">发票号</th>
+              <th class="text-left px-4 py-2 font-medium">{{ agingSide === 'ar' ? '客户' : '供应商' }}</th>
+              <th class="text-right px-4 py-2 font-medium">未结金额</th>
+              <th class="text-right px-4 py-2 font-medium">账龄</th>
+              <th class="text-left px-4 py-2 font-medium">分桶</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="r in currentAging.items" :key="r.invoiceId" class="border-t border-border">
+                <td class="px-4 py-2 font-mono-tnum">{{ r.invoiceNo }}</td>
+                <td class="px-4 py-2">{{ r.counterparty }}</td>
+                <td class="px-4 py-2 text-right font-mono-tnum">{{ fmt(r.outstanding) }}</td>
+                <td class="px-4 py-2 text-right font-mono-tnum">{{ r.agingDays }} 天</td>
+                <td class="px-4 py-2">{{ r.bucket }}<span v-if="r.isOverdue" class="ml-1 text-danger">· 逾期</span></td>
+              </tr>
+              <tr v-if="currentAging.items.length === 0"><td colspan="5" class="text-center py-6 text-muted-foreground">暂无未结清发票</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+      <div v-else class="text-[12px] text-muted-foreground py-8 text-center">暂无账龄数据</div>
+    </div>
+    <div v-else class="p-5">
       <div class="grid grid-cols-2 gap-4 mb-4">
         <div class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
           <div class="text-[12px] text-muted-foreground">应收未结余额</div>

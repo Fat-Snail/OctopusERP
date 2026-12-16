@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using OctopusCommon.Security;
 using OctopusUMC.Api.DTOs;
 using OctopusUMC.Api.Services;
 using OctopusUMC.Infrastructure.Persistence;
@@ -26,10 +27,12 @@ public class AccountController : ControllerBase
     private readonly KeycloakUserSyncDispatcher _keycloakSync;
     private readonly UserSyncService _userSync;
     private readonly RetailProfileSyncService _retailProfile;
+    private readonly LogoutNotifier _logoutNotifier;
 
     public AccountController(ApplicationDbContext context, IEmailService email, IMemoryCache cache,
         IDistributedCache distributedCache, SmsService sms,
-        KeycloakUserSyncDispatcher keycloakSync, UserSyncService userSync, RetailProfileSyncService retailProfile)
+        KeycloakUserSyncDispatcher keycloakSync, UserSyncService userSync, RetailProfileSyncService retailProfile,
+        LogoutNotifier logoutNotifier)
     {
         _context = context;
         _email = email;
@@ -39,6 +42,7 @@ public class AccountController : ControllerBase
         _keycloakSync = keycloakSync;
         _userSync = userSync;
         _retailProfile = retailProfile;
+        _logoutNotifier = logoutNotifier;
     }
 
     /// <summary>登录（颁发 Cookie）</summary>
@@ -79,6 +83,9 @@ public class AccountController : ControllerBase
         var identity = new ClaimsIdentity(claims, "Cookies");
         await HttpContext.SignInAsync("Cookies", new ClaimsPrincipal(identity));
 
+        // 跨系统登出信号：通知所有 localhost 子系统「当前 UMC 身份已切换为此用户」
+        CrossSystemSessionSignal.Write(Response, user.UserId);
+
         // 记录访问日志
         _context.LoginInfos.Add(new OctopusUMC.Core.Domain.Entities.LoginInfo
         {
@@ -111,7 +118,11 @@ public class AccountController : ControllerBase
     [HttpPost("logout")]
     public async Task<ApiResponse<object?>> Logout()
     {
+        // 先取当前用户（SignOut 后 Principal 清空）
+        var userId = long.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
         await HttpContext.SignOutAsync("Cookies");
+        CrossSystemSessionSignal.WriteSignedOut(Response);
+        if (userId > 0) await _logoutNotifier.NotifyAsync(userId);
         return ApiResponse<object?>.Success(null, "退出成功");
     }
 
