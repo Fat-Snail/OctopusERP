@@ -2,10 +2,15 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusCommon.Security;
 using OctopusCRM.Api.Services;
-using System.Security.Claims;
 
 namespace OctopusCRM.Api.Controllers;
 
+/// <summary>
+/// 客户档案（YE-25 客户治理）：
+/// - 列表/详情服务端强制归属范围，前端 scope 参数不能越权；
+/// - 联系方式默认脱敏，明文需带理由的 reveal 端点并留痕；
+/// - 公海领取/退回、查重冲突提示、跟进留痕、管理员审计。
+/// </summary>
 [ApiController]
 [Route("api/customer")]
 [Authorize]
@@ -17,17 +22,25 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     [HttpGet]
     public async Task<IActionResult> GetList(
         [FromQuery] string? keyword, [FromQuery] string? level,
-        [FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int size = 20)
+        [FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int size = 20,
+        [FromQuery] string? scope = null, [FromQuery] string? stage = null)
     {
-        var (rows, total) = await customerService.GetListAsync(keyword, level, status, page, size);
+        var (rows, total) = await customerService.GetListAsync(keyword, level, status, page, size, scope, stage);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
+    }
+
+    [HttpGet("duplicate-check")]
+    public async Task<IActionResult> CheckDuplicate([FromQuery] string? name, [FromQuery] string? phone)
+    {
+        var rows = await customerService.CheckDuplicateAsync(name, phone);
+        return Ok(new { code = 200, msg = "ok", data = rows });
     }
 
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetById(long id)
     {
-        var customer = await customerService.GetByIdAsync(id);
-        if (customer == null) return Ok(new { code = 404, msg = "客户不存在", data = (object?)null });
+        var customer = await customerService.GetDetailAsync(id);
+        if (customer == null) return Ok(new { code = 404, msg = "客户不存在或无权访问", data = (object?)null });
         return Ok(new { code = 200, msg = "ok", data = customer });
     }
 
@@ -37,8 +50,9 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     {
         var customer = await customerService.CreateAsync(
             req.CustomerName, req.IndustryType, req.Level ?? "C",
-            req.Status ?? "prospect", req.Address, req.Website, req.Remark, GetCurrentUserId());
-        return Ok(new { code = 200, msg = "创建成功", data = customer });
+            req.Status ?? "prospect", req.Address, req.Website, req.Remark, GetCurrentUserId(),
+            req.CustomerType, req.LifecycleStage, req.PrivacyLevel, req.OwnerUserId, req.OwnerDeptId);
+        return Ok(new { code = 200, msg = "创建成功", data = await customerService.GetDetailAsync(customer.CustomerId) });
     }
 
     [HttpPut("{id:long}")]
@@ -47,9 +61,10 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     {
         var error = await customerService.UpdateAsync(
             id, req.CustomerName, req.IndustryType, req.Level, req.Status,
-            req.Address, req.Website, req.Remark);
-        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
-        return Ok(new { code = 200, msg = "更新成功", data = (object?)null });
+            req.Address, req.Website, req.Remark,
+            req.CustomerType, req.LifecycleStage, req.PrivacyLevel, req.OwnerUserId);
+        if (error != null) return Ok(new { code = 404, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "更新成功", data = await customerService.GetDetailAsync(id) });
     }
 
     [HttpDelete("{id:long}")]
@@ -57,16 +72,17 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     public async Task<IActionResult> Delete(long id)
     {
         var error = await customerService.DeleteAsync(id);
-        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        if (error != null) return Ok(new { code = 404, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "删除成功", data = (object?)null });
     }
 
     [HttpGet("{id:long}/contacts")]
     public async Task<IActionResult> GetContacts(long id)
     {
-        var customer = await customerService.GetByIdAsync(id);
-        if (customer == null) return Ok(new { code = 404, msg = "客户不存在", data = (object?)null });
-        return Ok(new { code = 200, msg = "ok", data = customer.Contacts });
+        var contacts = await customerService.GetContactsAsync(id);
+        if (contacts.Count == 0 && await customerService.GetByIdAsync(id) == null)
+            return Ok(new { code = 404, msg = "客户不存在或无权访问", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data = contacts });
     }
 
     [HttpPost("{id:long}/contact")]
@@ -75,6 +91,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     {
         var contact = await customerService.AddContactAsync(
             id, req.Name, req.Title, req.Phone, req.Email, req.IsPrimary, req.Remark);
+        if (contact == null) return Ok(new { code = 404, msg = "客户不存在或无权访问", data = (object?)null });
         return Ok(new { code = 200, msg = "添加成功", data = contact });
     }
 
@@ -84,7 +101,7 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     {
         var error = await customerService.UpdateContactAsync(
             contactId, req.Name, req.Title, req.Phone, req.Email, req.IsPrimary, req.Remark);
-        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        if (error != null) return Ok(new { code = 404, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "更新成功", data = (object?)null });
     }
 
@@ -93,8 +110,63 @@ public class CustomerController(CustomerService customerService) : ControllerBas
     public async Task<IActionResult> DeleteContact(long contactId)
     {
         var error = await customerService.DeleteContactAsync(contactId);
-        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        if (error != null) return Ok(new { code = 404, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "删除成功", data = (object?)null });
+    }
+
+    // ── 公海 / 隐私 / 留痕 ──────────────────────────────────────────
+
+    [HttpPost("{id:long}/claim")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
+    public async Task<IActionResult> Claim(long id)
+    {
+        var data = await customerService.ClaimAsync(id);
+        if (data == null) return Ok(new { code = 404, msg = "公海客户不存在或已被领取", data = (object?)null });
+        return Ok(new { code = 200, msg = "领取成功", data });
+    }
+
+    [HttpPost("{id:long}/release")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
+    public async Task<IActionResult> Release(long id)
+    {
+        var ok = await customerService.ReleaseAsync(id);
+        if (!ok) return Ok(new { code = 404, msg = "客户不存在或无权操作", data = (object?)null });
+        return Ok(new { code = 200, msg = "已退回公海", data = (object?)null });
+    }
+
+    /// <summary>查看明文联系方式：必须给出理由，服务端逐次留痕。</summary>
+    [HttpPost("{id:long}/contact/{contactId:long}/reveal")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
+    public async Task<IActionResult> RevealContact(long id, long contactId, [FromBody] RevealRequest req)
+    {
+        var data = await customerService.RevealContactAsync(id, contactId, req.Reason);
+        if (data == null) return Ok(new { code = 404, msg = "联系人不存在、无权访问或未填写查看理由", data = (object?)null });
+        return Ok(new { code = 200, msg = "已记录查看日志", data });
+    }
+
+    [HttpGet("{id:long}/follow-ups")]
+    public async Task<IActionResult> GetFollowUps(long id)
+    {
+        var data = await customerService.GetFollowUpsAsync(id);
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    [HttpPost("{id:long}/follow-ups")]
+    [RequirePermission(CrmPermissions.CustomerManage)]
+    public async Task<IActionResult> AddFollowUp(long id, [FromBody] FollowUpRequest req)
+    {
+        var data = await customerService.AddFollowUpAsync(
+            id, req.Channel ?? "phone", req.Content, req.NextAction, req.ContactedAt);
+        if (data == null) return Ok(new { code = 404, msg = "客户不存在、无权访问或沟通内容为空", data = (object?)null });
+        return Ok(new { code = 200, msg = "跟进已留痕", data });
+    }
+
+    [HttpGet("{id:long}/access-logs")]
+    public async Task<IActionResult> GetAccessLogs(long id)
+    {
+        var logs = await customerService.GetAccessLogsAsync(id);
+        if (logs == null) return Ok(new { code = 404, msg = "仅管理员可查看审计日志", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data = logs });
     }
 }
 
@@ -105,7 +177,12 @@ public record CreateCustomerRequest(
     string? Status,
     string? Address,
     string? Website,
-    string? Remark);
+    string? Remark,
+    string? CustomerType = null,
+    string? LifecycleStage = null,
+    string? PrivacyLevel = null,
+    long? OwnerUserId = null,
+    long? OwnerDeptId = null);
 
 public record UpdateCustomerRequest(
     string? CustomerName,
@@ -114,7 +191,11 @@ public record UpdateCustomerRequest(
     string? Status,
     string? Address,
     string? Website,
-    string? Remark);
+    string? Remark,
+    string? CustomerType = null,
+    string? LifecycleStage = null,
+    string? PrivacyLevel = null,
+    long? OwnerUserId = null);
 
 public record CreateContactRequest(
     string Name,
@@ -131,3 +212,11 @@ public record UpdateContactRequest(
     string? Email,
     bool? IsPrimary,
     string? Remark);
+
+public record RevealRequest(string? Reason);
+
+public record FollowUpRequest(
+    string? Channel,
+    string Content,
+    string? NextAction,
+    DateTime? ContactedAt);

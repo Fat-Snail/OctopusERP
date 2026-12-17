@@ -263,6 +263,56 @@ public static class DemoCompanyProfile
     ];
 
     // ================================================================
+    // 客户治理（CRM 客户归属 / 生命周期 / 隐私 / 公海保护期）
+    // ================================================================
+    /// <summary>归属类型：专属(负责人唯一) / 公司(基础信息全员可见) / 公海(无负责人可领取)。</summary>
+    public static class CustomerOwnershipTypes
+    {
+        public const string Private = "private";
+        public const string Company = "company";
+        public const string Pool = "pool";
+    }
+
+    /// <summary>生命周期：线索 → 潜客 → 已确认 → 成交 → 公海。</summary>
+    public static class CustomerLifecycleStages
+    {
+        public const string Lead = "lead";
+        public const string Prospect = "prospect";
+        public const string Qualified = "qualified";
+        public const string Won = "won";
+        public const string Pool = "pool";
+    }
+
+    /// <summary>隐私级别：normal(负责人/管理员可见联系方式) / restricted(显式留痕查看)。</summary>
+    public static class CustomerPrivacyLevels
+    {
+        public const string Normal = "normal";
+        public const string Restricted = "restricted";
+    }
+
+    /// <summary>易潮玩渠道经销部（UMC DeptId），作为李四客户归属部门。</summary>
+    public const long SalesRepLiSiDeptId = 507;
+
+    /// <summary>公海保护期（天）：零售 30 / 加盟 60 / 代理项目 90。</summary>
+    public static int ProtectionDaysFor(string? customerType) => CustomerTypes.Normalize(customerType) switch
+    {
+        CustomerTypes.Franchisee => 60,
+        CustomerTypes.Agent => 90,
+        _ => 30,
+    };
+
+    /// <summary>
+    /// 李四三客户的治理属性：(CustomerCode, LifecycleStage, PrivacyLevel, OwnerDeptId)。
+    /// 归属人统一 <see cref="SalesRepLiSiUserId"/>；保护期按客户类型由 <see cref="ProtectionDaysFor"/> 推导。
+    /// </summary>
+    public static readonly (string Code, string Stage, string Privacy, long OwnerDeptId)[] LiSiCustomerGovernance =
+    [
+        ("CUS-LS-001", CustomerLifecycleStages.Won,      CustomerPrivacyLevels.Restricted, SalesRepLiSiDeptId),
+        ("CUS-LS-002", CustomerLifecycleStages.Qualified, CustomerPrivacyLevels.Restricted, SalesRepLiSiDeptId),
+        ("CUS-LS-003", CustomerLifecycleStages.Won,      CustomerPrivacyLevels.Restricted, SalesRepLiSiDeptId),
+    ];
+
+    // ================================================================
     // 三笔业务（CRM 合同 / 询盘 / 定金 / 周期提醒）
     // ================================================================
     /// <summary>

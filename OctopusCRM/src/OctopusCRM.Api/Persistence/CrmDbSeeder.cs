@@ -28,6 +28,8 @@ public static class CrmDbSeeder
         SeedCompanyProfileLeads(db);
         // 李四名下三笔真实业务（幂等，从共享契约取值）：定制合同/询盘/月度订购/周期提醒
         SeedLiSiBusiness(db);
+        // 客户治理回填：李四三客户专属、其余客户入公海（幂等，不覆盖用户后续调整）
+        SeedCustomerGovernance(db);
         // 其他客户的周期性补货提醒（销售工作台"本月待办"演示，独立编号段 RM-EY-）
         SeedAdditionalReminders(db);
     }
@@ -65,6 +67,50 @@ public static class CrmDbSeeder
             added = true;
         }
         if (added) db.SaveChanges();
+    }
+
+    /// <summary>
+    /// 客户治理回填（YE-25/YE-26）：李四三客户专属、其余客户入公海。
+    /// 幂等条件：仅处理"无负责人且仍停留在默认 private"的客户；
+    /// 用户领取、管理员退回公海、手动改归属后均不再覆盖。
+    /// </summary>
+    public static void SeedCustomerGovernance(CrmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var changed = false;
+        bool NeedsBackfill(CrmCustomer c) => c.OwnerUserId == null &&
+            (string.IsNullOrEmpty(c.OwnershipType) ||
+             c.OwnershipType.Equals(DemoCompanyProfile.CustomerOwnershipTypes.Private, StringComparison.OrdinalIgnoreCase));
+
+        var liSiCodes = DemoCompanyProfile.LiSiCustomerGovernance.ToDictionary(x => x.Code, x => x);
+        var liSiId = DemoCompanyProfile.SalesRepLiSiUserId;
+        var typeByCode = DemoCompanyProfile.LiSiCustomers.ToDictionary(
+            x => x.Code, x => x.Type, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var c in db.Customers.ToList())
+        {
+            if (!NeedsBackfill(c)) continue;
+            if (liSiCodes.TryGetValue(c.CustomerCode, out var gov))
+            {
+                c.OwnerUserId = liSiId;
+                c.OwnerDeptId = gov.OwnerDeptId;
+                c.OwnershipType = DemoCompanyProfile.CustomerOwnershipTypes.Private;
+                c.LifecycleStage = gov.Stage;
+                c.PrivacyLevel = gov.Privacy;
+                c.ProtectionUntil = now.AddDays(DemoCompanyProfile.ProtectionDaysFor(
+                    typeByCode.TryGetValue(c.CustomerCode, out var t) ? t : c.CustomerType));
+                c.UpdatedAt = now;
+                changed = true;
+                continue;
+            }
+            c.OwnerUserId = null;
+            c.OwnershipType = DemoCompanyProfile.CustomerOwnershipTypes.Pool;
+            c.LifecycleStage = DemoCompanyProfile.CustomerLifecycleStages.Pool;
+            c.PrivacyLevel = DemoCompanyProfile.CustomerPrivacyLevels.Normal;
+            c.UpdatedAt = now;
+            changed = true;
+        }
+        if (changed) db.SaveChanges();
     }
 
     /// <summary>
@@ -185,6 +231,24 @@ public static class CrmDbSeeder
                 cmd.ExecuteNonQuery();
                 Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_customer.{col} 已补齐");
             }
+            // 客户治理（YE-25）：归属 / 生命周期 / 隐私 / 保护期 / 有效跟进
+            foreach (var (col, def) in new[]
+            {
+                ("OwnerUserId", "INTEGER NULL"),
+                ("OwnerDeptId", "INTEGER NULL"),
+                ("OwnershipType", "TEXT NULL DEFAULT 'private'"),
+                ("LifecycleStage", "TEXT NULL DEFAULT 'prospect'"),
+                ("PrivacyLevel", "TEXT NULL DEFAULT 'normal'"),
+                ("ProtectionUntil", "TEXT NULL"),
+                ("LastFollowUpAt", "TEXT NULL"),
+            })
+            {
+                if (ColumnExists(conn, "crm_customer", col)) continue;
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"ALTER TABLE crm_customer ADD COLUMN {col} {def}";
+                cmd.ExecuteNonQuery();
+                Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_customer.{col} 已补齐");
+            }
             // 合同物流字段（P16）：发货运单号/承运商
             if (TableExists(conn, "crm_contract"))
             {
@@ -265,7 +329,30 @@ CREATE TABLE IF NOT EXISTS crm_follow_up_reminder (
     CreatedAt TEXT NOT NULL,
     UpdatedAt TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS IX_crm_follow_up_reminder_code ON crm_follow_up_reminder(ReminderCode);";
+CREATE UNIQUE INDEX IF NOT EXISTS IX_crm_follow_up_reminder_code ON crm_follow_up_reminder(ReminderCode);
+CREATE TABLE IF NOT EXISTS crm_customer_access_log (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    CustomerId INTEGER NOT NULL,
+    UserId INTEGER NOT NULL,
+    UserName TEXT NULL,
+    Action TEXT NOT NULL,
+    Reason TEXT NULL,
+    Detail TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_crm_customer_access_log_customer ON crm_customer_access_log(CustomerId);
+CREATE TABLE IF NOT EXISTS crm_customer_follow_up (
+    FollowUpId INTEGER PRIMARY KEY AUTOINCREMENT,
+    CustomerId INTEGER NOT NULL,
+    OwnerUserId INTEGER NOT NULL,
+    Channel TEXT NOT NULL DEFAULT 'phone',
+    Content TEXT NOT NULL,
+    NextAction TEXT NULL,
+    ContactedAt TEXT NOT NULL,
+    CreatedBy INTEGER NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_crm_customer_follow_up_customer ON crm_customer_follow_up(CustomerId);";
                 cmd.ExecuteNonQuery();
             }
         }

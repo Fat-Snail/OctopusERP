@@ -77,6 +77,7 @@ builder.Services.AddScoped<InquiryService>();
 builder.Services.AddScoped<QuoteService>();
 builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<StatsService>();
+builder.Services.AddScoped<CustomerScopeService>();
 builder.Services.AddScoped<FollowUpReminderService>();
 builder.Services.AddScoped<PortalIdentityService>();
 

@@ -10,10 +10,20 @@ import {
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
-import { Plus, Pencil, Trash2, Search, X, Settings2 } from '@lucide/vue'
-import { getCustomerList, createCustomer, deleteCustomer } from '@/api/customer'
-import type { CustomerListRow, CreateCustomerRequest, CustomerLevel, CustomerStatus, CustomerType, CustomerSource, CustomerModel } from '@/api/customer/types'
-import { customerTypeLabel, customerSourceLabel, customerModelLabel } from '@/api/customer/types'
+import { Plus, Pencil, Trash2, Search, X, Settings2, Check, Undo2, Eye, ShieldAlert } from '@lucide/vue'
+import {
+  getCustomerList, createCustomer, updateCustomer, deleteCustomer,
+  checkDuplicate, claimCustomer, releaseCustomer, revealContact, addFollowUp,
+} from '@/api/customer'
+import type {
+  CustomerListRow, CreateCustomerRequest, CustomerLevel, CustomerStatus,
+  CustomerType, CustomerSource, CustomerModel, CustomerScope, LifecycleStage,
+  OwnershipType, PrivacyLevel, ContactRow, DuplicateHint,
+} from '@/api/customer/types'
+import {
+  customerTypeLabel, customerSourceLabel, customerModelLabel,
+  ownershipLabel, stageLabel,
+} from '@/api/customer/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 import { useCrmPermsStore } from '@/store/modules/crmPerms'
 
@@ -31,6 +41,8 @@ const pageSize = 20
 const keyword = ref('')
 const levelFilter = ref<CustomerLevel | ''>('')
 const statusFilter = ref<CustomerStatus | ''>('')
+const scopeFilter = ref<CustomerScope>('all')
+const stageFilter = ref<LifecycleStage | ''>('')
 
 async function loadData() {
   loading.value = true
@@ -41,6 +53,8 @@ async function loadData() {
       keyword: keyword.value || undefined,
       level: levelFilter.value || undefined,
       status: statusFilter.value || undefined,
+      scope: scopeFilter.value,
+      stage: stageFilter.value || undefined,
     })
     rows.value = result.rows
     total.value = result.total
@@ -52,17 +66,30 @@ async function loadData() {
 }
 
 function search() { pageNum.value = 1; loadData() }
-function reset() { keyword.value = ''; levelFilter.value = ''; statusFilter.value = ''; pageNum.value = 1; loadData() }
+function reset() {
+  keyword.value = ''
+  levelFilter.value = ''
+  statusFilter.value = ''
+  scopeFilter.value = 'all'
+  stageFilter.value = ''
+  pageNum.value = 1
+  loadData()
+}
 
 onMounted(loadData)
 
 // ── Column customization ──────────────────────────────────────────────────────
-const STORAGE_KEY = 'crm-customer-list-cols-v3'
+const STORAGE_KEY = 'crm-customer-list-cols-v4'
 interface ColDef { key: string; label: string; defaultOn: boolean }
 const ALL_COL_DEFS: ColDef[] = [
   { key: 'customerCode', label: '客户编码', defaultOn: true },
   { key: 'industryType',  label: '行业',     defaultOn: true },
   { key: 'customerType',  label: '客户类型', defaultOn: true },
+  { key: 'ownershipType', label: '归属',     defaultOn: true },
+  { key: 'ownerName',     label: '负责人',   defaultOn: true },
+  { key: 'lifecycleStage',label: '阶段',     defaultOn: true },
+  { key: 'primaryContact',label: '主要联系人', defaultOn: true },
+  { key: 'protectionUntil',label:'保护期至', defaultOn: false },
   { key: 'sourceChannel', label: '来源渠道', defaultOn: true },
   { key: 'businessModel', label: '业务模式', defaultOn: true },
   { key: 'level',         label: '等级',     defaultOn: true },
@@ -104,6 +131,18 @@ function statusBadgeClass(status: CustomerStatus): string {
 }
 const statusLabel: Record<CustomerStatus, string> = { active: '活跃', prospect: '潜在', inactive: '停用' }
 
+function ownershipBadgeClass(o: OwnershipType): string {
+  if (o === 'pool') return 'bg-[color-mix(in_oklch,var(--warning)_18%,transparent)] text-[var(--warning)]'
+  if (o === 'private') return 'bg-primary-soft text-[var(--primary-soft-fg)]'
+  return 'bg-muted text-muted-foreground'
+}
+function stageBadgeClass(s: LifecycleStage): string {
+  if (s === 'won') return 'bg-[color-mix(in_oklch,var(--success)_14%,transparent)] text-[var(--success)]'
+  if (s === 'qualified') return 'bg-primary-soft text-[var(--primary-soft-fg)]'
+  if (s === 'pool') return 'bg-[color-mix(in_oklch,var(--warning)_18%,transparent)] text-[var(--warning)]'
+  return 'bg-muted text-muted-foreground'
+}
+
 function fmtDate(v: string) {
   return v ? new Date(v).toLocaleDateString('zh-CN') : '—'
 }
@@ -134,6 +173,45 @@ const columns = columnHelper.columns([
       const t = info.getValue() as CustomerType | null
       return h('span', { class: 'text-[11px] text-muted-foreground' }, t ? customerTypeLabel[t] ?? t : '—')
     },
+  }),
+  columnHelper.accessor('ownershipType', {
+    id: 'ownershipType',
+    header: '归属',
+    cell: info => {
+      const o = info.getValue() as OwnershipType
+      return h('span', { class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${ownershipBadgeClass(o)}` }, ownershipLabel[o] ?? o)
+    },
+  }),
+  columnHelper.accessor('ownerName', {
+    id: 'ownerName',
+    header: '负责人',
+    cell: info => h('span', { class: 'text-[11px] text-muted-foreground' }, info.getValue() ?? '—'),
+  }),
+  columnHelper.accessor('lifecycleStage', {
+    id: 'lifecycleStage',
+    header: '阶段',
+    cell: info => {
+      const s = info.getValue() as LifecycleStage
+      return h('span', { class: `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${stageBadgeClass(s)}` }, stageLabel[s] ?? s)
+    },
+  }),
+  columnHelper.display({
+    id: 'primaryContact',
+    header: '主要联系人',
+    cell: ({ row }) => {
+      const r = row.original
+      if (!r.primaryContactId) return h('span', { class: 'text-[11px] text-muted-foreground' }, '—')
+      return h('button', {
+        class: 'text-[11px] text-primary hover:underline cursor-pointer border-0 bg-transparent p-0',
+        title: '查看需填写理由并留痕',
+        onClick: () => handleReveal(r),
+      }, `${r.primaryContactName ?? ''} ${r.primaryPhoneMasked ?? ''}`)
+    },
+  }),
+  columnHelper.accessor('protectionUntil', {
+    id: 'protectionUntil',
+    header: '保护期至',
+    cell: info => h('span', { class: 'text-[11px] text-muted-foreground' }, info.getValue() ? fmtDate(info.getValue()!) : '—'),
   }),
   columnHelper.accessor('sourceChannel', {
     id: 'sourceChannel',
@@ -177,12 +255,29 @@ const columns = columnHelper.columns([
     cell: ({ row }) => h('div', { class: 'flex items-center gap-2' },
       perms.hasPerm('crm:customer:manage')
         ? [
+            ...(row.original.canClaim ? [h('button', {
+              class: 'p-1 rounded text-primary hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              title: '领取公海客户',
+              onClick: (e: MouseEvent) => { e.stopPropagation(); handleClaim(row.original) },
+            }, [h(Check, { size: 13 })])] : []),
+            ...(row.original.isMine ? [h('button', {
+              class: 'p-1 rounded text-muted-foreground hover:text-danger hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              title: '退回公海',
+              onClick: (e: MouseEvent) => { e.stopPropagation(); handleRelease(row.original) },
+            }, [h(Undo2, { size: 13 })])] : []),
+            h('button', {
+              class: 'px-1.5 py-1 rounded text-[11px] text-muted-foreground hover:text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              title: '登记跟进（系统留痕，计入有效跟进）',
+              onClick: (e: MouseEvent) => { e.stopPropagation(); openFollowDialog(row.original) },
+            }, '跟进'),
             h('button', {
               class: 'p-1 rounded text-muted-foreground hover:text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              title: '编辑',
               onClick: (e: MouseEvent) => { e.stopPropagation(); openEditDialog(row.original) },
             }, [h(Pencil, { size: 13 })]),
             h('button', {
               class: 'p-1 rounded text-muted-foreground hover:text-danger hover:bg-[var(--subtle)] transition-colors cursor-pointer border-0 bg-transparent',
+              title: '删除',
               onClick: (e: MouseEvent) => { e.stopPropagation(); handleDelete(row.original.customerId) },
             }, [h(Trash2, { size: 13 })]),
           ]
@@ -207,30 +302,94 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
 // ── Dialog ─────────────────────────────────────────────────────────────────────
 const dialogOpen = ref(false)
 const editingId = ref<number | null>(null)
-const form = ref<CreateCustomerRequest>({ customerName: '', industryType: '', level: 'B', status: 'prospect', address: '', remark: '' })
+const form = ref<CreateCustomerRequest>({
+  customerName: '', industryType: '', level: 'B', status: 'prospect',
+  address: '', remark: '', customerType: 'customer', lifecycleStage: 'prospect', privacyLevel: 'restricted',
+})
 
 function openCreateDialog() {
   editingId.value = null
-  form.value = { customerName: '', industryType: '', level: 'B', status: 'prospect', address: '', remark: '' }
+  form.value = {
+    customerName: '', industryType: '', level: 'B', status: 'prospect',
+    address: '', remark: '', customerType: 'customer', lifecycleStage: 'prospect', privacyLevel: 'restricted',
+  }
   dialogOpen.value = true
 }
 function openEditDialog(row: CustomerListRow) {
   editingId.value = row.customerId
-  form.value = { customerName: row.customerName, industryType: row.industryType ?? '', level: row.level, status: row.status }
+  form.value = {
+    customerName: row.customerName, industryType: row.industryType ?? '', level: row.level, status: row.status,
+    customerType: row.customerType ?? 'customer', lifecycleStage: row.lifecycleStage, privacyLevel: row.privacyLevel,
+  }
   dialogOpen.value = true
 }
 function closeDialog() { dialogOpen.value = false }
 
 async function handleSubmit() {
   if (!form.value.customerName.trim()) return
-  try { await createCustomer(form.value); closeDialog(); loadData() }
-  catch (e) { console.error(e) }
+  try {
+    const dup = await checkDuplicate({ name: form.value.customerName.trim() })
+    if (dup.length && !confirm(dup.map(d => d.message).join('；') + '\n仍要继续新建吗？')) return
+    if (editingId.value) await updateCustomer({ ...form.value, customerId: editingId.value })
+    else await createCustomer(form.value)
+    closeDialog()
+    loadData()
+  } catch (e) { console.error(e) }
 }
 
 async function handleDelete(id: number) {
   if (!confirm('确认删除该客户？')) return
   try { await deleteCustomer(id); loadData() }
   catch (e) { console.error(e) }
+}
+
+async function handleClaim(row: CustomerListRow) {
+  if (!confirm(`确认领取公海客户「${row.customerName}」？领取后进入保护期。`)) return
+  try { await claimCustomer(row.customerId); loadData() }
+  catch (e) { console.error(e) }
+}
+
+async function handleRelease(row: CustomerListRow) {
+  if (!confirm(`确认将「${row.customerName}」退回公海？`)) return
+  try { await releaseCustomer(row.customerId); loadData() }
+  catch (e) { console.error(e) }
+}
+
+async function handleReveal(row: CustomerListRow) {
+  if (!row.primaryContactId) return
+  const reason = prompt('查看明文联系方式需填写理由（将记入审计日志）：', '电话沟通客户订单')
+  if (!reason?.trim()) return
+  try {
+    const contact: ContactRow = await revealContact(row.customerId, row.primaryContactId, reason.trim())
+    alert(`${contact.name}：${contact.phone ?? '—'} / ${contact.email ?? '—'}\n本次查看已留痕。`)
+  } catch (e) { console.error(e) }
+}
+
+// ── 跟进留痕（只有系统内登记的沟通才计入有效跟进）────────────────
+const followOpen = ref(false)
+const followCustomerId = ref<number | null>(null)
+const followForm = ref({ channel: 'wechat', content: '', nextAction: '' })
+function openFollowDialog(row: CustomerListRow) {
+  followCustomerId.value = row.customerId
+  followForm.value = { channel: 'wechat', content: '', nextAction: '' }
+  followOpen.value = true
+}
+async function submitFollow() {
+  if (!followCustomerId.value || !followForm.value.content.trim()) return
+  try {
+    await addFollowUp(followCustomerId.value, followForm.value)
+    followOpen.value = false
+    loadData()
+  } catch (e) { console.error(e) }
+}
+
+// ── 新建前查重提示（独立按钮，避免自动弹窗打断快速录入）────────────
+const dupOpen = ref(false)
+const dupKeyword = ref('')
+const dupRows = ref<DuplicateHint[]>([])
+async function runDuplicate() {
+  try { dupRows.value = await checkDuplicate({ name: dupKeyword.value.trim() }) }
+  catch { dupRows.value = [] }
 }
 </script>
 
@@ -281,6 +440,31 @@ async function handleDelete(id: number) {
           <option value="prospect">潜在</option>
           <option value="inactive">停用</option>
         </select>
+        <select
+          v-model="scopeFilter"
+          class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground bg-background"
+          @change="search"
+        >
+          <option value="all">全部可见</option>
+          <option value="mine">我的客户</option>
+          <option value="pool">公海客户</option>
+        </select>
+        <select
+          v-model="stageFilter"
+          class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground bg-background"
+          @change="search"
+        >
+          <option value="">全部阶段</option>
+          <option value="lead">线索</option>
+          <option value="prospect">潜客</option>
+          <option value="qualified">已确认意向</option>
+          <option value="won">成交</option>
+          <option value="pool">公海待领取</option>
+        </select>
+        <button
+          class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent flex items-center gap-1"
+          @click="dupOpen = true"
+        ><ShieldAlert :size="12" />客户查重</button>
         <button
           class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent"
           @click="search"
@@ -386,6 +570,31 @@ async function handleDelete(id: number) {
             <input v-model="form.customerName" type="text" placeholder="请输入客户名称"
               class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
           </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[12px] font-medium mb-1.5">客户类型</label>
+              <select v-model="form.customerType" class="w-full h-8 px-2 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground">
+                <option value="customer">客户</option>
+                <option value="agent">代理商</option>
+                <option value="franchisee">加盟商</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium mb-1.5">生命周期</label>
+              <select v-model="form.lifecycleStage" class="w-full h-8 px-2 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground">
+                <option value="prospect">潜客</option>
+                <option value="qualified">已确认意向</option>
+                <option value="won">成交</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium mb-1.5">隐私级别</label>
+              <select v-model="form.privacyLevel" class="w-full h-8 px-2 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground">
+                <option value="restricted">受限（留痕查看）</option>
+                <option value="normal">普通</option>
+              </select>
+            </div>
+          </div>
           <div>
             <label class="block text-[12px] font-medium mb-1.5">行业</label>
             <input v-model="form.industryType" type="text" placeholder="如：制造业、贸易"
@@ -418,6 +627,64 @@ async function handleDelete(id: number) {
         <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-border">
           <button class="h-8 px-4 text-[13px] border border-border rounded-[var(--radius)] text-foreground hover:bg-[var(--subtle)] transition-colors cursor-pointer bg-transparent" @click="closeDialog">取消</button>
           <button v-if="perms.hasPerm('crm:customer:manage')" class="h-8 px-4 text-[13px] bg-primary text-primary-foreground rounded-[var(--radius)] hover:brightness-105 transition-all cursor-pointer border-0" @click="handleSubmit">{{ editingId ? '保存' : '创建' }}</button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- 查重：只显示“是否已有负责人”，不展示联系方式 -->
+  <Teleport to="body">
+    <div v-if="dupOpen" class="fixed inset-0 z-50 flex items-center justify-center" @click.self="dupOpen = false">
+      <div class="absolute inset-0 bg-black/40" />
+      <div class="relative z-10 w-[520px] bg-card border border-border rounded-[var(--radius-lg)] shadow-lg">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-border">
+          <h3 class="text-[14px] font-semibold">客户查重（防止撞单）</h3>
+          <button class="p-1 rounded text-muted-foreground hover:text-foreground cursor-pointer border-0 bg-transparent" @click="dupOpen = false">✕</button>
+        </div>
+        <div class="px-5 py-4 space-y-3">
+          <div class="flex gap-2">
+            <input v-model="dupKeyword" placeholder="客户名称或关键词"
+              class="flex-1 h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground" />
+            <button class="h-8 px-4 text-[13px] bg-primary text-primary-foreground rounded-[var(--radius)] border-0 cursor-pointer" @click="runDuplicate">查询</button>
+          </div>
+          <div v-if="dupRows.length" class="space-y-2">
+            <div v-for="d in dupRows" :key="d.customerId" class="p-3 border border-border rounded-[var(--radius)] text-[12px]">
+              <div class="font-medium">{{ d.customerName }} <span class="font-mono text-muted-foreground">{{ d.customerCode }}</span></div>
+              <div class="text-muted-foreground mt-1 flex items-center gap-1"><Eye :size="12" />{{ d.message }}</div>
+            </div>
+          </div>
+          <div v-else class="text-[12px] text-muted-foreground">输入关键词后点击查询；系统只返回归属提示，不返回联系方式。</div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- 跟进留痕 -->
+  <Teleport to="body">
+    <div v-if="followOpen" class="fixed inset-0 z-50 flex items-center justify-center" @click.self="followOpen = false">
+      <div class="absolute inset-0 bg-black/40" />
+      <div class="relative z-10 w-[460px] bg-card border border-border rounded-[var(--radius-lg)] shadow-lg">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-border">
+          <h3 class="text-[14px] font-semibold">登记客户跟进</h3>
+          <button class="p-1 rounded text-muted-foreground hover:text-foreground cursor-pointer border-0 bg-transparent" @click="followOpen = false">✕</button>
+        </div>
+        <div class="px-5 py-4 space-y-3">
+          <select v-model="followForm.channel" class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground">
+            <option value="wechat">企微/微信</option>
+            <option value="phone">电话</option>
+            <option value="visit">拜访</option>
+            <option value="email">邮件</option>
+            <option value="other">其他</option>
+          </select>
+          <textarea v-model="followForm.content" rows="3" placeholder="沟通内容（必填，将计入有效跟进）"
+            class="w-full px-3 py-2 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground resize-none" />
+          <input v-model="followForm.nextAction" placeholder="下一步动作（可选）"
+            class="w-full h-8 px-3 text-[13px] border border-border rounded-[var(--radius)] bg-background text-foreground" />
+          <div class="text-[11px] text-muted-foreground">所有跟进均写入系统日志；私下联系不会计入保护期有效跟进。</div>
+        </div>
+        <div class="flex justify-end gap-2 px-5 py-4 border-t border-border">
+          <button class="h-8 px-4 text-[13px] border border-border rounded-[var(--radius)] bg-transparent text-foreground cursor-pointer" @click="followOpen = false">取消</button>
+          <button class="h-8 px-4 text-[13px] bg-primary text-primary-foreground rounded-[var(--radius)] border-0 cursor-pointer" @click="submitFollow">保存跟进</button>
         </div>
       </div>
     </div>

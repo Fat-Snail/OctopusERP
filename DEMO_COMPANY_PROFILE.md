@@ -343,6 +343,22 @@
 
 契约定义 `DemoCompanyProfile.AdditionalReminders`（RM-EY- 三条），由 `CrmDbSeeder.SeedAdditionalReminders` 幂等播种；`AssignedTo`/`CreatedBy` 取契约值，客户按 `CustomerCode` 取已播种记录保证外键完整。到期/逾期/本月完成由服务端 `FollowUpReminderService` 按 `DayOfMonth` + `LastDoneMonth` 计算；业务员仅见本人 `AssignedTo` 提醒，admin/租户管理员可看全量或指定负责人。
 
+### 8.10 客户治理：归属、生命周期、隐私与公海（2026-12-17 补）
+
+方案见 `CRM_CUSTOMER_GOVERNANCE_PLAN.md`。`crm_customer` 新增 `OwnerUserId`/`OwnerDeptId`/`OwnershipType`/`LifecycleStage`/`PrivacyLevel`/`ProtectionUntil`/`LastFollowUpAt`，旧库由 `CrmDbSeeder.EnsurePortalSchema` 列级自愈；新表 `crm_customer_access_log`（敏感操作审计）与 `crm_customer_follow_up`（系统内跟进留痕）同样在自愈流程中建表。
+
+| 客户编码 | 客户 | 业务类型 | 生命周期 | 归属 | 隐私 | 保护期 |
+|---|---|---|---|---|---|---|
+| CUS-LS-001 | 淘乐乐淘宝店铺（郭志业） | customer | won（成交） | 李四专属（DeptId=507） | restricted | 30 天 |
+| CUS-LS-002 | 天使美贸易公司（林美轩） | franchisee | qualified（潜客） | 李四专属（DeptId=507） | restricted | 60 天 |
+| CUS-LS-003 | 福州天成超市（李百诚） | customer | won（成交） | 李四专属（DeptId=507） | restricted | 30 天 |
+
+- 李四三客户由 `DemoCompanyProfile.LiSiCustomerGovernance` 定义，`CrmDbSeeder.SeedCustomerGovernance` 幂等回填；只处理"无负责人且仍为默认 private"的客户，领取/退回/改归属后不再覆盖。
+- 其余客户（`CUS-EY-*`、`CUS-20260101-*`、`CUS-GARM-*`）初始化为**公海**（`OwnerUserId=null`、`LifecycleStage=pool`），业务员可查重、可领取；`LED-EY-*` 线索仍在 `crm_lead`，不进客户列表。
+- 业务员的客户列表=本人专属 + 公海 + 公司客户；他人 private 详情页、编辑、删除均 404。查重接口 `/api/customer/duplicate-check` 只返回编码、名称、负责人/部门提示，不返回电话、地址。
+- 联系方式默认脱敏（`130****9432`），明文必须走 `POST /api/customer/{id}/contact/{contactId}/reveal` 且理由必填，逐次写入审计日志；管理员可用 `/api/customer/{id}/access-logs` 查看。
+- 跟进必须经 `POST /api/customer/{id}/follow-ups` 留痕，才更新 `LastFollowUpAt`；保护期到期且无有效跟进自动回池。保护期按客户类型：customer 30 天 / franchisee 60 天 / agent 90 天。
+
 ---
 
 ## 9. 落地顺序与验收

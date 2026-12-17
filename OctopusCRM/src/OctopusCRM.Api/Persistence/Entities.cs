@@ -36,12 +36,63 @@ public class CrmCustomer
     public string? Remark { get; set; }
     /// <summary>P16 门户身份绑定：该客户对应的 UMC 用户 sub。为 null 表示内部录入客户，不对外门户开放。</summary>
     public long? UmcUserId { get; set; }
+    /// <summary>负责人 UMC UserId；null 表示公海（无主）。</summary>
+    public long? OwnerUserId { get; set; }
+    /// <summary>归属部门 UMC DeptId。</summary>
+    public long? OwnerDeptId { get; set; }
+    /// <summary>归属类型：private(专属) / company(公司客户) / pool(公海)。</summary>
+    public string OwnershipType { get; set; } = "private";
+    /// <summary>生命周期：lead / prospect / qualified / won / pool。</summary>
+    public string LifecycleStage { get; set; } = "prospect";
+    /// <summary>隐私级别：normal / restricted（restricted 需显式留痕查看联系方式）。</summary>
+    public string PrivacyLevel { get; set; } = "normal";
+    /// <summary>保护期截止；过期且无有效跟进时自动回池。</summary>
+    public DateTime? ProtectionUntil { get; set; }
+    /// <summary>最近一次系统留痕跟进时间（有效跟进）。</summary>
+    public DateTime? LastFollowUpAt { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
     public List<CrmContact> Contacts { get; set; } = new();
     public List<CrmInquiry> Inquiries { get; set; } = new();
+}
+
+/// <summary>
+/// 客户敏感操作审计：查看明文联系方式、领取/退回、跟进等均留痕。
+/// 管理员可查，业务员只能看到自己触发的记录（由服务层保证）。
+/// </summary>
+public class CrmCustomerAccessLog
+{
+    public long Id { get; set; }
+    public long CustomerId { get; set; }
+    public long UserId { get; set; }
+    public string? UserName { get; set; }
+    /// <summary>reveal_contact / claim / release / follow_up / auto_release。</summary>
+    public string Action { get; set; } = string.Empty;
+    /// <summary>查看联系方式的理由、跟进渠道等上下文。</summary>
+    public string? Reason { get; set; }
+    public string? Detail { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    public CrmCustomer? Customer { get; set; }
+}
+
+/// <summary>系统内跟进留痕；只有留痕的沟通才计入有效跟进（LastFollowUpAt）。</summary>
+public class CrmCustomerFollowUp
+{
+    public long FollowUpId { get; set; }
+    public long CustomerId { get; set; }
+    public long OwnerUserId { get; set; }
+    /// <summary>phone / wechat / visit / email / other。</summary>
+    public string Channel { get; set; } = "phone";
+    public string Content { get; set; } = string.Empty;
+    public string? NextAction { get; set; }
+    public DateTime ContactedAt { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    public CrmCustomer? Customer { get; set; }
 }
 
 // 联系人

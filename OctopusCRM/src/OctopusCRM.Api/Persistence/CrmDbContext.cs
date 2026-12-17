@@ -8,6 +8,8 @@ public class CrmDbContext : DbContext
 
     public DbSet<CrmSyncUser> SyncUsers => Set<CrmSyncUser>();
     public DbSet<CrmCustomer> Customers => Set<CrmCustomer>();
+    public DbSet<CrmCustomerAccessLog> CustomerAccessLogs => Set<CrmCustomerAccessLog>();
+    public DbSet<CrmCustomerFollowUp> CustomerFollowUps => Set<CrmCustomerFollowUp>();
     public DbSet<CrmLead> Leads => Set<CrmLead>();
     public DbSet<CrmFollowUpReminder> FollowUpReminders => Set<CrmFollowUpReminder>();
     public DbSet<CrmContact> Contacts => Set<CrmContact>();
@@ -26,6 +28,8 @@ public class CrmDbContext : DbContext
     {
         b.Entity<CrmSyncUser>().ToTable("crm_sync_user");
         b.Entity<CrmCustomer>().ToTable("crm_customer");
+        b.Entity<CrmCustomerAccessLog>().ToTable("crm_customer_access_log");
+        b.Entity<CrmCustomerFollowUp>().ToTable("crm_customer_follow_up");
         b.Entity<CrmLead>().ToTable("crm_lead");
         b.Entity<CrmFollowUpReminder>().ToTable("crm_follow_up_reminder");
         b.Entity<CrmContact>().ToTable("crm_contact");
@@ -45,6 +49,10 @@ public class CrmDbContext : DbContext
         b.Entity<CrmSyncUser>().Property(x => x.Id).ValueGeneratedOnAdd();
         b.Entity<CrmCustomer>().HasKey(x => x.CustomerId);
         b.Entity<CrmCustomer>().Property(x => x.CustomerId).ValueGeneratedOnAdd();
+        b.Entity<CrmCustomerAccessLog>().HasKey(x => x.Id);
+        b.Entity<CrmCustomerAccessLog>().Property(x => x.Id).ValueGeneratedOnAdd();
+        b.Entity<CrmCustomerFollowUp>().HasKey(x => x.FollowUpId);
+        b.Entity<CrmCustomerFollowUp>().Property(x => x.FollowUpId).ValueGeneratedOnAdd();
         b.Entity<CrmLead>().HasKey(x => x.LeadId);
         b.Entity<CrmLead>().Property(x => x.LeadId).ValueGeneratedOnAdd();
         b.Entity<CrmLead>().HasIndex(x => x.LeadCode).IsUnique();
@@ -89,6 +97,19 @@ public class CrmDbContext : DbContext
         b.Entity<CrmSyncUser>().HasIndex(x => x.UmcUserId).IsUnique();
         // P16：一个 UMC 用户最多绑定一个客户档案（null 不受唯一约束限制）
         b.Entity<CrmCustomer>().HasIndex(x => x.UmcUserId).IsUnique();
+
+        // 客户治理索引
+        b.Entity<CrmCustomer>().HasIndex(x => x.OwnerUserId);
+        b.Entity<CrmCustomer>().HasIndex(x => x.OwnershipType);
+        b.Entity<CrmCustomer>().HasIndex(x => x.LifecycleStage);
+        b.Entity<CrmCustomerAccessLog>().HasIndex(x => x.CustomerId);
+        b.Entity<CrmCustomerFollowUp>().HasIndex(x => x.CustomerId);
+        b.Entity<CrmCustomerAccessLog>()
+            .HasOne(x => x.Customer).WithMany()
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<CrmCustomerFollowUp>()
+            .HasOne(x => x.Customer).WithMany()
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
 
         // 关系配置
         b.Entity<CrmCustomer>()
