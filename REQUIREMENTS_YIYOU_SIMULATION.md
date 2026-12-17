@@ -88,13 +88,14 @@
 | YE-24 | CRM 跟进提醒补齐（销售工作台第 1 步） | 李四登录即见本月到期/逾期缺货询问提醒（福州天成超市 23 日 + 其他客户另设日期）；可为客户新增/编辑/停用提醒；到期/逾期/本月完成服务端计算；业务员仅见本人 AssignedTo 提醒，admin 全量，assignedTo 传参不可越权，越权 CRUD 404 | ✅ | `FollowUpReminderService`(scope+到期计算+CRUD) + `FollowUpReminderController`(due/POST/PUT/DELETE) + 契约 `AdditionalReminders` + 前端弹窗/状态标签 | S~M |
 | YE-25 | 正规 CRM 客户治理（归属/隐私/防私下联系） | 客户有负责人、归属部门、生命周期、隐私级别与保护期；业务员只看本人+公海+公司客户，他人 private 详情/写操作 404；查重只提示“已有主”不泄密；联系方式默认脱敏，明文需填理由并逐次留痕；跟进必须系统登记才计入有效跟进；公海可领取/退回，到期无跟进自动回池；管理员可查审计日志 | ✅ | 方案 `CRM_CUSTOMER_GOVERNANCE_PLAN.md` + `CustomerScopeService` + `CustomerService` 治理接口 + `CustomerController` 新端点 + 实体/存量自愈/seeder 回填 + 前端归属筛选/查重/领取/脱敏查看/跟进弹窗 | L |
 | YE-26 | 李四客户梳理（按新治理模型落数据） | 3 家客户按类型与阶段落位：淘乐乐=成交/30天、天使美=加盟潜客/60天、福州天成=成交/30天，均李四专属+受限隐私；其余 CUS-EY/CUS-20260101/CUS-GARM 初始化为公海，线索 LED-EY 仍在 `crm_lead` 不进客户列表 | ✅ | 契约 `LiSiCustomerGovernance` + `CrmDbSeeder.SeedCustomerGovernance`（幂等，不覆盖领取/退回结果）+ `DEMO_COMPANY_PROFILE.md` 8.10 节 | S |
+| YE-27 | CRM 工作台本月待办提醒 | 工作台 `/home` 新增「本月待办提醒」卡片：复用 `getFollowUpDue`（服务端强制范围），展示逾期/今日到期计数、客户名+SKU+每月触发日+动作+状态标签，有权限可就地「完成」，右上角「查看全部」跳跟进提醒页；李四登录即见本人 5 条周期性缺货询问提醒 | ✅ | `HomeView.vue` 加提醒区块（沿用跟进提醒页的状态口径与样式）+ `vue-tsc` 通过 + 浏览器实测 5 条正确渲染 | S |
 
 ### 当前进度总览（截至 2026-12-17）
 
 | 指标 | 数值 |
 |---|---|
-| 需求总数 | 26 项 |
-| ✅ 已实现 | **26 项（全部收口）** |
+| 需求总数 | 27 项 |
+| ✅ 已实现 | **27 项（全部收口）** |
 | ⬜ 待补 | 0 项 |
 | 已覆盖模块 | UMC / PLM / MES / WMS / CRM / OMS / FIN |
 | 本轮全量回归 | PLM 78 ｜ MES 169 ｜ WMS 495 ｜ OMS 117 ｜ FIN 106 ｜ CRM 96 全绿 |
@@ -141,6 +142,7 @@
 | 2026-12-17 | 正规 CRM 客户治理（YE-25，用户提出归属/私下联系/隐私三问题，参考 DeepSeek 分享的客户管理惯例）：`crm_customer` 加 OwnerUserId/OwnerDeptId/OwnershipType/LifecycleStage/PrivacyLevel/ProtectionUntil/LastFollowUpAt，新增 `crm_customer_access_log` 与 `crm_customer_follow_up`，旧库列级+建表自愈；新增 `CustomerScopeService` 统一 admin/业务员范围与脱敏（他人 private 详情/写操作 404）；`CustomerService` 增查重提示/公海领取退回/明文查看留痕/跟进留痕/管理员审计/到期自动回池；Controller 增 duplicate-check/claim/release/reveal/follow-ups/access-logs；前端客户列表加归属+阶段筛选、查重弹窗、领取/退回、脱敏联系人查看（理由必填）、跟进弹窗，并修复编辑走 create 的旧问题。新增 `CustomerGovernanceTests` 7 项，CRM 全量 **96** 通过、vue-tsc 通过 | `0c9c52d` |
 | 2026-12-17 | 李四客户梳理（YE-26，接 YE-25）：契约新增 `CustomerOwnershipTypes`/`CustomerLifecycleStages`/`CustomerPrivacyLevels`/`ProtectionDaysFor`/`SalesRepLiSiDeptId=507`/`LiSiCustomerGovernance`；`CrmDbSeeder.SeedCustomerGovernance` 幂等回填——李四 3 客户设为专属 (won/won/qualified)+restricted+30/60/30 天保护期，其余 CUS-EY/CUS-20260101/CUS-GARM 置公海 (stage=pool)，已领取/已退回的不再覆盖；`DEMO_COMPANY_PROFILE.md` 补 8.10 节客户治理清单 | `0c9c52d` |
 | 2026-12-17 | 修复 UMC 登录错误误报与退出登录竞态：`http.ts` unwrap 抛错带上 code/response，登录页正确区分密码错/禁用/限流与网络故障；store 增幂等 `clearSession`，`TopBar` 超时兜底跳转前同步清本地态，避免路由守卫弹回工作台；`LogoutNotifier` token 撤销改单条批量 `ExecuteUpdateAsync`、back-channel 并发通知 + 4 秒总超时，admin 登出 50.9s→0.52s、登出后 `/me`=401、刷新不再恢复登录。UMC 全量 329 通过、vue-tsc 通过 | `f8a838d` |
+| 2026-12-17 | CRM 工作台本月待办提醒（YE-27，用户问"能否在 /home 也展示缺货询问提醒"）：`HomeView.vue` 统计卡下方新增「本月待办提醒」卡片，复用 `getFollowUpDue` 服务端范围（李四仅本人、admin 全量），显示逾期/今日到期计数、客户名（拉客户列表映射，remark 兜底）+SKU+每月触发日+动作+状态标签（未到期/今日到期/已逾期/本月已完成/已暂停），有 `crm:customer:manage` 权限可就地「完成」并刷新，右上角「查看全部」跳 `/follow-up`。vue-tsc 零错误，SSO 登录后浏览器实测 5 条提醒正确渲染、无 pageerror | `a39c256` |
 
 ---
 
