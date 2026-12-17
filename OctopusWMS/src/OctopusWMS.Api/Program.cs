@@ -124,6 +124,7 @@ builder.Services.AddScoped<TaxService>();
 builder.Services.AddScoped<ComplianceService>();
 builder.Services.AddScoped<CustomsClearanceService>();
 builder.Services.AddScoped<InventoryService>();
+builder.Services.AddScoped<KittingService>();
 builder.Services.AddScoped<InboundService>();
 builder.Services.AddScoped<OutboundService>();
 builder.Services.AddScoped<OutboundCustomsInfoService>();

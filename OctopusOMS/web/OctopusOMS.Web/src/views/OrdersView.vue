@@ -7,7 +7,7 @@ import Modal from '@/components/ui/Modal.vue'
 import RelatedLinks from '@/components/app/RelatedLinks.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
-import { getOrders, getOrder, getOrderFulfillment, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type Channel, type FulfillmentSummary, type RelatedLink as RelatedLinkType } from '@/api'
+import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 import { maskText } from '@/utils/sensitive'
 
@@ -40,6 +40,9 @@ const orderTypes = [
 const detail = ref<Order | null>(null)
 const detailOpen = ref(false)
 const fulfillment = ref<FulfillmentSummary | null>(null)
+// YE-28 履约详情（齐套 + 排产），与基础履约解耦：取数失败仅隐藏卡片，不影响订单详情
+const fulfillmentDetail = ref<FulfillmentDetail | null>(null)
+const kittingLoading = ref(false)
 
 // V2 P2：订单明细点击商品名 → PLM 详情抽屉（含 SKU 库存）
 const productDrawerOpen = ref(false)
@@ -59,7 +62,18 @@ async function openDetail(id: number) {
     fulfillment.value = await getOrderFulfillment(id)
     detailOpen.value = true
   } catch { /* ignore */ }
+  // YE-28：齐套/排产是增强信息，独立取数且失败静默降级
+  fulfillmentDetail.value = null
+  kittingLoading.value = true
+  getFulfillmentDetail(id)
+    .then(d => { fulfillmentDetail.value = d })
+    .catch(() => { fulfillmentDetail.value = null })
+    .finally(() => { kittingLoading.value = false })
 }
+
+const fmtRate = (v: number) => `${Math.round(v * 100)}%`
+const fmtDate = (v: string | null) => v ? new Date(v).toLocaleDateString('zh-CN') : '—'
+const statusLabel: Record<string, string> = { completed: '已完工', in_progress: '生产中', scheduled: '已排产', draft: '未排产' }
 
 const payOpen = ref(false)
 const payForm = ref({ id: 0, amount: 0 })
@@ -241,6 +255,52 @@ onMounted(async () => {
             <div><span class="text-muted-foreground">轨迹状态：</span>{{ fulfillment.trackingStatus || '—' }}</div>
           </div>
           <RelatedLinks :links="fulfillment.links as RelatedLinkType[]" title="关联单据" />
+        </div>
+        <!-- YE-28 物料齐套 + 排产时间轴 -->
+        <div class="rounded-md border border-border bg-subtle p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="text-[12px] font-medium text-foreground">物料齐套与排产</p>
+            <span v-if="kittingLoading" class="text-[10px] text-muted-foreground">加载中…</span>
+            <span v-else-if="fulfillmentDetail" class="text-[10px]"
+              :class="fulfillmentDetail.overall.degradedCount > 0 ? 'text-warning' : 'text-muted-foreground'">
+              {{ fulfillmentDetail.overall.degradedCount > 0 ? '部分系统数据不可用' : '数据已同步' }}
+            </span>
+          </div>
+          <template v-if="fulfillmentDetail">
+            <div class="flex items-center gap-3 text-[11px] flex-wrap">
+              <span>齐套状态：<b :class="fulfillmentDetail.overall.allComplete ? 'text-success' : 'text-destructive'">{{ fulfillmentDetail.overall.allComplete ? '全部齐套' : (fulfillmentDetail.overall.anyShortage ? '存在缺料' : '待确认') }}</b></span>
+              <span v-if="fulfillmentDetail.overall.earliestStart">计划开工：<b class="font-mono-tnum">{{ fmtDate(fulfillmentDetail.overall.earliestStart) }}</b></span>
+              <span v-if="fulfillmentDetail.overall.latestEnd">计划完工：<b class="font-mono-tnum">{{ fmtDate(fulfillmentDetail.overall.latestEnd) }}</b></span>
+            </div>
+            <div v-for="line in fulfillmentDetail.lines" :key="line.skuCode" class="rounded border border-border bg-card p-2 space-y-1.5">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-medium">{{ line.productName }}</span>
+                <span class="font-mono-tnum text-muted-foreground">{{ line.skuCode }} × {{ line.quantity }}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <span class="text-muted-foreground">齐套率：</span>
+                  <template v-if="line.kitting.ok"><b :class="line.kitting.complete ? 'text-success' : 'text-destructive'">{{ fmtRate(line.kitting.rate) }}</b><span class="text-muted-foreground">（{{ line.kitting.satisfiedLines }}/{{ line.kitting.totalLines }} 项）</span></template>
+                  <span v-else class="text-warning">不可用</span>
+                </div>
+                <div>
+                  <span class="text-muted-foreground">排产：</span>
+                  <template v-if="line.schedule.ok && line.schedule.hasSchedule">
+                    <b>{{ statusLabel[line.schedule.timelineStatus || ''] || line.schedule.timelineStatus }}</b>
+                    <span class="font-mono-tnum text-muted-foreground">{{ fmtDate(line.schedule.earliestStart) }} → {{ fmtDate(line.schedule.latestEnd) }}</span>
+                  </template>
+                  <span v-else class="text-muted-foreground">{{ line.schedule.ok ? '未排产' : '不可用' }}</span>
+                </div>
+              </div>
+              <div v-if="line.kitting.shortages.length" class="rounded bg-destructive/10 p-1.5 text-[10px]">
+                <span class="font-medium text-destructive">缺料清单：</span>
+                <span v-for="(s, i) in line.kitting.shortages" :key="s.materialCode" class="mr-2">
+                  {{ s.materialName }}（{{ s.materialCode }}）需 {{ s.required }}{{ s.unit }} / 可用 {{ s.available }}{{ s.unit }} / 缺 <b>{{ s.shortage }}{{ s.unit }}</b><span v-if="i < line.kitting.shortages.length - 1">；</span>
+                </span>
+              </div>
+            </div>
+          </template>
+          <p v-else-if="!kittingLoading" class="text-[11px] text-muted-foreground">齐套/排产数据暂不可用，请稍后重试。</p>
         </div>
       </div>
     </Modal>

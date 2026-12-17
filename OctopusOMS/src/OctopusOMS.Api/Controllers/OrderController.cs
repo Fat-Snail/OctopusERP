@@ -11,7 +11,8 @@ namespace OctopusOMS.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/order")]
-public class OrderController(OrderService svc, OmsPermissionService perm) : ControllerBase
+public class OrderController(OrderService svc, OmsPermissionService perm,
+    FulfillmentEnrichmentService enrichment) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -85,6 +86,30 @@ public class OrderController(OrderService svc, OmsPermissionService perm) : Cont
             links,
         };
         return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>
+    /// YE-28 履约详情：在履约信息之上叠加 WMS 物料齐套 + MES 排产时间轴。
+    /// 权限：沿用订单数据范围（业务员仅本人订单）；任一跨系统不可达即降级，不影响基础履约字段。
+    /// </summary>
+    [HttpGet("{id:long}/fulfillment-detail")]
+    public async Task<IActionResult> GetFulfillmentDetail(long id)
+    {
+        var order = await svc.GetByIdAsync(id);
+        if (order is null || !InScope(order)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+
+        var detail = await enrichment.BuildAsync(order, HttpContext.RequestAborted);
+        return Ok(new { code = 200, msg = "ok", data = new { fulfillment = new
+        {
+            orderId = order.OrderId,
+            platformOrderNo = order.PlatformOrderNo ?? order.ExternalOrderNo,
+            wmsOutboundOrderId = order.WmsOutboundOrderId,
+            carrier = order.Carrier,
+            trackingNo = order.TrackingNo,
+            trackingStatus = order.TrackingStatus,
+            shippedAt = order.ShippedAt,
+            hasFulfillment = order.WmsOutboundOrderId.HasValue || !string.IsNullOrWhiteSpace(order.TrackingNo),
+        }, detail.Lines, detail.Overall } });
     }
 
     [HttpPost]

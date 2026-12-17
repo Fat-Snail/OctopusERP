@@ -171,6 +171,57 @@ export async function getOrderFulfillment(id: number): Promise<FulfillmentSummar
   return unwrap(await http.get<ApiResponse<FulfillmentSummary>>(`/order/${id}/fulfillment`))
 }
 
+// ── YE-28 履约详情：WMS 齐套 + MES 排产 ──────────────────────────
+export interface ShortageBrief {
+  materialCode: string
+  materialName: string
+  unit: string
+  required: number
+  available: number
+  shortage: number
+}
+export interface KittingBrief {
+  ok: boolean
+  rate: number
+  complete: boolean
+  totalLines: number
+  satisfiedLines: number
+  shortages: ShortageBrief[]
+  error: string | null
+}
+export interface ScheduleBrief {
+  ok: boolean
+  hasSchedule: boolean
+  earliestStart: string | null
+  latestEnd: string | null
+  timelineStatus: string | null
+  workOrderCount: number
+  error: string | null
+}
+export interface FulfillmentLine {
+  skuCode: string
+  productName: string
+  quantity: number
+  kitting: KittingBrief
+  schedule: ScheduleBrief
+}
+export interface FulfillmentOverall {
+  allComplete: boolean
+  anyShortage: boolean
+  degradedCount: number
+  earliestStart: string | null
+  latestEnd: string | null
+}
+export interface FulfillmentDetail {
+  fulfillment: Omit<FulfillmentSummary, 'links'>
+  lines: FulfillmentLine[]
+  overall: FulfillmentOverall
+}
+
+export async function getFulfillmentDetail(id: number): Promise<FulfillmentDetail> {
+  return unwrap(await http.get<ApiResponse<FulfillmentDetail>>(`/order/${id}/fulfillment-detail`))
+}
+
 export async function payOrder(id: number, amount: number): Promise<Order> {
   return unwrap(await http.put<ApiResponse<Order>>(`/order/${id}/pay`, { amount }))
 }

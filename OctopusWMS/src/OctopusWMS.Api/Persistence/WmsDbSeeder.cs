@@ -59,6 +59,9 @@ public static class WmsDbSeeder
         // 易潮玩采购入库：5 张 IN-EY-*，MesPurchaseOrderId 回链 MES 采购单（幂等）。
         SeedChiChaoWanInbound(db);
         db.SaveChanges();
+        // YE-28：物料齐套底座——把采购物料落成可用库存（ProductCode=MAT-EY-xxx），并回填存量行编码。
+        SeedMaterialInventoryForKitting(db);
+        db.SaveChanges();
         // 李四销售出库：OUT-LS-001/002/003，回链 OMS 订单 + CRM 合同（幂等）。
         SeedLiSiOutbound(db);
         db.SaveChanges();
@@ -127,6 +130,76 @@ public static class WmsDbSeeder
         }
         db.SaveChanges();
         Console.WriteLine($"[WmsDbSeeder] 易潮玩采购入库种子完成：{DemoCompanyProfile.Purchases.Length} 张（幂等）");
+    }
+
+    /// <summary>
+    /// YE-28 齐套底座：按契约采购量给每种 MAT-EY-xxx 物料建可用库存行（WH-003 原材料仓，
+    /// StockStatus=available / CustomsStatus=none，ProductCode=物料编码），使 KittingService 有真实库存可比对。
+    /// 幂等：按 (WarehouseId, ProductCode, StockStatus) 判重，已存在则累加到采购量，绝不重复建行。
+    /// 同时回填存量行：Spec 前缀是 "MAT-EY-xxx · " 且 ProductCode 为空的库存行补上编码（方案 A 数据自愈）。
+    /// </summary>
+    public static void SeedMaterialInventoryForKitting(WmsDbContext db)
+    {
+        var warehouse = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == "WH-003")
+                        ?? db.Warehouses.FirstOrDefault();
+        if (warehouse == null) return;
+
+        // 1) 存量自愈：把 Spec 前缀里的物料编码回填到 ProductCode（不覆盖已有编码）。
+        foreach (var inv in db.Inventories.Where(x => x.ProductCode == null && x.Spec != null).ToList())
+        {
+            var spec = inv.Spec!;
+            var idx = spec.IndexOf(" · ", StringComparison.Ordinal);
+            var code = (idx > 0 ? spec[..idx] : spec).Trim();
+            if (code.StartsWith("MAT-EY-", StringComparison.OrdinalIgnoreCase))
+                inv.ProductCode = code;
+        }
+
+        // 2) 按采购量播种物料可用库存（每种物料取累计采购量，与 BOM 毛需求比对）。
+        var totals = new Dictionary<string, (string Name, string Unit, decimal Qty)>();
+        foreach (var po in DemoCompanyProfile.Purchases)
+        {
+            if (po.Status != "approved") continue;
+            foreach (var line in po.Lines)
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                if (!totals.TryGetValue(line.MaterialCode, out var acc))
+                    acc = (mat.Name, mat.Unit, 0m);
+                acc.Qty += line.Quantity;
+                totals[line.MaterialCode] = acc;
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        foreach (var (code, item) in totals)
+        {
+            var exists = db.Inventories.FirstOrDefault(x =>
+                x.WarehouseId == warehouse.WarehouseId && x.ProductCode == code
+                && x.StockStatus == "available" && x.CustomsStatus == "none");
+            if (exists is null)
+            {
+                db.Inventories.Add(new WmsInventory
+                {
+                    WarehouseId = warehouse.WarehouseId,
+                    ProductName = item.Name,
+                    ProductCode = code,
+                    Spec = code,
+                    Unit = item.Unit,
+                    StockStatus = "available",
+                    CustomsStatus = "none",
+                    StockDimensionsPinned = true,
+                    Quantity = item.Qty,
+                    LockedQuantity = 0,
+                    SafetyStock = 0,
+                    UpdatedAt = now,
+                });
+            }
+            else if (exists.Quantity < item.Qty)
+            {
+                // 幂等补差：采购量增加时只补足差额，不重复建行、不覆盖人工调整后的更高库存。
+                exists.Quantity = item.Qty;
+                exists.UpdatedAt = now;
+            }
+        }
     }
 
     /// <summary>

@@ -122,6 +122,7 @@ builder.Services.AddScoped<ResourceCalendarService>();
 builder.Services.AddSingleton<CapacityCalculator>();
 builder.Services.AddSingleton<ConflictDetector>();
 builder.Services.AddScoped<SchedulingService>();
+builder.Services.AddScoped<ProductionScheduleQueryService>();
 builder.Services.AddScoped<PlmProductSyncService>();
 builder.Services.AddScoped<OctopusMES.Api.Services.PlmSync.IPlmManufacturingClient, OctopusMES.Api.Services.PlmSync.PlmManufacturingClient>();
 builder.Services.AddScoped<OctopusMES.Api.Services.PlmSync.PlmManufacturingSyncService>();
