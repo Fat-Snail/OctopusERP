@@ -1,16 +1,49 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { CheckCircle2 } from '@lucide/vue'
-import { getFollowUpList, markFollowUpDone } from '@/api/followUp'
-import type { FollowUpReminderRow } from '@/api/followUp/types'
+import { CheckCircle2, Plus, Pencil, Trash2 } from '@lucide/vue'
+import {
+  getFollowUpList,
+  getFollowUpDue,
+  createFollowUp,
+  updateFollowUp,
+  deleteFollowUp,
+  markFollowUpDone,
+} from '@/api/followUp'
+import type { FollowUpReminderView, FollowUpUpsert } from '@/api/followUp/types'
+import { getCustomerList } from '@/api/customer'
+import type { CustomerListRow } from '@/api/customer/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 import { useCrmPermsStore } from '@/store/modules/crmPerms'
 
 const perms = useCrmPermsStore()
-const rows = ref<FollowUpReminderRow[]>([])
+const rows = ref<FollowUpReminderView[]>([])
 const loading = ref(false)
 const statusFilter = ref('active')
 const assignedFilter = ref('')
+const customers = ref<CustomerListRow[]>([])
+
+// 弹窗状态
+const showDialog = ref(false)
+const editingId = ref<number | null>(null)
+const form = ref<FollowUpUpsert>({
+  customerId: null,
+  skuCode: null,
+  dayOfMonth: 23,
+  action: '',
+  assignedTo: null,
+  status: 'active',
+  remark: null,
+})
+const saving = ref(false)
+
+async function loadCustomers() {
+  try {
+    const res = await getCustomerList({ pageNum: 1, pageSize: 500 })
+    customers.value = res.rows
+  } catch {
+    customers.value = []
+  }
+}
 
 async function loadData() {
   loading.value = true
@@ -26,25 +59,93 @@ async function loadData() {
 
 function reset() { statusFilter.value = 'active'; assignedFilter.value = ''; loadData() }
 
-async function handleDone(row: FollowUpReminderRow) {
-  if (!confirm(`确认已完成「${row.action}」？将记为下月之前已处理。`)) return
-  await markFollowUpDone(row.reminderId)
+async function handleDone(view: FollowUpReminderView) {
+  const r = view.reminder
+  if (!confirm(`确认已完成「${r.action}」？将记为下月之前已处理。`)) return
+  await markFollowUpDone(r.reminderId)
   await loadData()
 }
 
-const currentMonth = computed(() => new Date().toISOString().slice(0, 7))
-
-function isDoneThisMonth(row: FollowUpReminderRow): boolean {
-  return row.lastDoneMonth === currentMonth.value
+function openCreate() {
+  editingId.value = null
+  form.value = {
+    customerId: customers.value[0]?.customerId ?? null,
+    skuCode: null,
+    dayOfMonth: 23,
+    action: '',
+    assignedTo: null,
+    status: 'active',
+    remark: null,
+  }
+  showDialog.value = true
 }
 
-onMounted(loadData)
+function openEdit(view: FollowUpReminderView) {
+  const r = view.reminder
+  editingId.value = r.reminderId
+  form.value = {
+    customerId: r.customerId,
+    skuCode: r.skuCode,
+    dayOfMonth: r.dayOfMonth,
+    action: r.action,
+    assignedTo: r.assignedTo,
+    status: r.status,
+    remark: r.remark,
+  }
+  showDialog.value = true
+}
+
+async function saveForm() {
+  if (!form.value.action?.trim()) { alert('请填写待办动作'); return }
+  if (!form.value.customerId) { alert('请选择客户'); return }
+  saving.value = true
+  try {
+    if (editingId.value) await updateFollowUp(editingId.value, form.value)
+    else await createFollowUp(form.value)
+    showDialog.value = false
+    await loadData()
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleDelete(view: FollowUpReminderView) {
+  if (!confirm(`确认删除提醒「${view.reminder.action}」？`)) return
+  await deleteFollowUp(view.reminder.reminderId)
+  await loadData()
+}
+
+async function refreshDue() {
+  const due = await getFollowUpDue()
+  const dueIds = new Set(due.map(v => v.reminder.reminderId))
+  rows.value = rows.value.filter(v => dueIds.has(v.reminder.reminderId))
+}
+
+const currentMonth = computed(() => new Date().toISOString().slice(0, 7))
+const overdueCount = computed(() => rows.value.filter(v => v.dueState === 'overdue').length)
+
+const dueStateLabel: Record<string, string> = {
+  done: '本月已完成',
+  overdue: '已逾期',
+  due_today: '今日到期',
+  upcoming: '未到期',
+  paused: '已暂停',
+}
+
+onMounted(() => { loadCustomers(); loadData() })
 </script>
 
 <template>
   <div>
-    <PageHeader title="跟进提醒" :sub="`共 ${rows.length} 条周期性提醒 · 每月23日前主动询问缺货`">
+    <PageHeader title="跟进提醒" :sub="`共 ${rows.length} 条周期性提醒 · ${overdueCount} 条逾期 · 每月23日前主动询问缺货`">
       <template #actions>
+        <button
+          v-if="perms.hasPerm('crm:customer:manage')"
+          class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input bg-primary text-primary-foreground text-[12px] hover:opacity-90 cursor-pointer inline-flex items-center gap-1"
+          @click="openCreate"
+        >
+          <Plus :size="13" />新建提醒
+        </button>
         <span class="text-[11px] text-muted-foreground">当前月份 {{ currentMonth }}</span>
       </template>
     </PageHeader>
@@ -59,12 +160,13 @@ onMounted(loadData)
         <input
           v-model="assignedFilter"
           type="number"
-          placeholder="负责人 UserId（如李四=3）"
-          class="h-[var(--row-h)] pl-3 pr-3 w-[220px] rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          placeholder="负责人 UserId（李四=3）"
+          class="h-[var(--row-h)] pl-3 pr-3 w-[200px] rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           @keyup.enter="loadData"
         />
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent" @click="loadData">搜索</button>
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-muted-foreground hover:text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent" @click="reset">重置</button>
+        <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-muted-foreground hover:text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent" @click="refreshDue">只看本月待办</button>
       </div>
 
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
@@ -82,26 +184,47 @@ onMounted(loadData)
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.reminderId" class="border-b border-border last:border-0 hover:bg-subtle transition-colors">
-              <td class="px-4 py-2.5 font-mono text-[11px] text-muted-foreground">{{ row.reminderCode }}</td>
-              <td class="px-4 py-2.5 text-foreground">{{ row.remark ?? `客户#${row.customerId}` }}</td>
-              <td class="px-4 py-2.5 font-mono text-[11px] text-foreground">{{ row.skuCode ?? '—' }}</td>
-              <td class="px-4 py-2.5 text-foreground">每月 {{ row.dayOfMonth }} 日</td>
-              <td class="px-4 py-2.5 text-muted-foreground">{{ row.action }}</td>
-              <td class="px-4 py-2.5 text-muted-foreground">{{ row.assignedToName ?? row.assignedTo }}</td>
+            <tr v-for="view in rows" :key="view.reminder.reminderId" class="border-b border-border last:border-0 hover:bg-subtle transition-colors">
+              <td class="px-4 py-2.5 font-mono text-[11px] text-muted-foreground">{{ view.reminder.reminderCode }}</td>
+              <td class="px-4 py-2.5 text-foreground">{{ customers.find(c => c.customerId === view.reminder.customerId)?.customerName ?? view.reminder.remark ?? `客户#${view.reminder.customerId}` }}</td>
+              <td class="px-4 py-2.5 font-mono text-[11px] text-foreground">{{ view.reminder.skuCode ?? '—' }}</td>
+              <td class="px-4 py-2.5 text-foreground">每月 {{ view.dueDay }} 日</td>
+              <td class="px-4 py-2.5 text-muted-foreground">{{ view.reminder.action }}</td>
+              <td class="px-4 py-2.5 text-muted-foreground">{{ view.reminder.assignedToName ?? view.reminder.assignedTo }}</td>
               <td class="px-4 py-2.5">
-                <span v-if="isDoneThisMonth(row)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-status-success-surface text-status-success">本月已完成</span>
-                <span v-else class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-status-warning-surface text-status-warning">待跟进</span>
+                <span :class="[
+                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium',
+                  view.dueState === 'overdue' ? 'bg-destructive-surface text-destructive'
+                    : view.dueState === 'due_today' ? 'bg-status-warning-surface text-status-warning'
+                    : view.dueState === 'done' ? 'bg-status-success-surface text-status-success'
+                    : 'bg-subtle text-muted-foreground',
+                ]">
+                  <CheckCircle2 v-if="view.dueState === 'done'" :size="11" />
+                  {{ dueStateLabel[view.dueState] }}
+                </span>
               </td>
               <td class="px-4 py-2.5 text-right whitespace-nowrap">
                 <button
-                  v-if="perms.hasPerm('crm:customer:manage') && !isDoneThisMonth(row)"
-                  class="h-7 px-2 rounded-[var(--radius)] border border-input bg-transparent text-[11px] text-foreground hover:bg-subtle cursor-pointer inline-flex items-center gap-1"
-                  @click="handleDone(row)"
+                  v-if="perms.hasPerm('crm:customer:manage') && view.dueState !== 'done'"
+                  class="h-7 px-2 mr-1 rounded-[var(--radius)] border border-input bg-transparent text-[11px] text-foreground hover:bg-subtle cursor-pointer inline-flex items-center gap-1"
+                  @click="handleDone(view)"
                 >
-                  <CheckCircle2 :size="12" />标记完成
+                  <CheckCircle2 :size="12" />完成
                 </button>
-                <span v-else class="text-[11px] text-muted-foreground">—</span>
+                <button
+                  v-if="perms.hasPerm('crm:customer:manage')"
+                  class="h-7 px-2 mr-1 rounded-[var(--radius)] border border-input bg-transparent text-[11px] text-foreground hover:bg-subtle cursor-pointer inline-flex items-center gap-1"
+                  @click="openEdit(view)"
+                >
+                  <Pencil :size="12" />编辑
+                </button>
+                <button
+                  v-if="perms.hasPerm('crm:customer:manage')"
+                  class="h-7 px-2 rounded-[var(--radius)] border border-input bg-transparent text-[11px] text-destructive hover:bg-destructive-surface cursor-pointer inline-flex items-center gap-1"
+                  @click="handleDelete(view)"
+                >
+                  <Trash2 :size="12" />删除
+                </button>
               </td>
             </tr>
             <tr v-if="!loading && rows.length === 0">
@@ -109,6 +232,49 @@ onMounted(loadData)
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- 新建 / 编辑弹窗 -->
+    <div v-if="showDialog" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40" @click.self="showDialog = false">
+      <div class="w-[440px] max-w-[92vw] bg-card border border-border rounded-[var(--radius-lg)] p-5 space-y-3 shadow-xl">
+        <h3 class="text-[15px] font-semibold text-foreground">{{ editingId ? '编辑提醒' : '新建提醒' }}</h3>
+        <label class="block">
+          <span class="text-[12px] text-muted-foreground">客户</span>
+          <select v-model.number="form.customerId" class="mt-1 w-full h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-background px-3 text-[12px] text-foreground">
+            <option :value="null">请选择客户</option>
+            <option v-for="c in customers" :key="c.customerId" :value="c.customerId">{{ c.customerName }}</option>
+          </select>
+        </label>
+        <label class="block">
+          <span class="text-[12px] text-muted-foreground">SKU 型号（可选，留空表示客户级提醒）</span>
+          <input v-model="form.skuCode" placeholder="如 TQ-ETWJ-QC-044-1" class="mt-1 w-full h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-background px-3 text-[12px] text-foreground" />
+        </label>
+        <div class="flex gap-3">
+          <label class="flex-1 block">
+            <span class="text-[12px] text-muted-foreground">每月触发日（1-31）</span>
+            <input v-model.number="form.dayOfMonth" type="number" min="1" max="31" class="mt-1 w-full h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-background px-3 text-[12px] text-foreground" />
+          </label>
+          <label class="flex-1 block">
+            <span class="text-[12px] text-muted-foreground">状态</span>
+            <select v-model="form.status" class="mt-1 w-full h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-background px-3 text-[12px] text-foreground">
+              <option value="active">进行中</option>
+              <option value="paused">已暂停</option>
+            </select>
+          </label>
+        </div>
+        <label class="block">
+          <span class="text-[12px] text-muted-foreground">待办动作</span>
+          <input v-model="form.action" placeholder="如：主动询问缺货并确认下月订货量" class="mt-1 w-full h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-background px-3 text-[12px] text-foreground" />
+        </label>
+        <label class="block">
+          <span class="text-[12px] text-muted-foreground">备注（可选）</span>
+          <input v-model="form.remark" class="mt-1 w-full h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-background px-3 text-[12px] text-foreground" />
+        </label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button class="h-[var(--row-h)] px-4 rounded-[var(--radius)] border border-input bg-transparent text-[12px] text-foreground hover:bg-subtle cursor-pointer" @click="showDialog = false">取消</button>
+          <button :disabled="saving" class="h-[var(--row-h)] px-4 rounded-[var(--radius)] border border-input bg-primary text-primary-foreground text-[12px] hover:opacity-90 cursor-pointer disabled:opacity-50" @click="saveForm">{{ saving ? '保存中…' : '保存' }}</button>
+        </div>
       </div>
     </div>
   </div>

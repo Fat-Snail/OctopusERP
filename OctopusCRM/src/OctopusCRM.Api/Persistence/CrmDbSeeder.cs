@@ -28,6 +28,43 @@ public static class CrmDbSeeder
         SeedCompanyProfileLeads(db);
         // 李四名下三笔真实业务（幂等，从共享契约取值）：定制合同/询盘/月度订购/周期提醒
         SeedLiSiBusiness(db);
+        // 其他客户的周期性补货提醒（销售工作台"本月待办"演示，独立编号段 RM-EY-）
+        SeedAdditionalReminders(db);
+    }
+
+    /// <summary>
+    /// 其他客户的周期性补货提醒（契约 AdditionalReminders，编号段 RM-EY-）。
+    /// 幂等：按 ReminderCode 判定；客户按 CustomerCode 取已播种记录（外键完整）。
+    /// 负责人/创建人取契约 AssignedTo，与李四名下提醒口径一致。
+    /// </summary>
+    public static void SeedAdditionalReminders(CrmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var added = false;
+        foreach (var (code, customerCode, dayOfMonth, action, assignedTo) in DemoCompanyProfile.AdditionalReminders)
+        {
+            if (db.FollowUpReminders.Any(r => r.ReminderCode == code)) continue;
+            var customer = db.Customers.FirstOrDefault(c => c.CustomerCode == customerCode);
+            if (customer == null) continue; // 客户未播种则跳过，避免外键失败
+            db.FollowUpReminders.Add(new CrmFollowUpReminder
+            {
+                ReminderCode = code,
+                CustomerId = customer.CustomerId,
+                SkuCode = null,
+                DayOfMonth = dayOfMonth,
+                Action = action,
+                AssignedTo = assignedTo,
+                AssignedToName = assignedTo == DemoCompanyProfile.SalesRepLiSiUserId
+                    ? DemoCompanyProfile.SalesRepLiSiName : null,
+                Status = "active",
+                Remark = $"{customer.CustomerName}·周期性补货跟进",
+                CreatedBy = assignedTo,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            added = true;
+        }
+        if (added) db.SaveChanges();
     }
 
     /// <summary>

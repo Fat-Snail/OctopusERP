@@ -85,16 +85,18 @@
 | YE-21 | OMS 订单数据范围（行级权限） | 李四(yiyi_sales)登录 OMS 仅见本人订单(CreatedBy=3)；admin/租户管理员全量；前端 createdBy 传参不可绕过；详情/履约/写操作越权返回 404 | ✅ | `OmsPermissionService.ScopedUserId` + `OrderService.GetListAsync(scopeCreatedBy)` + `OrderController` 统一收紧 | M |
 | YE-22 | PLM 成品/半成品统一产品模型 | 对齐主流：成品/半成品同为 plm_product，靠 ItemType 区分；3 种白胚提升为半成品产品(9101+，SkuCode=物料编码关联)；产品列表按类型筛选+标签；BOM 父项通用化(未来半成品可挂制造版本) | ✅ | `Product.ItemType` + `SeedSemiFinishedProducts` + 存量回填 + 前端筛选/标签 | M |
 | YE-23 | FIN 凭证数据范围（行级权限） | 李四(yiyi_sales/本地 sales)登录 FIN 凭证页仅见本人 SalesRepId 的凭证；总裁/会计全量；前端无法绕过；越权详情/反查/过账/作废均 404 | ✅ | `FinPermissionService.GetScopedSalesRepIdAsync` + `VoucherService` 范围过滤 + `VoucherController` 统一收紧 | M |
+| YE-24 | CRM 跟进提醒补齐（销售工作台第 1 步） | 李四登录即见本月到期/逾期缺货询问提醒（福州天成超市 23 日 + 其他客户另设日期）；可为客户新增/编辑/停用提醒；到期/逾期/本月完成服务端计算；业务员仅见本人 AssignedTo 提醒，admin 全量，assignedTo 传参不可越权，越权 CRUD 404 | ✅ | `FollowUpReminderService`(scope+到期计算+CRUD) + `FollowUpReminderController`(due/POST/PUT/DELETE) + 契约 `AdditionalReminders` + 前端弹窗/状态标签 | S~M |
 
 ### 当前进度总览（截至 2026-12-17）
 
 | 指标 | 数值 |
 |---|---|
-| 需求总数 | 23 项 |
-| ✅ 已实现 | **23 项（全部收口）** |
+| 需求总数 | 24 项 |
+| ✅ 已实现 | **24 项（全部收口）** |
 | ⬜ 待补 | 0 项 |
 | 已覆盖模块 | UMC / PLM / MES / WMS / CRM / OMS / FIN |
-| 本轮全量回归 | PLM 78 ｜ MES 169 ｜ WMS 495 ｜ OMS 117 ｜ FIN 106 全绿 |
+| 本轮全量回归 | PLM 78 ｜ MES 169 ｜ WMS 495 ｜ OMS 117 ｜ FIN 106 ｜ CRM 89 全绿 |
+| 销售工作台 | 方案见 [SALES_WORKBENCH_PLAN.md](SALES_WORKBENCH_PLAN.md)；第 1 步（CRM 提醒补齐）已完成，后续：货款多窗口 → 齐套/MES 排产接口 → 工作台聚合 |
 | 数据落地点 | 各模块 `DbSeeder`（服务启动时幂等补种） |
 
 ---
@@ -133,6 +135,7 @@
 | 2026-12-17 | OMS 订单数据范围（行级权限）：修复「李四登录 OMS 能看到全公司订单」。`OmsPermissionService.ScopedUserId()` 以 JWT 角色判定范围（admin/yiyi_admin 全量、`yiyi_sales` 仅本人、其余向后兼容），不依赖 UMC effective-policy（李四多角色按 Min() 会合并成"本部门"）；`OrderService.GetListAsync` 增 `scopeCreatedBy` 服务端强制过滤（覆盖前端 createdBy 传参）；`OrderController` 列表/详情/履约聚合/写操作（支付/下推/预售/取消）统一收紧，越权返回 404；测试工厂支持逗号分隔多角色以模拟真实李四(editor+yiyi_sales)；新增 7 个范围测试，OMS 全量 117 通过 | `361a2f0` |
 | 2026-12-17 | PLM 成品/半成品统一产品模型（YE-22，用户选"对齐主流"）：主流 ERP 把成品/半成品统一为物料、靠 ItemType 区分、BOM 自关联；本轮 `Product` 加 `ItemType`(finished/semi_finished，默认 finished 向后兼容)+DbContext 显式映射+存量库列级自愈；契约新增 `SemiFinishedProducts`(3 种白胚，SkuCode=MaterialCode 关联物料，ID 段 9101+)；`SeedSemiFinishedProducts` 幂等播种并回填存量成品 ItemType；产品列表/详情 DTO 带 itemType，`GetListAsync` 支持 itemType 筛选，前端产品列表加类型筛选下拉+名称类型标签；`DEMO_COMPANY_PROFILE.md` 补 8.1.1 节；新增 6 个测试（ItemType/固定 ID/物料关联/幂等/ID 段不重叠/筛选/存量回填），PLM 全量 78 通过、前端 typecheck 通过 | `da49ca3` |
 | 2026-12-17 | FIN 凭证数据范围（YE-23，用户报告"李四在 /vouchers 能看到全公司凭证"）：根因同 OMS——李四本地 sales 视角，但 UMC editor 平台角色带 VoucherRead 权限码，VoucherController.List 只校验权限码无服务端行级过滤。修复：`FinPermissionService.GetScopedSalesRepIdAsync`（本地 sales→仅本人，总裁/会计→全量）；`VoucherService.GetListAsync/GetByIdAsync` 增 scopeSalesRepId，按分录 SalesRepId==本人 OR (Source=manual AND CreatedBy==本人) 过滤；VoucherController 列表/详情/反查/过账/作废统一收紧，越权 404。口径与 BI 销售看板一致，不依赖 CreatedBy（seeder 默认写李四）。新增 `VoucherDataScopeTests` 6 项，FIN 全量 106 通过 | `c351305` |
+| 2026-12-17 | CRM 跟进提醒补齐（YE-24，销售工作台第 1 步，方案见 `SALES_WORKBENCH_PLAN.md`）：原有仅列表+标记完成，无到期计算与维护，且 `assignedTo` 传参可越权看他人提醒。新增 `FollowUpReminderService`（admin/yiyi_admin 全量可指定负责人、业务员强制本人；到期日/逾期/今日到期/本月完成计算；CRUD）；Controller 增 `/due`、POST/PUT/DELETE，列表/CRUD 全走服务端 scope，越权 404；契约 `AdditionalReminders` + `SeedAdditionalReminders` 幂等补 3 条其他客户提醒（郭志业18日/林美轩25日/星潮28日，独立段 RM-EY-）；前端加新建/编辑/删除弹窗 + 逾期/到期状态标签 + "只看本月待办"。提醒编号改毫秒+随机后缀防同秒并发撞唯一索引。新增 `FollowUpReminderTests` 7 项，CRM 全量 89 通过、vue-tsc 通过 | 待提交 |
 
 ---
 

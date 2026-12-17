@@ -330,6 +330,19 @@
 - **李四不新建、不移除旧角色**：新建会导致 CRM/OMS/FIN 历史数据断链；移除 editor 会破坏既有 `DataScopeTests`（lisi common+editor → 本部门=2 人）。业务员隔离在 FIN 由 `sales` 视角 + 服务端 SalesRepId 过滤强制，与 UMC DataScope 无关。
 - 幂等 marker：角色按 `RoleKey`、用户按 `UserName`、关联按 (UserId,RoleId)/(UserId,DeptId)/(RoleId,MenuId) 判重；固定 ID 被占用时回退自增。
 
+### 8.9 周期性跟进提醒（CRM `crm_follow_up_reminder`，2026-12-17 补）
+
+销售工作台（见 `SALES_WORKBENCH_PLAN.md`）"本月待办"数据源。全部归属李四（AssignedTo=3），按 `ReminderCode` 幂等落地，重启 CRM 服务生效。
+
+| 编号段 | 提醒 | 触发日 | 动作 | 客户 |
+|---|---|---|---|---|
+| `RM-LS-001/002` | 李百诚月度订购两款童趣 SKU | 每月 23 日 | 主动询问缺货并确认下月订货量（契约 `RestockReminderAction`） | CUS-LS-003 福州天成超市（李百诚） |
+| `RM-EY-001` | 淘宝店铺补货跟进 | 每月 18 日 | 询问淘宝店铺下月补货计划 | CUS-LS-001 淘乐乐淘宝店铺（郭志业） |
+| `RM-EY-002` | 定制打样跟进 | 每月 25 日 | 跟进批量定制打样进度并确认下单意向 | CUS-LS-002 天使美贸易公司（林美轩） |
+| `RM-EY-003` | 文创零售补货跟进 | 每月 28 日 | 询问星潮文创零售月末补货需求 | CUS-EY-002 星潮文创零售 |
+
+契约定义 `DemoCompanyProfile.AdditionalReminders`（RM-EY- 三条），由 `CrmDbSeeder.SeedAdditionalReminders` 幂等播种；`AssignedTo`/`CreatedBy` 取契约值，客户按 `CustomerCode` 取已播种记录保证外键完整。到期/逾期/本月完成由服务端 `FollowUpReminderService` 按 `DayOfMonth` + `LastDoneMonth` 计算；业务员仅见本人 `AssignedTo` 提醒，admin/租户管理员可看全量或指定负责人。
+
 ---
 
 ## 9. 落地顺序与验收

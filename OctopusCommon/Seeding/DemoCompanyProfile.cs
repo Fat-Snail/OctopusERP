@@ -303,6 +303,18 @@ public static class DemoCompanyProfile
     public const int RestockReminderDayOfMonth = 23;
     public const string RestockReminderAction = "主动询问缺货并确认下月订货量";
 
+    /// <summary>
+    /// 其他客户的周期性补货提醒（销售工作台"本月待办"演示）。与李百诚两条 23 日提醒独立编号段 RM-EY-。
+    /// (提醒编码, 客户编码, 每月触发日, 动作, 负责人UMCUserId)。
+    /// 客户编码引用 <see cref="LiSiCustomers"/>，负责人默认李四(=3)。
+    /// </summary>
+    public static readonly (string ReminderCode, string CustomerCode, int DayOfMonth, string Action, long AssignedTo)[] AdditionalReminders =
+    [
+        ("RM-EY-001", "CUS-LS-001", 18, "询问淘宝店铺下月补货计划", SalesRepLiSiUserId),
+        ("RM-EY-002", "CUS-LS-002", 25, "跟进批量定制打样进度并确认下单意向", SalesRepLiSiUserId),
+        ("RM-EY-003", "CUS-EY-002", 28, "询问星潮文创零售月末补货需求", SalesRepLiSiUserId),
+    ];
+
     /// <summary>三笔业务的单号（独立编号段，幂等 marker）。</summary>
     public static class BizDocs
     {
