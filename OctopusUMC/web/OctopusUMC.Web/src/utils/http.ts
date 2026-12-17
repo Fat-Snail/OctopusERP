@@ -33,7 +33,16 @@ service.interceptors.response.use(
 
 function unwrap<T>(res: AxiosResponse<ApiResponse<T>>): T {
   if (res.data.code !== 200) {
-    throw new Error(res.data.msg || '请求失败')
+    // 后端统一用 HTTP 200 + body.code 表达业务错误（401 密码错、403 禁用等）。
+    // 以前这里抛裸 Error，调用方拿不到 status，登录页误判成「后端未启动」。
+    // 把 code 挂到 response 上，让调用方按业务码分类处理。
+    const err = new Error(res.data.msg || '请求失败') as Error & {
+      code?: number
+      response?: { status: number; data: ApiResponse<T> }
+    }
+    err.code = res.data.code
+    err.response = { status: res.data.code, data: res.data }
+    throw err
   }
   return res.data.data
 }

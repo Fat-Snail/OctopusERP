@@ -21,11 +21,16 @@ export const useUserStore = defineStore('user', () => {
     userInfo.value = result
   }
 
+  /** 同步清空本地会话，不等待后端。登出竞态兜底用：后端卡住时先让本地态变「未登录」，否则路由守卫会把 /login 弹回工作台。 */
+  function clearSession(): void {
+    userInfo.value = null
+  }
+
   async function logout(): Promise<void> {
     try {
       await post<null>('/account/logout', {})
     } finally {
-      userInfo.value = null
+      clearSession()
     }
   }
 
@@ -39,5 +44,5 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
-  return { userInfo, isLoggedIn, permissions, roles, hasPermission, login, logout, fetchMe }
+  return { userInfo, isLoggedIn, permissions, roles, hasPermission, login, logout, clearSession, fetchMe }
 })

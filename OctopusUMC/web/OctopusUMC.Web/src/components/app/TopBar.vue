@@ -25,8 +25,12 @@ async function handleLogout() {
       new Promise((resolve) => setTimeout(resolve, 3000)),
     ])
   } catch {
-    // 忽略：本地状态已在 store 的 finally 里清空
+    // 忽略：本地状态在下方 finally 里强制清空
   } finally {
+    // 关键：超时兜底分支触发时 logout() 可能仍在 pending，本地 userInfo 尚未清空。
+    // 若不在此处同步清掉，路由守卫会认为「已登录访问 /login」并把页面弹回工作台，
+    // 表现为「点退出毫无反应」。clearSession 幂等，正常登出时重复调用无副作用。
+    userStore.clearSession()
     router.push('/login')
   }
 }

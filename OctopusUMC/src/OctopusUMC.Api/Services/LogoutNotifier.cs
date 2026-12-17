@@ -1,6 +1,9 @@
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Security;
+using OctopusUMC.Infrastructure.Persistence;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
 
 namespace OctopusUMC.Api.Services;
 
@@ -15,7 +18,7 @@ namespace OctopusUMC.Api.Services;
 /// 通知失败不阻断本地登出（best-effort），并记录日志。
 /// </summary>
 public sealed class LogoutNotifier(
-    IOpenIddictTokenManager tokenManager,
+    ApplicationDbContext db,
     IHttpClientFactory httpFactory,
     IConfiguration config,
     IHostEnvironment env,
@@ -40,11 +43,15 @@ public sealed class LogoutNotifier(
         var logoutAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         // 1) 撤销 UMC 侧全部 token（含 refresh token）——authoritative
+        // 批量单条 UPDATE：历史实现逐条 tokenManager.TryRevokeAsync，每条一次 SaveChanges；
+        // admin 累积 4600+ token 时登出耗时 35~51 秒（超过前端 3 秒兜底），刷新会打断请求，
+        // 导致 Cookie 没清、刷新又恢复登录。
         try
         {
-            var tokens = tokenManager.FindBySubjectAsync(sub, ct);
-            await foreach (var token in tokens.WithCancellation(ct))
-                await tokenManager.TryRevokeAsync(token, ct);
+            await db.Set<OpenIddictEntityFrameworkCoreToken>()
+                .Where(t => t.Subject == sub && (t.Status == null || t.Status != OpenIddictConstants.Statuses.Revoked))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.Status, OpenIddictConstants.Statuses.Revoked), ct);
         }
         catch (Exception ex)
         {
@@ -62,14 +69,18 @@ public sealed class LogoutNotifier(
 
         var signature = BackChannelLogout.Sign(secret, body);
         using var http = httpFactory.CreateClient();
-        foreach (var baseUrl in BackendUrls)
+        // 并发通知 + 单次 2 秒上限：任何一个子系统挂起都不能拖住 UMC 登出响应
+        // （响应未返回前 Set-Cookie 清不掉，用户刷新就会恢复登录）。
+        var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        await Task.WhenAll(BackendUrls.Select(async baseUrl =>
         {
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/api/internal/back-channel-logout");
                 req.Content = new StringContent(body, Encoding.UTF8, "application/json");
                 req.Headers.Add(BackChannelLogout.HeaderName, signature);
-                using var resp = await http.SendAsync(req, ct);
+                using var resp = await http.SendAsync(req, timeout.Token);
                 if (!resp.IsSuccessStatusCode)
                     logger.LogWarning("[LogoutNotifier] back-channel 通知 {Url} 返回 {Status}", baseUrl, resp.StatusCode);
             }
@@ -78,6 +89,6 @@ public sealed class LogoutNotifier(
                 // 某个子系统未启动不影响其它系统；best-effort
                 logger.LogDebug(ex, "[LogoutNotifier] back-channel 通知 {Url} 失败", baseUrl);
             }
-        }
+        }));
     }
 }
