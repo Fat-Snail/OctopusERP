@@ -339,7 +339,10 @@ OMS（`CreatedBy`）与 FIN（`SalesRepId`）的服务端强制过滤已在上�
 | 第 2 步 | WMS `KittingService` + 物料库存播种/编码回填 + 齐套内部接口（YE-28） | ✅ 已落地 |
 | 第 3 步 | MES 排产查询（按 SKU 反查工单时间轴，非 MRP 运算）+ 内部接口（YE-28） | ✅ 已落地 |
 | 聚合落点 | OMS `/order/{id}/fulfillment-detail` 聚合齐套+排产（订单详情区块展示），权限沿用 OMS `CreatedBy` 范围；3s 超时区块降级 | ✅ 已落地（YE-28） |
-| 后续 | CRM 统一工作台页 `SalesWorkbench.vue` 聚合三系统卡片 + 货款看板 | ⬜ 未开始 |
+| 链路可查性 | 库存页维度文案修正 + 齐套检查弹窗；MES 工单搜索 + 工序报工弹窗；排产资源/日历/计划种子 + 看板自动定位日期；出库单搜索（YE-29） | ✅ 已落地 |
+| 销售流程看板 | CRM `/sales-workbench`：`SalesWorkbenchService` 聚合 OMS 订单 + WMS 齐套/出库 + MES 排产/工单状态五步流程，刷新按钮 + 异常跳转链接（业务员仅本人订单，管理员全量）（YE-30） | ✅ 已落地 |
+| 货款动向 | FIN `PaymentMovementService`：定金 / 已结单 / 待收余额 + 本月·本季度·半年·上年成交量与回款（按业务员隔离），`GET /api/internal/payment-movement` 接入 CRM `/sales-workbench` 货款动向区块（3 汇总卡 + 4 窗口卡 + 明细，独立降级）；`fin_ar_receipt`/`crm_payment` 加 `PaymentType` 并自愈（YE-31） | ✅ 已落地 |
+| 异常跳转可回原页 | 看板异常链接进入 WMS 库存/出库、MES 工单/排产、OMS 订单等深层页面时保留原地址：未登录先跳 UMC，认证后按 OIDC `state.returnTo` 白名单回原页面（全系统统一）；上游超时改中文提示，WMS 库存页加 15s 超时与失败重试 | ✅ 已落地（登录回跳修复） |
 
 YE-28 采用方案 A（编码回填 `ProductCode` + 存量 Spec 兜底）解决 7.1 编码坑；齐套口径为项数口径（满足项数/BOM 项数），实时计算不落表；排产只回答"已排产工单的开工/完工日"，系统无 MRP 运算表。
 
