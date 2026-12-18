@@ -180,4 +180,54 @@ public class CustomerGovernanceTests : IClassFixture<CrmTestFactory>
         var doc = await SendAsync(HttpMethod.Get, $"/api/customer/{id}/access-logs", userId: 2, role: "common");
         doc.RootElement.GetProperty("code").GetInt32().Should().Be(404);
     }
+
+    [Fact]
+    public async Task FollowUpLog_IsGroupOnlyAndShowsSalesFollowUps()
+    {
+        var id = await FindCustomerIdAsync("福州天成超市");
+        var content = $"集团日志可见性测试-{Guid.NewGuid():N}";
+        var added = await SendAsync(HttpMethod.Post, $"/api/customer/{id}/follow-ups", userId: 3, role: "editor",
+            body: new { channel = "wechat", content });
+        added.RootElement.GetProperty("code").GetInt32().Should().Be(200);
+
+        var log = await SendAsync(HttpMethod.Get, $"/api/customer/follow-up-log?keyword={Uri.EscapeDataString(content)}");
+        log.RootElement.GetProperty("code").GetInt32().Should().Be(200);
+        var rows = log.RootElement.GetProperty("data").EnumerateArray().ToList();
+        rows.Should().ContainSingle();
+        rows[0].GetProperty("customerId").GetInt64().Should().Be(id);
+        rows[0].GetProperty("source").GetString().Should().Be("manual");
+        rows[0].GetProperty("createdByName").GetString().Should().Be("lisi");
+        rows[0].GetProperty("ownerUserId").GetInt64().Should().Be(3);
+
+        var denied = await SendAsync(HttpMethod.Get, "/api/customer/follow-up-log", userId: 3, role: "yiyi_sales");
+        denied.RootElement.GetProperty("code").GetInt32().Should().Be(404);
+    }
+
+    [Fact]
+    public async Task ReminderDone_WritesGroupVisibleLogOnlyOncePerMonth()
+    {
+        var list = await SendAsync(HttpMethod.Get, "/api/follow-up-reminder?assignedTo=3", userId: 3, role: "yiyi_sales");
+        var reminders = list.RootElement.GetProperty("data").EnumerateArray().ToList();
+        reminders.Should().NotBeEmpty();
+        var target = reminders[0].GetProperty("reminder");
+
+        for (var i = 0; i < 2; i++)
+        {
+            var done = await SendAsync(HttpMethod.Put,
+                $"/api/follow-up-reminder/{target.GetProperty("reminderId").GetInt64()}/done",
+                userId: 3, role: "editor", body: new { month = "2099-01" });
+            done.RootElement.GetProperty("code").GetInt32().Should().Be(200);
+        }
+
+        var action = target.GetProperty("action").GetString()!;
+        var log = await SendAsync(HttpMethod.Get,
+            $"/api/customer/follow-up-log?keyword={Uri.EscapeDataString(action)}");
+        var customerId = target.GetProperty("customerId").GetInt64();
+        var rows = log.RootElement.GetProperty("data").EnumerateArray()
+            .Where(r => r.GetProperty("customerId").GetInt64() == customerId).ToList();
+        var reminderRows = rows.Where(r => r.GetProperty("source").GetString() == "reminder").ToList();
+        reminderRows.Should().ContainSingle("同一提醒同月重复点完成不应重复留痕");
+        reminderRows[0].GetProperty("createdByName").GetString().Should().Be("lisi");
+        reminderRows[0].GetProperty("content").GetString().Should().Contain(action);
+    }
 }

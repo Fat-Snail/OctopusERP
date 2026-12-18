@@ -111,6 +111,33 @@ export interface FollowUpView {
   contactedAt: string
   createdBy: number
   createdAt: string
+  source?: string
+  createdByName?: string | null
+}
+
+export interface FollowUpLogRow {
+  followUpId: number
+  customerId: number
+  customerCode: string
+  customerName: string
+  ownerUserId: number | null
+  ownerName: string | null
+  createdBy: number
+  createdByName: string | null
+  channel: string
+  source: string
+  content: string
+  nextAction: string | null
+  contactedAt: string
+  createdAt: string
+}
+
+export interface FollowUpLogQuery {
+  ownerUserId?: number
+  customer?: string
+  from?: string
+  to?: string
+  keyword?: string
 }
 
 export interface AccessLogView {

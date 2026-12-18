@@ -37,6 +37,9 @@ public class FollowUpReminderService(CrmDbContext db, IHttpContextAccessor http)
     private long CurrentUserId =>
         long.TryParse(http.HttpContext?.User?.FindFirst("sub")?.Value, out var id) ? id : 0;
 
+    private string CurrentUserName =>
+        http.HttpContext?.User?.FindFirst("name")?.Value ?? $"user{CurrentUserId}";
+
     /// <summary>
     /// 数据范围负责人：admin / yiyi_admin → null（全量，可指定负责人）；
     /// 其余（含李四 yiyi_sales / common / editor）→ 当前用户（仅本人）。
@@ -188,15 +191,48 @@ public class FollowUpReminderService(CrmDbContext db, IHttpContextAccessor http)
         return true;
     }
 
-    /// <summary>标记本月完成：先做范围校验，越权返回 null。</summary>
+    /// <summary>
+    /// 标记本月完成：先做范围校验，越权返回 null。
+    /// 首次完成同步写入标准跟进日志与审计日志（集团账号可在跟进日志中查看），
+    /// 重复点完成不重复留痕；同时更新客户有效跟进时间。
+    /// </summary>
     public async Task<CrmFollowUpReminder?> MarkDoneAsync(long id, string? month)
     {
         var entity = await GetInScopeAsync(id);
         if (entity == null) return null;
-        entity.LastDoneMonth = string.IsNullOrWhiteSpace(month)
+        var targetMonth = string.IsNullOrWhiteSpace(month)
             ? DateTime.UtcNow.ToString("yyyy-MM")
             : month!.Trim();
-        entity.UpdatedAt = DateTime.UtcNow;
+        var alreadyDone = string.Equals(entity.LastDoneMonth, targetMonth, StringComparison.Ordinal);
+        var now = DateTime.UtcNow;
+        entity.LastDoneMonth = targetMonth;
+        entity.UpdatedAt = now;
+
+        if (!alreadyDone && entity.CustomerId > 0)
+        {
+            var content = $"周期性跟进完成：{entity.Action}";
+            db.CustomerFollowUps.Add(new CrmCustomerFollowUp
+            {
+                CustomerId = entity.CustomerId,
+                OwnerUserId = entity.AssignedTo,
+                Channel = "reminder",
+                Content = content,
+                NextAction = string.IsNullOrWhiteSpace(entity.Remark) ? null : entity.Remark.Trim(),
+                ContactedAt = now,
+                Source = "reminder",
+                CreatedBy = CurrentUserId,
+                CreatedByName = CurrentUserName,
+                CreatedAt = now,
+            });
+            var customer = await db.Customers.FirstOrDefaultAsync(c => c.CustomerId == entity.CustomerId);
+            if (customer != null) customer.LastFollowUpAt = now;
+            db.CustomerAccessLogs.Add(new CrmCustomerAccessLog
+            {
+                CustomerId = entity.CustomerId, UserId = CurrentUserId, UserName = CurrentUserName,
+                Action = "follow_up", Reason = "reminder", Detail = content, CreatedAt = now,
+            });
+        }
+
         await db.SaveChangesAsync();
         return entity;
     }

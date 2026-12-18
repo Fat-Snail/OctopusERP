@@ -9,6 +9,8 @@ import type {
   DuplicateHint,
   FollowUpView,
   FollowUpRequest,
+  FollowUpLogRow,
+  FollowUpLogQuery,
   AccessLogView,
   ContactRow,
 } from './types'
@@ -80,4 +82,9 @@ export async function addFollowUp(id: number, data: FollowUpRequest): Promise<Fo
 
 export async function getAccessLogs(id: number): Promise<AccessLogView[]> {
   return unwrap(await http.get<ApiResponse<AccessLogView[]>>(`/${id}/access-logs`))
+}
+
+/** 集团账号跟进日志（仅 admin / yiyi_admin 可读）。 */
+export async function getFollowUpLog(params: FollowUpLogQuery): Promise<FollowUpLogRow[]> {
+  return unwrap(await http.get<ApiResponse<FollowUpLogRow[]>>('/follow-up-log', { params }))
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Seeding;
 using OctopusCRM.Api.Persistence;
@@ -85,6 +86,25 @@ public record FollowUpView(
     string? NextAction,
     DateTime ContactedAt,
     long CreatedBy,
+    DateTime CreatedAt,
+    string Source = "manual",
+    string? CreatedByName = null);
+
+/// <summary>集团账号查看的全量跟进日志：跨客户、带负责人与记录人，不含联系方式等敏感字段。</summary>
+public sealed record FollowUpLogView(
+    long FollowUpId,
+    long CustomerId,
+    string CustomerCode,
+    string CustomerName,
+    long? OwnerUserId,
+    string? OwnerName,
+    long CreatedBy,
+    string? CreatedByName,
+    string Channel,
+    string Source,
+    string Content,
+    string? NextAction,
+    DateTime ContactedAt,
     DateTime CreatedAt);
 
 public record AccessLogView(
@@ -545,7 +565,9 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
             Content = content.Trim(),
             NextAction = string.IsNullOrWhiteSpace(nextAction) ? null : nextAction.Trim(),
             ContactedAt = contactedAt ?? now,
+            Source = "manual",
             CreatedBy = scope.CurrentUserId,
+            CreatedByName = scope.CurrentUserName,
             CreatedAt = now,
         };
         db.CustomerFollowUps.Add(entity);
@@ -557,7 +579,8 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
         });
         await db.SaveChangesAsync();
         return new FollowUpView(entity.FollowUpId, entity.CustomerId, entity.OwnerUserId,
-            entity.Channel, entity.Content, entity.NextAction, entity.ContactedAt, entity.CreatedBy, entity.CreatedAt);
+            entity.Channel, entity.Content, entity.NextAction, entity.ContactedAt, entity.CreatedBy, entity.CreatedAt,
+            entity.Source, entity.CreatedByName);
     }
 
     public async Task<List<FollowUpView>> GetFollowUpsAsync(long customerId)
@@ -567,9 +590,64 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
             .Where(x => x.CustomerId == customerId)
             .OrderByDescending(x => x.ContactedAt)
             .Select(x => new FollowUpView(x.FollowUpId, x.CustomerId, x.OwnerUserId,
-                x.Channel, x.Content, x.NextAction, x.ContactedAt, x.CreatedBy, x.CreatedAt))
+                x.Channel, x.Content, x.NextAction, x.ContactedAt, x.CreatedBy, x.CreatedAt,
+                x.Source, x.CreatedByName))
             .ToListAsync();
     }
+
+    /// <summary>
+    /// 集团账号跟进日志：全量跨客户查询，仅 admin / yiyi_admin 可用；业务员返回 null（接口 404）。
+    /// 日期窗口按联系时间过滤，左闭右开；最多返回 500 条避免大表无界扫描。
+    /// </summary>
+    public async Task<List<FollowUpLogView>?> GetFollowUpLogAsync(
+        long? ownerUserId, string? customerKeyword, string? from, string? to, string? keyword)
+    {
+        if (!scope.IsAdmin) return null;
+
+        var q = from f in db.CustomerFollowUps.AsNoTracking()
+                join c in db.Customers.AsNoTracking() on f.CustomerId equals c.CustomerId into gj
+                from c in gj.DefaultIfEmpty()
+                select new { f, c };
+
+        if (ownerUserId.HasValue)
+            q = q.Where(x => x.c != null && x.c.OwnerUserId == ownerUserId.Value);
+        if (!string.IsNullOrWhiteSpace(customerKeyword))
+        {
+            var kw = customerKeyword.Trim();
+            q = q.Where(x => x.c != null && (x.c.CustomerName.Contains(kw) || x.c.CustomerCode.Contains(kw)));
+        }
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var kw = keyword.Trim();
+            q = q.Where(x => x.f.Content.Contains(kw)
+                || (x.f.NextAction ?? "").Contains(kw)
+                || (x.f.CreatedByName ?? "").Contains(kw));
+        }
+        var start = ParseLogDate(from);
+        if (start.HasValue) q = q.Where(x => x.f.ContactedAt >= start.Value);
+        var endExclusive = ParseLogDate(to)?.AddDays(1);
+        if (endExclusive.HasValue) q = q.Where(x => x.f.ContactedAt < endExclusive.Value);
+
+        var rows = await q.OrderByDescending(x => x.f.ContactedAt)
+            .ThenByDescending(x => x.f.FollowUpId).Take(500).ToListAsync();
+        var ownerNames = await OwnerNamesAsync(rows.Select(x => x.c?.OwnerUserId ?? 0));
+
+        return rows.Select(x =>
+        {
+            var ownerId = x.c?.OwnerUserId;
+            var ownerName = ownerId.HasValue && ownerNames.TryGetValue(ownerId.Value, out var n) ? n : null;
+            return new FollowUpLogView(
+                x.f.FollowUpId, x.f.CustomerId,
+                x.c?.CustomerCode ?? "", x.c?.CustomerName ?? $"客户#{x.f.CustomerId}",
+                ownerId, ownerName,
+                x.f.CreatedBy, x.f.CreatedByName, x.f.Channel, x.f.Source,
+                x.f.Content, x.f.NextAction, x.f.ContactedAt, x.f.CreatedAt);
+        }).ToList();
+    }
+
+    private static DateTime? ParseLogDate(string? value) =>
+        DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var date) ? date : null;
 
     /// <summary>合规审计：仅管理员可查某客户的敏感操作日志。</summary>
     public async Task<List<AccessLogView>?> GetAccessLogsAsync(long customerId)

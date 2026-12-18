@@ -89,7 +89,10 @@ public class CrmCustomerFollowUp
     public string Content { get; set; } = string.Empty;
     public string? NextAction { get; set; }
     public DateTime ContactedAt { get; set; }
+    /// <summary>manual=客户详情登记；reminder=周期性跟进提醒标记完成。</summary>
+    public string Source { get; set; } = "manual";
     public long CreatedBy { get; set; }
+    public string? CreatedByName { get; set; }
     public DateTime CreatedAt { get; set; }
 
     public CrmCustomer? Customer { get; set; }

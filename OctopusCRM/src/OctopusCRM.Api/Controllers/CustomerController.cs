@@ -36,6 +36,21 @@ public class CustomerController(CustomerService customerService) : ControllerBas
         return Ok(new { code = 200, msg = "ok", data = rows });
     }
 
+    /// <summary>
+    /// 集团账号跟进日志：仅 admin / yiyi_admin 可查全量；业务员返回 404。
+    /// 支持负责人、客户、联系时间窗口与关键字筛选，最多 500 条。
+    /// </summary>
+    [HttpGet("follow-up-log")]
+    public async Task<IActionResult> GetFollowUpLog(
+        [FromQuery] long? ownerUserId, [FromQuery] string? customer,
+        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? keyword)
+    {
+        var rows = await customerService.GetFollowUpLogAsync(ownerUserId, customer, from, to, keyword);
+        if (rows == null)
+            return Ok(new { code = 404, msg = "仅集团账号可查看跟进日志", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data = rows });
+    }
+
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetById(long id)
     {

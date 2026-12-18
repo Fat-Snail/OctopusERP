@@ -263,6 +263,22 @@ public static class CrmDbSeeder
                     Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_contract.{col} 已补齐");
                 }
             }
+            // 跟进日志（集团账号可见）：来源与记录人，存量库按手动登记回填
+            if (TableExists(conn, "crm_customer_follow_up"))
+            {
+                foreach (var (col, def) in new[]
+                {
+                    ("Source", "TEXT NOT NULL DEFAULT 'manual'"),
+                    ("CreatedByName", "TEXT NULL"),
+                })
+                {
+                    if (ColumnExists(conn, "crm_customer_follow_up", col)) continue;
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = $"ALTER TABLE crm_customer_follow_up ADD COLUMN {col} {def}";
+                    cmd.ExecuteNonQuery();
+                    Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_customer_follow_up.{col} 已补齐");
+                }
+            }
             // 回款类型（YE-31）：定金 / 尾款 / 全款拆分
             if (TableExists(conn, "crm_payment") && !ColumnExists(conn, "crm_payment", "PaymentType"))
             {
@@ -359,7 +375,9 @@ CREATE TABLE IF NOT EXISTS crm_customer_follow_up (
     Content TEXT NOT NULL,
     NextAction TEXT NULL,
     ContactedAt TEXT NOT NULL,
+    Source TEXT NOT NULL DEFAULT 'manual',
     CreatedBy INTEGER NOT NULL,
+    CreatedByName TEXT NULL,
     CreatedAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS IX_crm_customer_follow_up_customer ON crm_customer_follow_up(CustomerId);";
