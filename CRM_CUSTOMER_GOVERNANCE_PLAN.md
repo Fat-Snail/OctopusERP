@@ -103,6 +103,7 @@
 | POST | `/api/customer/{id}/contacts/{contactId}/reveal` | 查看明文联系方式（理由必填，留痕） |
 | GET/POST | `/api/customer/{id}/follow-ups` | 跟进留痕列表 / 新增（更新有效跟进时间） |
 | GET | `/api/customer/{id}/access-logs` | 仅管理员，合规审计 |
+| GET | `/api/customer/follow-up-log` | 仅集团账号（admin / yiyi_admin），跨客户跟进日志，按负责人/客户/时间/关键字筛选 |
 
 写操作统一：非负责人或公海客户 → 404；admin 全量。
 
