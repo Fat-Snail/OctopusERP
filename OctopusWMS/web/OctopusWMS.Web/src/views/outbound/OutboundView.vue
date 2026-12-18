@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   useTable,
   coreFeatures,
@@ -10,7 +11,7 @@ import {
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
-import { Plus, X, Settings2 } from '@lucide/vue'
+import { Plus, X, Settings2, Search } from '@lucide/vue'
 import { getOutboundList, getOutboundById } from '@/api/outbound'
 import type { OutboundDetail, OutboundListRow, OutboundStatus } from '@/api/outbound/types'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -50,6 +51,8 @@ const pageNum = ref(1)
 const pageSize = 20
 
 const statusFilter = ref<OutboundStatus | ''>('')
+const route = useRoute()
+const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
 
 async function loadData() {
   loading.value = true
@@ -58,6 +61,7 @@ async function loadData() {
       pageNum: pageNum.value,
       pageSize,
       status: statusFilter.value || undefined,
+      keyword: keyword.value.trim() || undefined,
     })
     rows.value = result.rows
     total.value = result.total
@@ -69,7 +73,7 @@ async function loadData() {
 }
 
 function search() { pageNum.value = 1; loadData() }
-function reset() { statusFilter.value = ''; pageNum.value = 1; loadData() }
+function reset() { statusFilter.value = ''; keyword.value = ''; pageNum.value = 1; loadData() }
 
 onMounted(loadData)
 
@@ -205,6 +209,19 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     <div class="p-5 space-y-3">
       <!-- Filter bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
+        <div class="relative">
+          <Search :size="13" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <input
+            v-model="keyword"
+            placeholder="搜索出库单号/收货方/备注..."
+            class="h-[var(--row-h)] pl-7 pr-3 w-[220px] rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @keyup.enter="search"
+          />
+        </div>
+        <button
+          class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent"
+          @click="search"
+        >搜索</button>
         <select
           v-model="statusFilter"
           class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-3 text-[12px] text-foreground focus-visible:outline-none"

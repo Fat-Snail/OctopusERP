@@ -264,7 +264,8 @@ router.beforeEach((to, _from, next) => {
     }
   } else {
     if (!oidcService.isLoggedIn()) {
-      next('/login')
+      // 保留原始地址（含 ?keyword=），登录回跳后直达目标页
+      next({ path: '/login', query: { redirect: to.fullPath } })
     } else {
       next()
     }

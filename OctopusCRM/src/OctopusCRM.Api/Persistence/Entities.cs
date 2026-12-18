@@ -267,6 +267,8 @@ public class CrmPayment
     public long ContractId { get; set; }
     public decimal Amount { get; set; }
     public string? PaymentMethod { get; set; }
+    /// <summary>收款类型（YE-31）：deposit 定金 / balance 尾款·进度款 / full 全款；默认 full 向后兼容</summary>
+    public string PaymentType { get; set; } = "full";
     public DateTime? PaymentDate { get; set; }
     public string Status { get; set; } = "pending";
     public long? OaApprovalId { get; set; }

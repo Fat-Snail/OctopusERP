@@ -35,9 +35,12 @@ public class ChiChaoWanProductionSeedTests
 
             wo.WorkOrderId.Should().Be(DemoCompanyProfile.WorkOrderIdFor(spec.Code));
             wo.PlmProductId.Should().Be(DemoCompanyProfile.ProductIdFor(spec.SkuCode));
-            wo.Status.Should().Be("completed");
+            // 演示当前日期 2026-12-18 未到计划开工日：已排产待开工，无完工数
+            wo.Status.Should().Be("scheduled");
             wo.PlannedQty.Should().Be(spec.PlannedQty);
-            wo.CompletedQty.Should().Be(spec.CompletedQty);
+            wo.CompletedQty.Should().Be(0);
+            wo.ActualStart.Should().BeNull();
+            wo.ActualEnd.Should().BeNull();
             wo.Unit.Should().Be(DemoCompanyProfile.ProductUnitFor(spec.SkuCode));
             wo.WorkshopName.Should().Be(spec.Workshop);
 
@@ -51,7 +54,8 @@ public class ChiChaoWanProductionSeedTests
                 var op = mfg.Operations.Single(o => o.Code == report.OperationCode);
                 var process = wo.Processes.Single(p => p.ProcessName == op.Name);
                 process.WorkCenter.Should().Be(DemoCompanyProfile.WorkCenterFor(op.Capability));
-                process.Status.Should().Be("completed");
+                // 未开工：工序待开始，报工数/停机为 0，操作工为计划指派
+                process.Status.Should().Be("pending");
                 process.StandardCycleSec.Should().Be(op.CycleSec);
                 process.ActualCycleSec.Should().Be(report.ActualCycleSec);
                 process.QualifiedQty.Should().Be(report.QualifiedQty);
@@ -59,29 +63,31 @@ public class ChiChaoWanProductionSeedTests
                 process.ReworkQty.Should().Be(report.ReworkQty);
                 process.DowntimeMinutes.Should().Be(report.DowntimeMinutes);
                 process.OperatorName.Should().Be(report.OperatorName);
-                process.StartedAt.Should().NotBeNull();
-                process.FinishedAt.Should().NotBeNull();
+                process.StartedAt.Should().BeNull();
+                process.FinishedAt.Should().BeNull();
             }
 
-            // 末道工序合格数 = 工单完工数（入库口径一致）
-            wo.Processes.OrderBy(p => p.StepOrder).Last().QualifiedQty.Should().Be(wo.CompletedQty);
+            // 未开工：全部工序合格数为 0，与工单完工数一致
+            wo.Processes.Sum(p => p.QualifiedQty).Should().Be(wo.CompletedQty);
         }
     }
 
     [Fact]
-    public void SeedProduction_ComputesLeadTimeAndScheduleVariance()
+    public void SeedProduction_LeavesLeadTimeAndVarianceEmptyUntilStarted()
     {
         using var conn = NewDb(out var db);
         MesDbSeeder.SeedChiChaoWanProduction(db);
 
-        var blindBox = db.WorkOrders.Single(w => w.WorkOrderCode == "WO-EY-001");
-        blindBox.LeadTimeHr.Should().BeGreaterThan(0);
-        // 实际完工 2027-01-14 早于计划 2027-01-15 → 负偏差（提前）
-        blindBox.ScheduleVarianceHr.Should().BeLessThan(0);
-
-        var doll = db.WorkOrders.Single(w => w.WorkOrderCode == "WO-EY-003");
-        // 实际完工 2027-01-09 晚于计划 2027-01-08 → 正偏差（逾期）
-        doll.ScheduleVarianceHr.Should().BeGreaterThan(0);
+        foreach (var spec in DemoCompanyProfile.ProductionOrders)
+        {
+            var wo = db.WorkOrders.Single(w => w.WorkOrderCode == spec.Code);
+            wo.Status.Should().Be(DemoCompanyProfile.WorkOrderStatusScheduled);
+            // 待开工无实际起止 → 时效指标为空（不能凭空出现“已完工”周期/偏差）
+            wo.LeadTimeHr.Should().BeNull();
+            wo.ScheduleVarianceHr.Should().BeNull();
+            wo.PlannedStart.Should().Be(DateTime.Parse(spec.PlannedStart, System.Globalization.CultureInfo.InvariantCulture));
+            wo.PlannedEnd.Should().Be(DateTime.Parse(spec.PlannedEnd, System.Globalization.CultureInfo.InvariantCulture));
+        }
     }
 
     [Fact]
@@ -100,15 +106,60 @@ public class ChiChaoWanProductionSeedTests
     [Fact]
     public void ProductionQuantities_MatchConfirmedSalesOrders()
     {
-        // 产量必须覆盖 OMS 已成交订单数量，否则销售出库无货可发
+        // 计划产量必须覆盖 OMS 已成交订单数量，否则开工生产后销售出库无货可发
         foreach (var order in DemoCompanyProfile.LiSiOrders)
         {
             var produced = DemoCompanyProfile.ProductionOrders
                 .Where(w => w.SkuCode == order.SkuCode)
-                .Sum(w => w.CompletedQty);
+                .Sum(w => w.PlannedQty);
             produced.Should().BeGreaterThanOrEqualTo(order.Quantity,
                 $"{order.ExternalOrderNo} 需要 {order.Quantity}，生产仅 {produced}");
         }
+    }
+
+    [Fact]
+    public void Reconcile_FixesLegacyCompletedStatusOnExistingDatabase()
+    {
+        using var conn = NewDb(out var db);
+        MesDbSeeder.SeedChiChaoWanProduction(db);
+        MesDbSeeder.SeedChiChaoWanScheduling(db);
+
+        // 模拟存量库：旧种子把 WO-EY-001 写成已完成 + 完工 500 + 工序报工 + 生产订单 completed
+        var wo = db.WorkOrders.Include(w => w.Processes).Single(w => w.WorkOrderCode == "WO-EY-001");
+        wo.Status = "completed";
+        wo.CompletedQty = 500m;
+        wo.ActualStart = new DateTime(2026, 12, 28);
+        wo.ActualEnd = new DateTime(2027, 1, 14);
+        wo.LeadTimeHr = 408d;
+        wo.ScheduleVarianceHr = -24d;
+        foreach (var proc in wo.Processes)
+        {
+            proc.Status = "completed";
+            proc.QualifiedQty = 500m;
+            proc.StartedAt = new DateTime(2026, 12, 28);
+            proc.FinishedAt = new DateTime(2027, 1, 14);
+        }
+        var order = db.ProductionOrders.Single(o => o.ProductionOrderCode == "PRD-WO-EY-001");
+        order.Status = "completed";
+        order.CompletedQty = 500m;
+        db.SaveChanges();
+
+        MesDbSeeder.ReconcileChiChaoWanWorkOrderState(db);
+
+        var fixedWo = db.WorkOrders.Include(w => w.Processes).Single(w => w.WorkOrderCode == "WO-EY-001");
+        fixedWo.Status.Should().Be("scheduled");
+        fixedWo.CompletedQty.Should().Be(0);
+        fixedWo.ActualStart.Should().BeNull();
+        fixedWo.LeadTimeHr.Should().BeNull();
+        fixedWo.Processes.Should().OnlyContain(p => p.Status == "pending" && p.QualifiedQty == 0 && p.StartedAt == null);
+        var fixedOrder = db.ProductionOrders.Single(o => o.ProductionOrderCode == "PRD-WO-EY-001");
+        fixedOrder.Status.Should().Be("released");
+        db.OperationTasks.Where(t => t.ProductionOrderId == fixedOrder.ProductionOrderId)
+            .Should().OnlyContain(t => t.Status == "pending" && t.CompletedQty == 0 && t.ActualStart == null);
+
+        // 幂等：再执行一次不变
+        MesDbSeeder.ReconcileChiChaoWanWorkOrderState(db);
+        db.WorkOrders.Single(w => w.WorkOrderCode == "WO-EY-001").Status.Should().Be("scheduled");
     }
 
     [Fact]

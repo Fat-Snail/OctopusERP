@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { Search, Eye, Wallet, Warehouse, Ban, Truck } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
@@ -23,7 +24,8 @@ const loading = ref(false)
 const pageNum = ref(1)
 const pageSize = 20
 // 多条件筛选：后端按所有条件叠加过滤，日期为含当日的闭区间
-const keywordFilter = ref('')
+const route = useRoute()
+const keywordFilter = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
 const statusFilter = ref<string | undefined>()
 const channelFilter = ref<number | undefined>()
 const shopFilter = ref<number | undefined>()

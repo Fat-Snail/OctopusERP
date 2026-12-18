@@ -40,7 +40,7 @@ router.beforeEach((to) => {
   if (to.meta['public']) return true
 
   if (!oidcService.isLoggedIn()) {
-    return '/login'
+    return { path: '/login', query: { redirect: to.fullPath } }
   }
 
   const userStore = useUserStore()

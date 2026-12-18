@@ -49,6 +49,80 @@ public static class MesDbSeeder
         SeedChiChaoWanPurchases(db);
         // 易潮玩生产链：生产工单 + 工序报工（幂等，完工后由 WMS 完工入库回链）
         SeedChiChaoWanProduction(db);
+        // YE-28 补齐：易潮玩通用排程（资源/日历/生产订单/工序任务/已发布排程计划/时段），供 /scheduling 看板展示
+        SeedChiChaoWanScheduling(db);
+        // 存量库自愈：早期种子把三张 WO-EY 写成「已完成」，按契约纠正为「已排产待开工」
+        ReconcileChiChaoWanWorkOrderState(db);
+    }
+
+    /// <summary>
+    /// 存量库自愈：契约把 WO-EY 工单修正为 scheduled（已排产待开工、完工数 0、无实际起止、
+    /// 工序报工为 0）后，把旧库里仍为 completed 的这几张演示工单及其排产生产订单/工序任务
+    /// 对齐契约口径（只动仍处于旧 completed 状态的演示记录，幂等，不动人工单据与时段）。
+    /// </summary>
+    public static void ReconcileChiChaoWanWorkOrderState(MesDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var changed = 0;
+
+        foreach (var spec in DemoCompanyProfile.ProductionOrders)
+        {
+            if (spec.Status == "completed") continue; // 契约本身就是已完成 → 无需纠正
+
+            var wo = db.WorkOrders.Include(w => w.Processes)
+                .FirstOrDefault(w => w.WorkOrderCode == spec.Code);
+            if (wo is not null && wo.Status == "completed")
+            {
+                wo.Status = spec.Status;
+                wo.CompletedQty = spec.CompletedQty;
+                wo.PlannedStart = DateTime.Parse(spec.PlannedStart, CultureInfo.InvariantCulture);
+                wo.PlannedEnd = DateTime.Parse(spec.PlannedEnd, CultureInfo.InvariantCulture);
+                wo.ActualStart = null;
+                wo.ActualEnd = null;
+                wo.LeadTimeHr = null;
+                wo.ScheduleVarianceHr = null;
+                wo.UpdatedAt = now;
+
+                foreach (var proc in wo.Processes)
+                {
+                    proc.Status = "pending";
+                    proc.StartedAt = null;
+                    proc.FinishedAt = null;
+                    proc.ActualCycleSec = 0;
+                    proc.QualifiedQty = 0;
+                    proc.DefectQty = 0;
+                    proc.ReworkQty = 0;
+                    proc.DowntimeMinutes = 0;
+                    proc.DowntimeReason = null;
+                    proc.Remark = $"计划工序：标准节拍 {proc.StandardCycleSec}s，待开工";
+                }
+                changed++;
+            }
+
+            var orderCode = $"PRD-{spec.Code}";
+            var order = db.ProductionOrders.Include(o => o.Tasks)
+                .FirstOrDefault(o => o.ProductionOrderCode == orderCode);
+            if (order is not null && order.Status == "completed")
+            {
+                order.Status = "released";
+                order.CompletedQty = 0;
+                order.UpdatedAt = now;
+                foreach (var task in order.Tasks)
+                {
+                    task.Status = "pending";
+                    task.CompletedQty = 0;
+                    task.ActualStart = null;
+                    task.ActualEnd = null;
+                }
+                changed++;
+            }
+        }
+
+        if (changed > 0)
+        {
+            db.SaveChanges();
+            Console.WriteLine($"[MesDbSeeder] 易潮玩工单状态自愈：{changed} 条已从 completed 纠正为 scheduled/released（待开工）");
+        }
     }
 
     /// <summary>
@@ -204,8 +278,11 @@ public static class MesDbSeeder
 
             var plannedStart = DateTime.Parse(spec.PlannedStart, CultureInfo.InvariantCulture);
             var plannedEnd = DateTime.Parse(spec.PlannedEnd, CultureInfo.InvariantCulture);
-            var actualStart = DateTime.Parse(spec.ActualStart, CultureInfo.InvariantCulture);
-            var actualEnd = DateTime.Parse(spec.ActualEnd, CultureInfo.InvariantCulture);
+            // 已排产待开工：无实际起止（实际日期为空串），完工数 0，时效指标为空
+            DateTime? actualStart = string.IsNullOrWhiteSpace(spec.ActualStart)
+                ? null : DateTime.Parse(spec.ActualStart, CultureInfo.InvariantCulture);
+            DateTime? actualEnd = string.IsNullOrWhiteSpace(spec.ActualEnd)
+                ? null : DateTime.Parse(spec.ActualEnd, CultureInfo.InvariantCulture);
 
             var workOrder = new MesWorkOrder
             {
@@ -227,33 +304,29 @@ public static class MesDbSeeder
                 CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
                 CreatedAt = now,
                 UpdatedAt = now,
-                // P12 时效指标：实际生产周期与排程偏差（正=逾期）
-                LeadTimeHr = Math.Round((actualEnd - actualStart).TotalHours, 2),
-                ScheduleVarianceHr = Math.Round((actualEnd - plannedEnd).TotalHours, 2),
+                // P12 时效指标：仅完工后才有实际周期与排程偏差（待开工为空）
+                LeadTimeHr = actualStart.HasValue && actualEnd.HasValue
+                    ? Math.Round((actualEnd.Value - actualStart.Value).TotalHours, 2) : null,
+                ScheduleVarianceHr = actualEnd.HasValue
+                    ? Math.Round((actualEnd.Value - plannedEnd).TotalHours, 2) : null,
             };
 
-            var totalCycleSec = mfg.Operations.Sum(o => o.CycleSec);
-            var span = actualEnd - actualStart;
-            var elapsedSec = 0;
+            // 工序按工艺路线展开：待开工时 StartedAt/FinishedAt 为空、报工数为 0（保持可查的工序路线）
             var step = 1;
             foreach (var op in mfg.Operations)
             {
                 var report = spec.Reports.FirstOrDefault(r => r.OperationCode == op.Code);
                 if (report == null) continue;
 
-                // 工序起止：按标准工时占比切分工单实际周期
-                var stepStart = actualStart.AddSeconds(span.TotalSeconds * elapsedSec / Math.Max(totalCycleSec, 1));
-                elapsedSec += op.CycleSec;
-                var stepEnd = actualStart.AddSeconds(span.TotalSeconds * elapsedSec / Math.Max(totalCycleSec, 1));
-
+                var started = report.QualifiedQty > 0 || report.DefectQty > 0 || report.ReworkQty > 0;
                 workOrder.Processes.Add(new MesWorkOrderProcess
                 {
                     StepOrder = step++,
                     ProcessName = op.Name,
                     WorkCenter = DemoCompanyProfile.WorkCenterFor(op.Capability),
-                    Status = "completed",
-                    StartedAt = stepStart,
-                    FinishedAt = stepEnd,
+                    Status = started ? "completed" : "pending",
+                    StartedAt = started ? actualStart : null,
+                    FinishedAt = started ? actualEnd : null,
                     StandardCycleSec = op.CycleSec,
                     ActualCycleSec = report.ActualCycleSec,
                     QualifiedQty = report.QualifiedQty,
@@ -262,7 +335,9 @@ public static class MesDbSeeder
                     OperatorName = report.OperatorName,
                     DowntimeMinutes = report.DowntimeMinutes,
                     DowntimeReason = report.DowntimeReason,
-                    Remark = $"报工：合格 {report.QualifiedQty} / 不良 {report.DefectQty} / 返工 {report.ReworkQty}",
+                    Remark = started
+                        ? $"报工：合格 {report.QualifiedQty} / 不良 {report.DefectQty} / 返工 {report.ReworkQty}"
+                        : $"计划工序：标准节拍 {op.CycleSec}s，待开工",
                 });
             }
 
@@ -272,6 +347,185 @@ public static class MesDbSeeder
 
         if (added > 0) db.SaveChanges();
         Console.WriteLine($"[MesDbSeeder] 易潮玩生产种子完成：{DemoCompanyProfile.ProductionOrders.Length} 张工单 + 工序报工（幂等）");
+    }
+
+    /// <summary>
+    /// 易潮玩通用生产排程种子（YE-28 补齐）：为三张 WO-EY 工单对齐落地
+    /// 资源（注塑/表面处理/组装缝制/包装）、产能日历、生产订单 + 工序任务 + 已发布排程计划 + 排程时段，
+    /// 让 /scheduling 排产看板能看到真实时间轴（此前排程相关表全空）。
+    /// 幂等：资源按 ResourceCode、订单按 ProductionOrderCode、计划按 PlanCode、日历按 ResourceId+WorkDate 判重。
+    /// </summary>
+    public static void SeedChiChaoWanScheduling(MesDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // 1) 潮玩加工资源（能力编码对应契约 Manufacturing Operations.Capability）
+        var resourceDefs = new (string Code, string Name, string Capabilities)[]
+        {
+            ("RES-EY-MOLD-01", "易潮玩注塑成型机", "MOLDING"),
+            ("RES-EY-PAINT-01", "易潮玩表面处理线", "PAINTING"),
+            ("RES-EY-ASSY-01", "易潮玩组装缝制线", "ASSEMBLY,SEWING,CUTTING"),
+            ("RES-EY-PACK-01", "易潮玩包装线", "PACKAGING"),
+        };
+        var resAdded = false;
+        foreach (var (code, name, caps) in resourceDefs)
+        {
+            if (db.Resources.Any(x => x.ResourceCode == code)) continue;
+            db.Resources.Add(new MesResource
+            {
+                ResourceCode = code,
+                ResourceName = name,
+                ResourceKind = "equipment",
+                CapabilityCodes = caps,
+                Status = "available",
+            });
+            resAdded = true;
+        }
+        if (resAdded) db.SaveChanges();
+
+        var resources = db.Resources.Where(x => x.ResourceCode.StartsWith("RES-EY-")).ToList();
+        if (resources.Count == 0) return;
+
+        var resByCap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var resource in resources)
+            foreach (var cap in (resource.CapabilityCodes ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                resByCap[cap] = resource.ResourceId;
+
+        var specs = DemoCompanyProfile.ProductionOrders
+            .Select(s => (Spec: s,
+                Start: DateTime.Parse(s.PlannedStart, CultureInfo.InvariantCulture),
+                End: DateTime.Parse(s.PlannedEnd, CultureInfo.InvariantCulture)))
+            .ToList();
+        if (specs.Count == 0) return;
+
+        // 2) 潮玩资源产能日历（覆盖计划区间并留出缓冲；幂等按 资源+日期 判重）
+        var calStart = specs.Min(x => x.Start).Date.AddDays(-7);
+        var calEnd = specs.Max(x => x.End).Date.AddDays(14);
+        var existingCal = db.ResourceCalendars
+            .Where(c => c.WorkDate >= calStart && c.WorkDate <= calEnd)
+            .Select(c => new { c.ResourceId, c.WorkDate })
+            .ToList()
+            .Select(x => (x.ResourceId, x.WorkDate.Date))
+            .ToHashSet();
+        var calAdded = false;
+        foreach (var resource in resources)
+        {
+            for (var date = calStart; date <= calEnd; date = date.AddDays(1))
+            {
+                if (!existingCal.Add((resource.ResourceId, date))) continue;
+                db.ResourceCalendars.Add(new MesResourceCalendar
+                {
+                    ResourceId = resource.ResourceId,
+                    WorkDate = date,
+                    IsAvailable = true,
+                    AvailableFrom = TimeSpan.FromHours(8),
+                    AvailableTo = TimeSpan.FromHours(18),
+                    IsMaintenance = false,
+                    Reason = "易潮玩排产日历",
+                });
+                calAdded = true;
+            }
+        }
+        if (calAdded) db.SaveChanges();
+
+        // 3) 生产订单 + 工序任务 + 已发布排程计划 + 排程时段（与 WO-EY 计划起止一致）
+        foreach (var (spec, start, end) in specs)
+        {
+            var planCode = $"SP-{spec.Code}";
+            if (db.SchedulePlans.Any(p => p.PlanCode == planCode)) continue;
+
+            var mfg = Array.Find(DemoCompanyProfile.Manufacturing, m => m.SkuCode == spec.SkuCode);
+            if (mfg is null) continue;
+
+            var orderCode = $"PRD-{spec.Code}";
+            var order = db.ProductionOrders.FirstOrDefault(o => o.ProductionOrderCode == orderCode);
+            if (order is null)
+            {
+                var product = db.Products.FirstOrDefault(p => p.ProductCode == spec.SkuCode);
+                order = new MesProductionOrder
+                {
+                    ProductionOrderCode = orderCode,
+                    ProductId = product?.ProductId,
+                    PlannedQty = spec.PlannedQty,
+                    CompletedQty = spec.CompletedQty,
+                    DueDate = end,
+                    Priority = 0,
+                    Status = "released",
+                    CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.ProductionOrders.Add(order);
+                db.SaveChanges();
+            }
+
+            var tasks = db.OperationTasks
+                .Where(t => t.ProductionOrderId == order.ProductionOrderId)
+                .OrderBy(t => t.Sequence).ToList();
+            if (tasks.Count == 0)
+            {
+                var span = end - start;
+                var totalCycleSec = Math.Max(1, mfg.Operations.Sum(o => o.CycleSec));
+                var elapsedSec = 0;
+                var seq = 1;
+                foreach (var op in mfg.Operations)
+                {
+                    var stepStart = start + TimeSpan.FromSeconds(span.TotalSeconds * elapsedSec / totalCycleSec);
+                    elapsedSec += op.CycleSec;
+                    var stepEnd = start + TimeSpan.FromSeconds(span.TotalSeconds * elapsedSec / totalCycleSec);
+                    tasks.Add(new MesOperationTask
+                    {
+                        ProductionOrderId = order.ProductionOrderId,
+                        Sequence = seq++,
+                        OperationCode = op.Code,
+                        OperationName = op.Name,
+                        RequiredCapability = op.Capability,
+                        PlannedQty = spec.PlannedQty,
+                        CompletedQty = spec.CompletedQty,
+                        StandardCycleSec = op.CycleSec,
+                        Status = "pending",
+                        PlannedStart = stepStart,
+                        PlannedEnd = stepEnd,
+                        // 待开工：无实际开工/完工时间（排产时段见 MesScheduleSlot）
+                    });
+                }
+                db.OperationTasks.AddRange(tasks);
+                db.SaveChanges();
+                for (var i = 1; i < tasks.Count; i++)
+                    tasks[i].PredecessorTaskId = tasks[i - 1].OperationTaskId;
+                db.SaveChanges();
+            }
+
+            var plan = new MesSchedulePlan
+            {
+                PlanCode = planCode,
+                ProductionOrderId = order.ProductionOrderId,
+                Status = "published",
+                Strategy = "due_date_first",
+                CreatedAt = now,
+                PublishedAt = now,
+            };
+            db.SchedulePlans.Add(plan);
+            db.SaveChanges();
+
+            foreach (var task in tasks)
+            {
+                var resourceId = resByCap.TryGetValue(task.RequiredCapability ?? "", out var rid)
+                    ? rid : resources[0].ResourceId;
+                db.ScheduleSlots.Add(new MesScheduleSlot
+                {
+                    SchedulePlanId = plan.SchedulePlanId,
+                    OperationTaskId = task.OperationTaskId,
+                    ResourceId = resourceId,
+                    StartAt = task.PlannedStart ?? start,
+                    EndAt = task.PlannedEnd ?? end,
+                    Status = "planned",
+                });
+            }
+            db.SaveChanges();
+        }
+
+        Console.WriteLine($"[MesDbSeeder] 易潮玩排产种子完成：{specs.Count} 张排程计划 + 资源 {resources.Count} 台（幂等）");
     }
 
     /// <summary>供应商门户询价/资质种子（幂等，以各表 Count==0 为 gate）。</summary>

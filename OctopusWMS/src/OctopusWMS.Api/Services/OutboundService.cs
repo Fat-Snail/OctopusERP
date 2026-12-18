@@ -82,11 +82,18 @@ public class OutboundService(
         return new { outboundCode = order.OutboundCode, parcelCount = n, parcels };
     }
 
-    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? keyword = null)
     {
         var q = db.OutboundOrders.Include(x => x.Items).AsQueryable();
         if (!string.IsNullOrWhiteSpace(status))
             q = q.Where(x => x.Status == status);
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var k = keyword.Trim();
+            q = q.Where(x => x.OutboundCode.Contains(k)
+                          || (x.Recipient != null && x.Recipient.Contains(k))
+                          || (x.Remark != null && x.Remark.Contains(k)));
+        }
 
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();

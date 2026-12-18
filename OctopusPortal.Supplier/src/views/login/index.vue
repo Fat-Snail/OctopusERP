@@ -1,15 +1,24 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { Factory } from '@lucide/vue'
 import { oidcService } from '@/services/oidcService'
 
 const router = useRouter()
+const route = useRoute()
+
+function resolveRedirect(): string {
+  const raw = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+  return raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/login') && !raw.startsWith('/callback')
+    ? raw
+    : '/home'
+}
 
 async function onLogin() {
-  await oidcService.login()
+  const returnTo = resolveRedirect()
+  await oidcService.login(returnTo)
   // 登录成功后 UMC 会 302 到 /callback；失败时停留在登录页
   setTimeout(() => {
-    if (oidcService.isLoggedIn()) router.replace('/home')
+    if (oidcService.isLoggedIn()) router.replace(returnTo)
   }, 800)
 }
 

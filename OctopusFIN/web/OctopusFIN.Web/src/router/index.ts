@@ -63,7 +63,7 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
   if (!oidcService.isLoggedIn()) {
-    next('/login')
+    next({ path: '/login', query: { redirect: to.fullPath } })
     return
   }
 

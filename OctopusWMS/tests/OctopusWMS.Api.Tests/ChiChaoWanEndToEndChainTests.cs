@@ -33,21 +33,26 @@ public class ChiChaoWanEndToEndChainTests
     [Fact]
     public void BusinessTimeline_IsMonotonicFromPurchaseToShipment()
     {
-        // 1) 采购到货 → 生产开工：物料必须先到齐
+        // 今天 2026-12-18 工单为已排产待开工：时间线用计划开工/完工校验（尚无实际起止）
         var lastDelivery = DemoCompanyProfile.Purchases
             .Where(p => p.Status == "approved")
             .Max(p => DateTime.Parse(p.ExpectedDelivery));
 
         foreach (var wo in DemoCompanyProfile.ProductionOrders)
         {
-            var actualStart = DateTime.Parse(wo.ActualStart);
-            var actualEnd = DateTime.Parse(wo.ActualEnd);
+            wo.Status.Should().Be(DemoCompanyProfile.WorkOrderStatusScheduled);
+            wo.ActualStart.Should().BeEmpty();
+            wo.ActualEnd.Should().BeEmpty();
+            wo.CompletedQty.Should().Be(0);
 
-            actualStart.Should().BeOnOrAfter(lastDelivery,
-                $"{wo.Code} 开工日不能早于最后一批物料到货日");
-            actualEnd.Should().BeAfter(actualStart);
+            var plannedStart = DateTime.Parse(wo.PlannedStart);
+            var plannedEnd = DateTime.Parse(wo.PlannedEnd);
 
-            // 2) 完工 → 销售出库：出库计划日不能早于完工入库日
+            plannedStart.Should().BeOnOrAfter(lastDelivery,
+                $"{wo.Code} 计划开工日不能早于最后一批物料到货日");
+            plannedEnd.Should().BeAfter(plannedStart);
+
+            // 2) 计划完工 → 销售出库：出库计划日不能早于计划完工日
             var outbounds = DemoCompanyProfile.SalesOutbounds
                 .Where(o => DemoCompanyProfile.LiSiOrders
                     .Any(x => x.ExternalOrderNo == o.ExternalOrderNo && x.SkuCode == wo.SkuCode))
@@ -56,8 +61,8 @@ public class ChiChaoWanEndToEndChainTests
             outbounds.Should().NotBeEmpty($"{wo.Code} 的成品应有对应销售出库单");
             foreach (var ob in outbounds)
             {
-                DateTime.Parse(ob.PlanDate).Should().BeOnOrAfter(actualEnd,
-                    $"{ob.Code} 计划发货日不能早于 {wo.Code} 完工日");
+                DateTime.Parse(ob.PlanDate).Should().BeOnOrAfter(plannedEnd,
+                    $"{ob.Code} 计划发货日不能早于 {wo.Code} 计划完工日");
             }
         }
     }
@@ -94,16 +99,18 @@ public class ChiChaoWanEndToEndChainTests
     }
 
     [Fact]
-    public void EveryConfirmedOrder_HasProductionInboundAndOutbound()
+    public void EveryConfirmedOrder_HasScheduledProductionAndOutbound()
     {
-        // 6) 链路闭环：每张成交订单都要有"生产工单 → 完工入库 → 销售出库"三段
+        // 6) 链路闭环：每张成交订单都要有"已排产生产工单（计划量覆盖订单量）→ 销售出库单"；
+        //    完工入库与发货在计划完工日（2027-01 上旬）之后才发生，当前待开工/待出库状态正确
         foreach (var order in DemoCompanyProfile.LiSiOrders)
         {
             var workOrders = DemoCompanyProfile.ProductionOrders
-                .Where(w => w.SkuCode == order.SkuCode && w.Status == "completed").ToList();
-            workOrders.Should().NotBeEmpty($"{order.ExternalOrderNo} 缺完工工单");
+                .Where(w => w.SkuCode == order.SkuCode && w.Status == DemoCompanyProfile.WorkOrderStatusScheduled).ToList();
+            workOrders.Should().NotBeEmpty($"{order.ExternalOrderNo} 缺已排产工单");
 
-            workOrders.Sum(w => w.CompletedQty).Should().BeGreaterThanOrEqualTo(order.Quantity);
+            workOrders.Sum(w => w.PlannedQty).Should().BeGreaterThanOrEqualTo(order.Quantity);
+            workOrders.Should().OnlyContain(w => w.CompletedQty == 0);
 
             DemoCompanyProfile.SalesOutbounds
                 .Should().Contain(o => o.ExternalOrderNo == order.ExternalOrderNo,

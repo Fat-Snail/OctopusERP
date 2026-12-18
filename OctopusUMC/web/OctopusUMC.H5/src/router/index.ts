@@ -45,7 +45,7 @@ router.beforeEach(async (to) => {
   const store = useUserStore()
   if (!store.isLoggedIn) {
     await store.fetchMe()
-    if (!store.isLoggedIn) return '/login'
+    if (!store.isLoggedIn) return { path: '/login', query: { redirect: to.fullPath } }
   }
   return true
 })

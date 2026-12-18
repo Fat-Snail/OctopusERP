@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { Factory, ArrowRight } from '@lucide/vue'
+import { useRoute } from 'vue-router'
 import { oidcService } from '@/services/oidcService'
 
+const route = useRoute()
+
 function handleSSOLogin() {
-  oidcService.login()
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : undefined
+  oidcService.login(redirect)
 }
 </script>
 

@@ -117,6 +117,8 @@ public class FinArReceipt
     public decimal Amount { get; set; }
     public DateTime ReceiptDate { get; set; }
     public string? PaymentMethod { get; set; }
+    /// <summary>收款类型（YE-31）：deposit 定金 / balance 尾款 / full 全款；默认 full 向后兼容</summary>
+    public string PaymentType { get; set; } = "full";
     public string? BankReference { get; set; }
     public long? VoucherId { get; set; }
     public long CreatedBy { get; set; }

@@ -48,9 +48,18 @@ userManager.events.addSilentRenewError(() => {
 
 const storageKey = `oidc.user:${PLM_AUTHORITY}:${PLM_CLIENT_ID}`
 
+/** 登录回跳地址白名单：仅允许站内绝对路径，避免回到 /login、/callback 或跳出站外。 */
+function normalizeReturnTo(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '/plm/product'
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/login') || raw.startsWith('/callback')) {
+    return '/plm/product'
+  }
+  return raw
+}
+
 export const oidcService = {
-  login(): void {
-    userManager.signinRedirect()
+  login(returnTo?: string): void {
+    void userManager.signinRedirect(returnTo ? { state: { returnTo } } : undefined)
   },
 
   logout(): void {
@@ -90,8 +99,10 @@ export const oidcService = {
     return user.exp > Math.floor(Date.now() / 1000)
   },
 
-  async handleCallback(): Promise<void> {
-    await userManager.signinRedirectCallback()
+  async handleCallback(): Promise<string> {
+    const user = await userManager.signinRedirectCallback()
+    const state = user.state as { returnTo?: string } | undefined
+    return normalizeReturnTo(state?.returnTo)
   },
 
   getAccessToken(): string | null {

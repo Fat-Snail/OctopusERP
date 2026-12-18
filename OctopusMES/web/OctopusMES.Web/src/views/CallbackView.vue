@@ -8,9 +8,9 @@ const router = useRouter()
 const userStore = useUserStore()
 
 onMounted(async () => {
-  await oidcService.handleCallback()
+  const returnTo = await oidcService.handleCallback()
   userStore.refreshUser()
-  router.replace('/home')
+  router.replace(returnTo || '/home')
 })
 </script>
 

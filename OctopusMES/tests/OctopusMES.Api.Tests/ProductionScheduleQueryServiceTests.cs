@@ -34,7 +34,7 @@ public class ProductionScheduleQueryServiceTests
         result.WorkOrderCount.Should().Be(1);
         result.Orders.Should().ContainSingle(o => o.WorkOrderCode == "WO-EY-001");
         result.Orders[0].PlannedQty.Should().Be(500);
-        result.TimelineStatus.Should().Be("completed");
+        result.TimelineStatus.Should().Be("scheduled"); // 已排产待开工（计划 2026-12-28 开工）
     }
 
     [Fact]

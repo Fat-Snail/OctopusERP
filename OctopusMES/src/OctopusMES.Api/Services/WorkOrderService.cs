@@ -6,10 +6,17 @@ namespace OctopusMES.Api.Services;
 
 public class WorkOrderService(MesDbContext db, WebhookSender webhook, UmcUserService umc)
 {
-    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? keyword = null)
     {
         var q = db.WorkOrders.AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var k = keyword.Trim();
+            q = q.Where(x => x.WorkOrderCode.Contains(k)
+                          || x.ProductName.Contains(k)
+                          || (x.Spec != null && x.Spec.Contains(k)));
+        }
 
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
@@ -40,7 +47,7 @@ public class WorkOrderService(MesDbContext db, WebhookSender webhook, UmcUserSer
     public async Task<MesWorkOrder?> StartAsync(long id)
     {
         var wo = await db.WorkOrders.FindAsync(id);
-        if (wo is null || wo.Status != "draft") return null;
+        if (wo is null || wo.Status is not ("draft" or "scheduled")) return null;
         wo.Status = "in_progress";
         wo.ActualStart = DateTime.UtcNow;
         wo.UpdatedAt = DateTime.UtcNow;

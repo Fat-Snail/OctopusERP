@@ -19,6 +19,7 @@ public static class FinDbSeeder
         SeedSimulatedBusiness(db); // 幂等：已有 SIM- 凭证则跳过
         SeedLinkedScenarioVouchers(db); // E2E-DEMO：按业务键与 OMS/WMS 串联的跨境凭证
         SeedLiSiFinance(db); // 易潮玩李四销售应收 + 5 张采购应付（幂等）
+        BackfillReceiptPaymentTypes(db); // 存量库收款类型自愈：郭志业定金标 deposit，其余默认 full（幂等）
         SeedChiChaoWanCost(db); // 产品标准成本卷积（幂等）
         SeedFinUserRoles(db); // FIN 角色镜像（幂等）
         SeedDimensionBackfill(db); // 存量易潮玩凭证补业务维度（幂等）
@@ -128,6 +129,7 @@ public static class FinDbSeeder
                 {
                     ReceiptNo = D.GuoDepositReceipt, InvoiceId = ar.InvoiceId, Amount = guoDeposit,
                     ReceiptDate = guoContractDate, PaymentMethod = "bank", BankReference = D.GuoDepositReceipt,
+                    PaymentType = DemoCompanyProfile.PaymentTypes.Deposit,
                     VoucherId = depVoucherId, CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId, CreatedAt = now,
                 });
             }
@@ -161,6 +163,7 @@ public static class FinDbSeeder
                 {
                     ReceiptNo = D.LiReceipt, InvoiceId = ar.InvoiceId, Amount = liAmt,
                     ReceiptDate = liDate, PaymentMethod = "bank", BankReference = D.LiReceipt,
+                    PaymentType = DemoCompanyProfile.PaymentTypes.Full,
                     VoucherId = rcptVoucherId, CreatedBy = DemoCompanyProfile.SalesRepLiSiUserId, CreatedAt = now,
                 });
             }
@@ -213,6 +216,30 @@ public static class FinDbSeeder
         }
         db.SaveChanges();
         Console.WriteLine($"[FinDbSeeder] 易潮玩财务种子完成：应收 2 + 应付 {DemoCompanyProfile.Purchases.Length}（幂等）");
+    }
+
+    /// <summary>
+    /// 收款类型自愈（YE-31）：旧库存量收款默认 full，郭志业定金（RCP-LS-001）回填 deposit；
+    /// 其余空值归 full。幂等，可重复执行，不覆盖用户后续手工改过的非空类型。
+    /// </summary>
+    public static void BackfillReceiptPaymentTypes(FinDbContext db)
+    {
+        var changed = false;
+        foreach (var r in db.ArReceipts.ToList())
+        {
+            var current = r.PaymentType;
+            string target;
+            if (r.BankReference == D.GuoDepositReceipt)
+                target = DemoCompanyProfile.PaymentTypes.Deposit; // 定金收款：即使旧列默认 full 也纠正
+            else
+                target = string.IsNullOrWhiteSpace(current)
+                    ? DemoCompanyProfile.PaymentTypes.Full
+                    : DemoCompanyProfile.PaymentTypes.Normalize(current);
+            if (string.Equals(current, target, StringComparison.Ordinal)) continue;
+            r.PaymentType = target;
+            changed = true;
+        }
+        if (changed) db.SaveChanges();
     }
 
     /// <summary>
@@ -536,6 +563,7 @@ public static class FinDbSeeder
                 ("fin_voucher_entry", "ProductId",  "INTEGER NULL"),
                 ("fin_voucher_entry", "ChannelId",  "INTEGER NULL"),
                 ("fin_voucher_entry", "ContractId", "INTEGER NULL"),
+                ("fin_ar_receipt", "PaymentType", "TEXT NOT NULL DEFAULT 'full'"),
             };
 
             foreach (var (table, col, def) in expected)

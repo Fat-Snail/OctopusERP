@@ -389,18 +389,18 @@ router.beforeEach((to, _from, next) => {
 
   if (isPublicPath) {
     if (oidcService.isLoggedIn() && to.path === '/login') {
-      const saved = sessionStorage.getItem('oa_redirect')
-      sessionStorage.removeItem('oa_redirect')
-      next(saved || (mobile ? '/h5/home' : '/home'))
+      const raw = typeof to.query.redirect === 'string' ? to.query.redirect : ''
+      const redirect =
+        raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/login') && !raw.startsWith('/callback')
+          ? raw
+          : ''
+      next(redirect || (mobile ? '/h5/home' : '/home'))
     } else {
       next()
     }
   } else {
     if (!oidcService.isLoggedIn()) {
-      if (to.path !== '/callback') {
-        sessionStorage.setItem('oa_redirect', to.fullPath)
-      }
-      next('/login')
+      next({ path: '/login', query: { redirect: to.fullPath } })
     } else {
       next()
     }

@@ -10,9 +10,9 @@ const error = ref('')
 
 onMounted(async () => {
   try {
-    await oidcService.handleCallback()
+    const returnTo = await oidcService.handleCallback()
     userStore.loadFromOidc()
-    router.replace('/home')
+    router.replace(returnTo || '/home')
   } catch (e) {
     error.value = (e as Error).message || '登录回调失败'
   }

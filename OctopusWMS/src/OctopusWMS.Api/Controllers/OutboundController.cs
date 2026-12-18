@@ -33,9 +33,10 @@ public class OutboundController(
     }
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] string? keyword,
+        [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
-        var data = await svc.GetListAsync(status, pageNum, pageSize);
+        var data = await svc.GetListAsync(status, pageNum, pageSize, keyword);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

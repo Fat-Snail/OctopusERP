@@ -47,7 +47,8 @@ function transformDates(obj: unknown): void {
  * 创建带 Bearer 认证 + 时间自动转北京时间 的 axios 实例。
  */
 export function createAuthedHttp(baseURL: string): AxiosInstance {
-  const http = axios.create({ baseURL })
+  // 后端未就绪时避免请求无限挂起（库存/列表页曾因此停在“加载中...”）
+  const http = axios.create({ baseURL, timeout: 15000 })
 
   http.interceptors.request.use(config => {
     const token = oidcService.getAccessToken()

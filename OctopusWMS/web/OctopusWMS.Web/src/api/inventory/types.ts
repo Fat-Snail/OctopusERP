@@ -38,6 +38,28 @@ export interface InventoryQuery {
   customsStatus?: string
 }
 
+/** 齐套检查：按成品 SKU + 数量折算物料毛需求，比对可用库存。 */
+export interface KittingMaterialLine {
+  materialCode: string
+  materialName: string
+  unit: string
+  required: number
+  available: number
+  shortage: number
+  satisfied: boolean
+}
+export interface KittingResult {
+  skuCode: string
+  quantity: number
+  kittingRateRule: string
+  totalLines: number
+  satisfiedLines: number
+  rate: number
+  complete: boolean
+  lines: KittingMaterialLine[]
+  shortages: KittingMaterialLine[]
+}
+
 /** 阶段 3.2：双维度中文标签。取值域见后端 StockStatuses / CustomsStatuses。 */
 export const STOCK_STATUS_LABEL: Record<string, string> = {
   available: '可用', inspect: '待检', defect: '不良', return: '退运', in_production: '在制',

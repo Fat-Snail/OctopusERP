@@ -1,12 +1,24 @@
-export type WorkOrderStatus = 'draft' | 'in_progress' | 'completed' | 'cancelled'
+export type WorkOrderStatus = 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
 
 export interface WorkOrderProcessRow {
   processId: number
   processName: string
-  processOrder: number
+  /** 后端实体字段为 stepOrder（旧字段 processOrder 兼容保留） */
+  stepOrder?: number
+  processOrder?: number
+  workCenter?: string | null
   status: string
   startedAt: string | null
-  completedAt: string | null
+  finishedAt?: string | null
+  completedAt?: string | null
+  qualifiedQty?: number
+  defectQty?: number
+  reworkQty?: number
+  operatorName?: string | null
+  standardCycleSec?: number
+  actualCycleSec?: number
+  downtimeMinutes?: number
+  downtimeReason?: string | null
   remark: string | null
 }
 
@@ -44,4 +56,5 @@ export interface CreateWorkOrderRequest {
 export interface WorkOrderQuery {
   status?: WorkOrderStatus
   plmProductId?: number
+  keyword?: string
 }

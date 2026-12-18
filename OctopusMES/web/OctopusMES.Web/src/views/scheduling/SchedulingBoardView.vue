@@ -311,9 +311,37 @@ watch(productKeyword, () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => searchProducts(true), 350);
 });
+/** 当日无排程时，向未来 90 天查找最近有排程的日期并自动跳转，避免默认停在空看板。 */
+async function locateNearestPlannedDate() {
+  if (currentPlan.value) return;
+  try {
+    const from = new Date(`${selectedDate.value}T00:00:00`);
+    const to = new Date(from);
+    to.setDate(to.getDate() + 90);
+    const response = await scheduleHttp.get("/plans", {
+      params: { from: from.toISOString(), to: to.toISOString() },
+    });
+    if (response.data?.code !== 200) return;
+    const plans = (response.data?.data ?? []) as PlanPayload[];
+    if (!plans.length) return;
+    const earliest = plans
+      .flatMap((p) => (p.slots ?? []).map((s) => s.start))
+      .filter(Boolean)
+      .sort()[0];
+    if (!earliest) return;
+    const date = earliest.slice(0, 10);
+    if (date && date !== selectedDate.value) {
+      selectedDate.value = date; // watch(selectedDate) 会重新加载该日排程
+    }
+  } catch {
+    /* 定位失败保持当前状态 */
+  }
+}
+
 watch(selectedDate, loadPlansForDate);
 onMounted(async () => {
   await Promise.all([searchProducts(true), loadPlansForDate()]);
+  await locateNearestPlannedDate();
 });
 </script>
 

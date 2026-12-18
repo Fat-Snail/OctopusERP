@@ -14,8 +14,8 @@ onMounted(async () => {
       errorMsg.value = `缺少 OIDC 参数: code=${hasCode}, state=${hasState}`
       return
     }
-    await oidcService.handleCallback()
-    router.replace('/plm/product')
+    const returnTo = await oidcService.handleCallback()
+    router.replace(returnTo || '/plm/product')
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
     errorMsg.value = `登录失败: ${msg}`

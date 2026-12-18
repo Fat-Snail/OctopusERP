@@ -67,8 +67,17 @@ export interface OidcUserInfo {
   exp: number
 }
 
+/** 登录回跳地址白名单：仅允许站内绝对路径，避免回到 /login、/callback 或跳出站外。 */
+function normalizeReturnTo(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '/home'
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/login') || raw.startsWith('/callback')) {
+    return '/home'
+  }
+  return raw
+}
+
 export const oidcService = {
-  async login(): Promise<void> {
+  async login(returnTo?: string): Promise<void> {
     try {
       await probeUmcReady()
     } catch (e) {
@@ -76,7 +85,7 @@ export const oidcService = {
       alert((e as Error).message)
       return
     }
-    userManager.signinRedirect()
+    void userManager.signinRedirect(returnTo ? { state: { returnTo } } : undefined)
   },
 
   logout(): void {
@@ -112,8 +121,10 @@ export const oidcService = {
     return user.exp > Math.floor(Date.now() / 1000)
   },
 
-  async handleCallback(): Promise<void> {
-    await userManager.signinRedirectCallback()
+  async handleCallback(): Promise<string> {
+    const user = await userManager.signinRedirectCallback()
+    const state = user.state as { returnTo?: string } | undefined
+    return normalizeReturnTo(state?.returnTo)
   },
 
   getAccessToken(): string | null {

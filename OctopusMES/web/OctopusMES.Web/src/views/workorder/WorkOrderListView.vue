@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   useTable,
   coreFeatures,
@@ -10,9 +11,9 @@ import {
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
-import { Plus, X, Settings2 } from '@lucide/vue'
-import { getWorkOrderList } from '@/api/workorder'
-import type { WorkOrderListRow, WorkOrderStatus } from '@/api/workorder/types'
+import { Plus, X, Settings2, Search } from '@lucide/vue'
+import { getWorkOrderList, getWorkOrderById } from '@/api/workorder'
+import type { WorkOrderListRow, WorkOrderStatus, WorkOrderDetail } from '@/api/workorder/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -29,7 +30,9 @@ const loading = ref(false)
 const pageNum = ref(1)
 const pageSize = 20
 
+const route = useRoute()
 const statusFilter = ref<WorkOrderStatus | ''>('')
+const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
 
 async function loadData() {
   loading.value = true
@@ -38,6 +41,7 @@ async function loadData() {
       pageNum: pageNum.value,
       pageSize,
       status: statusFilter.value || undefined,
+      keyword: keyword.value.trim() || undefined,
     })
     rows.value = result.rows
     total.value = result.total
@@ -49,7 +53,35 @@ async function loadData() {
 }
 
 function search() { pageNum.value = 1; loadData() }
-function reset() { statusFilter.value = ''; pageNum.value = 1; loadData() }
+function reset() { statusFilter.value = ''; keyword.value = ''; pageNum.value = 1; loadData() }
+
+// ── 工序报工详情弹窗 ────────────────────────────────────────────
+const processOpen = ref(false)
+const processLoading = ref(false)
+const processError = ref('')
+const processDetail = ref<WorkOrderDetail | null>(null)
+
+async function openProcessDetail(id: number) {
+  processOpen.value = true
+  processLoading.value = true
+  processError.value = ''
+  processDetail.value = null
+  try {
+    processDetail.value = await getWorkOrderById(id)
+  } catch {
+    processError.value = '工单详情加载失败'
+  } finally {
+    processLoading.value = false
+  }
+}
+
+const processStatusLabel: Record<string, string> = {
+  pending: '待开始', in_progress: '进行中', completed: '已完成', cancelled: '已取消',
+  scheduled: '已排产待开工',
+}
+function fmtTime(v?: string | null) {
+  return v ? v.slice(0, 16).replace('T', ' ') : '—'
+}
 
 onMounted(loadData)
 
@@ -84,12 +116,14 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
 function statusBadgeClass(status: WorkOrderStatus): string {
   if (status === 'completed') return 'bg-[color-mix(in_oklch,var(--success)_14%,transparent)] text-[var(--success)]'
   if (status === 'in_progress') return 'bg-primary-soft text-[var(--primary-soft-fg)]'
+  if (status === 'scheduled') return 'bg-[color-mix(in_oklch,var(--info,var(--primary))_14%,transparent)] text-[var(--primary)]'
   if (status === 'draft') return 'bg-[color-mix(in_oklch,var(--warning)_18%,transparent)] text-[var(--warning)]'
   return 'bg-muted text-muted-foreground'
 }
 
 const statusLabel: Record<WorkOrderStatus, string> = {
   draft: '草稿',
+  scheduled: '已排产待开工',
   in_progress: '生产中',
   completed: '已完成',
   cancelled: '已取消',
@@ -157,6 +191,16 @@ const columns = columnHelper.columns([
       dept: info.row.original.createdByDept,
     }),
   }),
+  columnHelper.accessor('workOrderId', {
+    id: 'actions',
+    header: '工序报工',
+    cell: info => h('button', {
+      class: 'inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius)] border border-input text-[11px] text-primary hover:bg-subtle cursor-pointer bg-transparent',
+      title: '查看工序报工详情',
+      onClick: () => openProcessDetail(info.row.original.workOrderId),
+    }, '查看工序'),
+    enableHiding: false,
+  }),
 ])
 
 const table = useTable({
@@ -189,6 +233,19 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     <div class="p-5 space-y-3">
       <!-- Filter bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
+        <div class="relative">
+          <Search :size="13" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <input
+            v-model="keyword"
+            placeholder="搜索工单号/商品名称/SKU..."
+            class="h-[var(--row-h)] pl-7 pr-3 w-[220px] rounded-[var(--radius)] border border-input bg-background text-[12px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @keyup.enter="search"
+          />
+        </div>
+        <button
+          class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent"
+          @click="search"
+        >搜索</button>
         <select
           v-model="statusFilter"
           class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-3 text-[12px] text-foreground focus-visible:outline-none"
@@ -196,6 +253,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
         >
           <option value="">全部状态</option>
           <option value="draft">草稿</option>
+          <option value="scheduled">已排产待开工</option>
           <option value="in_progress">生产中</option>
           <option value="completed">已完成</option>
           <option value="cancelled">已取消</option>
@@ -289,6 +347,61 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
         :product-id="detailProductId"
         @close="detailOpen = false"
       />
+
+      <!-- 工单工序报工详情 -->
+      <div v-if="processOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="processOpen = false">
+        <div class="w-[760px] max-w-full max-h-[85vh] overflow-auto rounded-[var(--radius-lg)] border border-border bg-card p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-[15px] font-medium text-foreground">
+              工单工序报工<span v-if="processDetail"> · {{ processDetail.workOrderCode }}</span>
+            </h2>
+            <button class="text-muted-foreground hover:text-foreground cursor-pointer bg-transparent border-0" @click="processOpen = false"><X :size="16" /></button>
+          </div>
+          <div v-if="processLoading" class="py-8 text-center text-[12px] text-muted-foreground">加载中…</div>
+          <p v-else-if="processError" class="text-[12px] text-destructive">{{ processError }}</p>
+          <template v-else-if="processDetail">
+            <div class="rounded-[var(--radius)] border border-border bg-subtle p-3 grid grid-cols-2 gap-x-6 gap-y-1 text-[12px]">
+              <div><span class="text-muted-foreground">商品：</span>{{ processDetail.productName }}</div>
+              <div><span class="text-muted-foreground">状态：</span>{{ ({ draft: '草稿', scheduled: '已排产待开工', in_progress: '生产中', completed: '已完成', cancelled: '已取消' } as Record<string, string>)[processDetail.status] || processDetail.status }}</div>
+              <div><span class="text-muted-foreground">计划数量：</span>{{ processDetail.plannedQuantity }} / 完工 {{ processDetail.completedQuantity }}</div>
+              <div><span class="text-muted-foreground">计划起止：</span>{{ fmtTime(processDetail.plannedStartDate) }} → {{ fmtTime(processDetail.plannedEndDate) }}</div>
+            </div>
+            <table class="w-full border-collapse text-[12px]">
+              <thead>
+                <tr class="text-left text-[11px] text-muted-foreground border-b border-border">
+                  <th class="py-1.5 pr-2">序</th>
+                  <th class="py-1.5 pr-2">工序</th>
+                  <th class="py-1.5 pr-2">工作中心</th>
+                  <th class="py-1.5 pr-2">状态</th>
+                  <th class="py-1.5 pr-2 text-right">合格</th>
+                  <th class="py-1.5 pr-2 text-right">不良</th>
+                  <th class="py-1.5 pr-2 text-right">返工</th>
+                  <th class="py-1.5 pr-2">操作工</th>
+                  <th class="py-1.5 pr-2 text-right">停机(min)</th>
+                  <th class="py-1.5">开始 → 完成</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in processDetail.processes" :key="p.processId" class="border-b border-border last:border-0">
+                  <td class="py-1.5 pr-2 font-mono-tnum text-muted-foreground">{{ p.stepOrder ?? p.processOrder ?? '—' }}</td>
+                  <td class="py-1.5 pr-2 text-foreground font-medium">{{ p.processName }}</td>
+                  <td class="py-1.5 pr-2 text-muted-foreground">{{ p.workCenter || '—' }}</td>
+                  <td class="py-1.5 pr-2">{{ processStatusLabel[p.status] || p.status }}</td>
+                  <td class="py-1.5 pr-2 text-right font-mono-tnum">{{ p.qualifiedQty ?? '—' }}</td>
+                  <td class="py-1.5 pr-2 text-right font-mono-tnum">{{ p.defectQty ?? '—' }}</td>
+                  <td class="py-1.5 pr-2 text-right font-mono-tnum">{{ p.reworkQty ?? '—' }}</td>
+                  <td class="py-1.5 pr-2">{{ p.operatorName || '—' }}</td>
+                  <td class="py-1.5 pr-2 text-right font-mono-tnum">{{ p.downtimeMinutes ?? 0 }}<span v-if="p.downtimeReason" class="ml-1 text-[10px] text-muted-foreground">({{ p.downtimeReason }})</span></td>
+                  <td class="py-1.5 font-mono-tnum text-[11px] text-muted-foreground">{{ fmtTime(p.startedAt) }} → {{ fmtTime(p.finishedAt ?? p.completedAt) }}</td>
+                </tr>
+                <tr v-if="!processDetail.processes?.length">
+                  <td colspan="10" class="py-8 text-center text-[12px] text-muted-foreground">暂无工序报工记录</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+        </div>
+      </div>
     </div>
   </div>
 </template>

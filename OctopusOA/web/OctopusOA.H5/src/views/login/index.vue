@@ -1,21 +1,29 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { oidcService } from '@/services/oidcService'
 import { useUserStore } from '@/store/user'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
+
+function resolveRedirect(): string {
+  const raw = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+  return raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/login') && !raw.startsWith('/callback')
+    ? raw
+    : '/home'
+}
 
 onMounted(() => {
   if (oidcService.isLoggedIn()) {
     userStore.loadFromOidc()
-    router.replace('/home')
+    router.replace(resolveRedirect())
   }
 })
 
 function handleLogin() {
-  oidcService.login()
+  oidcService.login(resolveRedirect())
 }
 </script>
 

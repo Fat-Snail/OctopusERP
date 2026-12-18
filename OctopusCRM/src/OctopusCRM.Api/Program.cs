@@ -79,6 +79,8 @@ builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<CustomerScopeService>();
 builder.Services.AddScoped<FollowUpReminderService>();
+builder.Services.AddScoped<ISalesWorkbenchUpstream, HttpSalesWorkbenchUpstream>();
+builder.Services.AddScoped<SalesWorkbenchService>();
 builder.Services.AddScoped<PortalIdentityService>();
 
 builder.Services.AddHttpClient();

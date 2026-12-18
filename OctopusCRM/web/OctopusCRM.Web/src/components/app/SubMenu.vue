@@ -72,6 +72,7 @@ const localGroups: NavGroup[] = [
   {
     group: '分析',
     items: [
+      { label: '销售流程看板', path: '/sales-workbench' },
       { label: '全链路 BI 看板', path: '/bi' },
     ],
   },

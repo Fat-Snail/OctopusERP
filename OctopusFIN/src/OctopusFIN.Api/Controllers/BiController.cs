@@ -12,7 +12,7 @@ namespace OctopusFIN.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/bi")]
-public class BiController(BiService svc) : ControllerBase
+public class BiController(BiService svc, PaymentMovementService movement) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -39,6 +39,18 @@ public class BiController(BiService svc) : ControllerBase
     public async Task<IActionResult> Sales([FromQuery] long? periodId)
     {
         var data = await svc.GetSalesAsync(UserId, periodId);
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>
+    /// 货款动向（YE-31）：定金 / 已结单 / 未收余额 + 本月/本季度/半年/上年成交量与回款。
+    /// 数据范围服务端强制为当前登录用户（不接受前端传 salesRepId）。
+    /// </summary>
+    [HttpGet("payment-movement")]
+    [RequirePermission(FinPermissions.BiSales)]
+    public async Task<IActionResult> PaymentMovement()
+    {
+        var data = await movement.GetAsync(UserId);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

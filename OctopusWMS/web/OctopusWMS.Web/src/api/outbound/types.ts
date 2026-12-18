@@ -53,4 +53,5 @@ export interface CreateOutboundRequest {
 export interface OutboundQuery {
   warehouseId?: number
   status?: OutboundStatus
+  keyword?: string
 }

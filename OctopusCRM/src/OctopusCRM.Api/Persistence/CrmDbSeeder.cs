@@ -28,6 +28,8 @@ public static class CrmDbSeeder
         SeedCompanyProfileLeads(db);
         // 李四名下三笔真实业务（幂等，从共享契约取值）：定制合同/询盘/月度订购/周期提醒
         SeedLiSiBusiness(db);
+        // 回款类型自愈（YE-31）：定金标 deposit，首付/尾款标 balance，其余 default full（幂等）
+        BackfillPaymentTypes(db);
         // 客户治理回填：李四三客户专属、其余客户入公海（幂等，不覆盖用户后续调整）
         SeedCustomerGovernance(db);
         // 其他客户的周期性补货提醒（销售工作台"本月待办"演示，独立编号段 RM-EY-）
@@ -260,6 +262,14 @@ public static class CrmDbSeeder
                     cmd.ExecuteNonQuery();
                     Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_contract.{col} 已补齐");
                 }
+            }
+            // 回款类型（YE-31）：定金 / 尾款 / 全款拆分
+            if (TableExists(conn, "crm_payment") && !ColumnExists(conn, "crm_payment", "PaymentType"))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "ALTER TABLE crm_payment ADD COLUMN PaymentType TEXT NOT NULL DEFAULT 'full'";
+                cmd.ExecuteNonQuery();
+                Console.WriteLine("[CrmDbSeeder] 列级自愈：crm_payment.PaymentType 已补齐");
             }
             // 唯一索引：重复历史数据时跳过，避免阻塞启动
             try
@@ -1273,6 +1283,7 @@ CREATE INDEX IF NOT EXISTS IX_crm_customer_follow_up_customer ON crm_customer_fo
                     ContractId = contract.ContractId,
                     Amount = spec.DepositAmount,
                     PaymentMethod = "bank_transfer",
+                    PaymentType = DemoCompanyProfile.PaymentTypes.Deposit,
                     PaymentDate = now.AddDays(-3),
                     Status = "received",
                     BankReference = depositCode,
@@ -1376,6 +1387,35 @@ CREATE INDEX IF NOT EXISTS IX_crm_customer_follow_up_customer ON crm_customer_fo
 
         if (added) db.SaveChanges();
         Console.WriteLine("[CrmDbSeeder] 李四三笔业务种子完成（幂等）");
+    }
+
+    /// <summary>
+    /// 回款类型自愈（YE-31）：旧库存量回款只有金额与备注，按业务键/备注回填 PaymentType：
+    /// 定金（备注含「定金」或 BankReference=SK-LS-001）→ deposit；
+    /// 首付/尾款/余款（进度款）→ balance；其余空值 → full。幂等，不覆盖已明确设置的值。
+    /// </summary>
+    public static void BackfillPaymentTypes(CrmDbContext db)
+    {
+        var changed = false;
+        var depositRef = DemoCompanyProfile.BizDocs.DepositCode;
+        foreach (var p in db.Payments.ToList())
+        {
+            var current = p.PaymentType;
+            var remark = p.Remark ?? string.Empty;
+            string target;
+            if (p.BankReference == depositRef || remark.Contains("定金"))
+                target = DemoCompanyProfile.PaymentTypes.Deposit;
+            else if (remark.Contains("首付") || remark.Contains("尾款") || remark.Contains("余款"))
+                target = DemoCompanyProfile.PaymentTypes.Balance;
+            else
+                target = string.IsNullOrWhiteSpace(current)
+                    ? DemoCompanyProfile.PaymentTypes.Full
+                    : DemoCompanyProfile.PaymentTypes.Normalize(current);
+            if (string.Equals(current, target, StringComparison.Ordinal)) continue;
+            p.PaymentType = target;
+            changed = true;
+        }
+        if (changed) db.SaveChanges();
     }
 
     /// <summary>为合同建立配套 Inquiry→Quote 链（外键完整）；幂等，按 QuoteCode 判定。</summary>

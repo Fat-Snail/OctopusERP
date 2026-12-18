@@ -203,7 +203,7 @@ router.beforeEach(async (to, _from) => {
 
   if (!userStore.isLoggedIn) {
     menuStore.reset()
-    return '/login'
+    return { path: '/login', query: { redirect: to.fullPath } }
   }
 
   // Mobile visiting desktop admin routes → H5 hub

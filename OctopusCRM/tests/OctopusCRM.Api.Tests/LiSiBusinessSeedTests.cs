@@ -61,6 +61,7 @@ public class LiSiBusinessSeedTests
         var deposit = db.Payments.Single(x => x.BankReference == DemoCompanyProfile.BizDocs.DepositCode);
         deposit.Amount.Should().Be(spec.DepositAmount);
         deposit.ContractId.Should().Be(contract.ContractId);
+        deposit.PaymentType.Should().Be(DemoCompanyProfile.PaymentTypes.Deposit);
 
         // 外键链完整：合同引用的 Quote 存在，Quote 引用的 Inquiry 存在
         db.Quotes.Any(q => q.QuoteId == contract.QuoteId).Should().BeTrue();
@@ -111,5 +112,35 @@ public class LiSiBusinessSeedTests
         // 配套的 INQ-LS-C1/C3 与 QUO-LS-C1/C3 各只有一条
         db.Inquiries.Count(i => i.InquiryCode == "INQ-LS-C1" || i.InquiryCode == "INQ-LS-C3").Should().Be(2);
         db.Quotes.Count(q => q.QuoteCode == "QUO-LS-C1" || q.QuoteCode == "QUO-LS-C3").Should().Be(2);
+    }
+
+    [Fact]
+    public void PaymentTypes_SeedDeposit_AndBackfillLegacyRows_Idempotently()
+    {
+        using var conn = NewDb(out var db);
+        CrmDbSeeder.Seed(db);
+
+        db.Payments.Single(p => p.BankReference == DemoCompanyProfile.BizDocs.DepositCode)
+            .PaymentType.Should().Be(DemoCompanyProfile.PaymentTypes.Deposit);
+        // 历史回款：全额收款 → full；首付 90% / 待审批余款 → balance
+        db.Payments.Single(p => p.BankReference == "TXN-HIST-001").PaymentType.Should().Be(DemoCompanyProfile.PaymentTypes.Full);
+        db.Payments.Single(p => p.BankReference == "TXN-HIST-005").PaymentType.Should().Be(DemoCompanyProfile.PaymentTypes.Balance);
+        db.Payments.Should().Contain(p => p.Remark != null && p.Remark.Contains("余款")
+            && p.PaymentType == DemoCompanyProfile.PaymentTypes.Balance);
+
+        // 模拟旧库存量列默认成 full：回填后定金回复 deposit
+        foreach (var p in db.Payments.ToList()) p.PaymentType = DemoCompanyProfile.PaymentTypes.Full;
+        db.SaveChanges();
+        CrmDbSeeder.BackfillPaymentTypes(db);
+
+        db.Payments.Single(p => p.BankReference == DemoCompanyProfile.BizDocs.DepositCode)
+            .PaymentType.Should().Be(DemoCompanyProfile.PaymentTypes.Deposit);
+        db.Payments.Single(p => p.BankReference == "TXN-HIST-005")
+            .PaymentType.Should().Be(DemoCompanyProfile.PaymentTypes.Balance);
+
+        // 幂等
+        var before = db.Payments.Count();
+        CrmDbSeeder.BackfillPaymentTypes(db);
+        db.Payments.Should().HaveCount(before);
     }
 }

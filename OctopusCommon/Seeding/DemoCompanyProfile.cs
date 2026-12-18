@@ -568,8 +568,9 @@ public static class DemoCompanyProfile
 
     /// <summary>
     /// 一张生产工单：成品、计划/实际起止、状态、完工数与各工序报工明细。
-    /// 时间线为演示用 Mock：物料 2026-12-26 齐套后开工，2027-01 中旬完工入库，
-    /// 衔接 2027-01-16/21 的销售出库。
+    /// 时间线为演示用 Mock：物料齐套后计划 2026-12-28 开工，2027-01 中旬完工，
+    /// 衔接 2027-01-16/21 的销售出库。按演示当前日期（2026-12-18）三张工单
+    /// 均为「已排产 · 待开工」：无实际起止、完工数 0、工序报工为 0（开工后才录入）。
     /// </summary>
     public sealed record ProductionOrderSpec(
         string Code, string SkuCode, decimal PlannedQty, string Workshop,
@@ -579,37 +580,42 @@ public static class DemoCompanyProfile
     /// <summary>
     /// 3 张生产工单：三款成品各一张，数量与 OMS 已成交订单一致
     /// （盲盒 500 只对应郭志业定制单；霹雳赛车/艾莎玩偶各 100 只对应李百诚月度单）。
+    /// 状态 scheduled（已排产/待开工）：今天 2026-12-18 尚未到计划开工日 2026-12-28。
+    /// Reports 为计划工序（操作工为计划指派），报工数量/停机均为 0，待开工后由 MES 报工填充。
     /// </summary>
     public static readonly ProductionOrderSpec[] ProductionOrders =
     [
         new("WO-EY-001", "MC-FRXX-LM-054-A", 500m, "易潮玩一号车间",
-            "2026-12-28", "2027-01-15", "2026-12-28", "2027-01-14",
-            "completed", 500m, "鸣潮·凡人联名盲盒 500 只（郭志业定制单备货）",
+            "2026-12-28", "2027-01-15", "", "",
+            "scheduled", 0m, "鸣潮·凡人联名盲盒 500 只（郭志业定制单备货）",
             [
-                new("OP-EY-MOLD",  48, 500m, 6m, 4m, 30, "模具清理",   "王建国"),
-                new("OP-EY-PAINT", 63, 500m, 4m, 2m, 45, "喷枪堵塞",   "陈志强"),
-                new("OP-EY-ASSY",  31, 500m, 3m, 1m, 0,  null,          "刘晓敏"),
-                new("OP-EY-PACK",  20, 500m, 1m, 0m, 15, "标签纸更换", "周秀兰"),
+                new("OP-EY-MOLD",  0, 0m, 0m, 0m, 0, null, "王建国"),
+                new("OP-EY-PAINT", 0, 0m, 0m, 0m, 0, null, "陈志强"),
+                new("OP-EY-ASSY",  0, 0m, 0m, 0m, 0, null, "刘晓敏"),
+                new("OP-EY-PACK",  0, 0m, 0m, 0m, 0, null, "周秀兰"),
             ]),
         new("WO-EY-002", "TQ-ETWJ-QC-044-1", 100m, "易潮玩二号车间",
-            "2026-12-28", "2027-01-05", "2026-12-28", "2027-01-05",
-            "completed", 100m, "童趣系列·霹雳赛车 100 辆（李百诚月度单备货）",
+            "2026-12-28", "2027-01-05", "", "",
+            "scheduled", 0m, "童趣系列·霹雳赛车 100 辆（李百诚月度单备货）",
             [
-                new("OP-EY-MOLD",  41, 100m, 2m, 1m, 20, "压铸模保养", "王建国"),
-                new("OP-EY-PAINT", 52, 100m, 1m, 1m, 0,  null,          "陈志强"),
-                new("OP-EY-ASSY",  25, 100m, 1m, 0m, 0,  null,          "刘晓敏"),
-                new("OP-EY-PACK",  18, 100m, 0m, 0m, 10, "吸塑机预热", "周秀兰"),
+                new("OP-EY-MOLD",  0, 0m, 0m, 0m, 0, null, "王建国"),
+                new("OP-EY-PAINT", 0, 0m, 0m, 0m, 0, null, "陈志强"),
+                new("OP-EY-ASSY",  0, 0m, 0m, 0m, 0, null, "刘晓敏"),
+                new("OP-EY-PACK",  0, 0m, 0m, 0m, 0, null, "周秀兰"),
             ]),
         new("WO-EY-003", "TQ-ETWJ-WO-014-1", 100m, "易潮玩二号车间",
-            "2026-12-28", "2027-01-08", "2026-12-29", "2027-01-09",
-            "completed", 100m, "童趣系列·艾莎公主玩偶 100 只（李百诚月度单备货）",
+            "2026-12-28", "2027-01-08", "", "",
+            "scheduled", 0m, "童趣系列·艾莎公主玩偶 100 只（李百诚月度单备货）",
             [
-                new("OP-EY-CUT",   36, 100m, 3m, 2m, 0,  null,          "赵丽华"),
-                new("OP-EY-FILL",  74, 100m, 2m, 1m, 25, "缝纫机断线", "孙桂芳"),
-                new("OP-EY-DRESS", 42, 100m, 1m, 1m, 0,  null,          "刘晓敏"),
-                new("OP-EY-PACK",  20, 100m, 0m, 0m, 0,  null,          "周秀兰"),
+                new("OP-EY-CUT",   0, 0m, 0m, 0m, 0, null, "赵丽华"),
+                new("OP-EY-FILL",  0, 0m, 0m, 0m, 0, null, "孙桂芳"),
+                new("OP-EY-DRESS", 0, 0m, 0m, 0m, 0, null, "刘晓敏"),
+                new("OP-EY-PACK",  0, 0m, 0m, 0m, 0, null, "周秀兰"),
             ]),
     ];
+
+    /// <summary>演示当前日期下「已排产待开工」的工单状态码（MES mes_work_order.status）。</summary>
+    public const string WorkOrderStatusScheduled = "scheduled";
 
     /// <summary>生产工单固定 WorkOrderId（9801+ 段）。WMS 完工入库单据此回链 MesWorkOrderId。</summary>
     public static long WorkOrderIdFor(string workOrderCode)
@@ -769,6 +775,72 @@ public static class DemoCompanyProfile
     /// <summary>由采购单号派生应付发票号（PO-EY-001 → AP-EY-001）。</summary>
     public static string ApInvoiceNoFor(string purchaseCode) =>
         $"{FinanceDocs.ApInvoicePrefix}{purchaseCode[PurchaseCodePrefix.Length..]}";
+
+    // ================================================================
+    // 货款动向（YE-31）：定金 / 已结单 / 四窗口成交量
+    // ================================================================
+
+    /// <summary>
+    /// 收款类型（定金拆分口径；空/未知按 full 兼容）。
+    /// 口径唯一来源：FIN 应收收款（fin_ar_receipt.PaymentType）与 CRM 回款（crm_payment.PaymentType）共用。
+    /// </summary>
+    public static class PaymentTypes
+    {
+        public const string Deposit = "deposit"; // 定金
+        public const string Balance = "balance"; // 尾款 / 进度款
+        public const string Full = "full";       // 全款
+
+        public static string Normalize(string? type)
+        {
+            var t = type?.Trim().ToLowerInvariant();
+            return t is Deposit or Balance or Full ? t : Full;
+        }
+    }
+
+    /// <summary>成交量时间窗口定义（相对参考日解析，区间左闭右开 [Start, End)）。</summary>
+    public sealed record SalesWindowSpec(string Key, string Label);
+
+    /// <summary>
+    /// 成交量/回款多窗口口径：
+    /// - month：本月（自然月）
+    /// - quarter：本季度（自然季）
+    /// - halfyear：半年 = 含本月在内的近 6 个自然月（如 2026-12 → 2026-07-01 ~ 2027-01-01）
+    /// - lastyear：上年（公历 1/1 ~ 12/31）
+    /// 成交量 = 应收发票金额（按发票日期，即成交/开票日）；回款 = 收款单金额（按收款日期）。
+    /// </summary>
+    public static class SalesWindows
+    {
+        public const string Month = "month";
+        public const string Quarter = "quarter";
+        public const string HalfYear = "halfyear";
+        public const string LastYear = "lastyear";
+
+        public static readonly SalesWindowSpec[] All =
+        [
+            new(Month, "本月"),
+            new(Quarter, "本季度"),
+            new(HalfYear, "半年"),
+            new(LastYear, "上年"),
+        ];
+
+        public static SalesWindowSpec? Find(string? key) =>
+            All.FirstOrDefault(w => string.Equals(w.Key, key?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>按参考日解析窗口区间；未知 key 返回 null。</summary>
+        public static (DateTime Start, DateTime End)? Resolve(string? key, DateTime today)
+        {
+            var monthStart = new DateTime(today.Year, today.Month, 1);
+            return key?.Trim().ToLowerInvariant() switch
+            {
+                Month => (monthStart, monthStart.AddMonths(1)),
+                Quarter => (new DateTime(today.Year, ((today.Month - 1) / 3) * 3 + 1, 1),
+                            new DateTime(today.Year, ((today.Month - 1) / 3) * 3 + 1, 1).AddMonths(3)),
+                HalfYear => (monthStart.AddMonths(-5), monthStart.AddMonths(1)),
+                LastYear => (new DateTime(today.Year - 1, 1, 1), new DateTime(today.Year, 1, 1)),
+                _ => null,
+            };
+        }
+    }
 
     // ================================================================
     // FIN 角色化 BI 与成本核算（FIN_SYSTEM_PLAN.md Phase 1）

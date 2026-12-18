@@ -142,6 +142,7 @@ public static class BusinessMenuSeeder
             new("销售", "询盘管理", "/inquiry", ["crm:inquiry:manage"]),
             new("销售", "报价管理", "/quote", ["crm:quote:manage"]),
             new("销售", "合同管理", "/contract", ["crm:contract:manage"]),
+            new("分析", "销售流程看板", "/sales-workbench", []),
             new("分析", "全链路 BI 看板", "/bi", ["crm:payment:manage"]),
         ], []),
 
@@ -230,6 +231,45 @@ public static class BusinessMenuSeeder
                 }));
                 context.SaveChanges();
             }
+        }
+
+        EnsureIncrementalMenus(context);
+    }
+
+    /// <summary>
+    /// 存量库增量补齐：给已存在根节点的系统补登记后续新增的菜单项（如 CRM「销售流程看板」）。
+    /// 固定使用 81007 段（CRM 菜单 81001+；82000+ 为按钮段，不冲突），按 SystemCode+Path 判重，幂等；
+    /// 管理员角色自动授权，其余角色由各自授权逻辑（如易尤业务员按 SystemCode 授权）覆盖。
+    /// </summary>
+    private static void EnsureIncrementalMenus(ApplicationDbContext context)
+    {
+        var incremental = new (string SystemCode, long RootId, long MenuId, string Group, string Name, string Path)[]
+        {
+            ("crm", 80000, 81007, "分析", "销售流程看板", "/sales-workbench"),
+        };
+        var admin = context.Roles.FirstOrDefault(r => r.RoleKey == "admin");
+        foreach (var item in incremental)
+        {
+            if (!context.Menus.Any(m => m.MenuId == item.RootId)) continue; // 该系统连根节点都没有：等下次完整种子
+            if (context.Menus.Any(m => m.SystemCode == item.SystemCode && m.Path == item.Path)) continue;
+
+            var group = context.Menus.FirstOrDefault(m => m.SystemCode == item.SystemCode
+                && m.ParentId == item.RootId && m.MenuType == "M" && m.MenuName == item.Group);
+            if (group is null) continue;
+
+            var id = context.Menus.Any(m => m.MenuId == item.MenuId) ? 0 : item.MenuId;
+            var menu = new Menu
+            {
+                MenuId = id, ParentId = group.MenuId, SystemCode = item.SystemCode,
+                MenuName = item.Name, MenuType = "C", Path = item.Path,
+                OrderNum = 99, Status = 1, Visible = true,
+            };
+            context.Menus.Add(menu);
+            context.SaveChanges();
+
+            if (admin is not null && !context.RoleMenus.Any(rm => rm.RoleId == admin.RoleId && rm.MenuId == menu.MenuId))
+                context.RoleMenus.Add(new RoleMenu { RoleId = admin.RoleId, MenuId = menu.MenuId });
+            context.SaveChanges();
         }
     }
 }

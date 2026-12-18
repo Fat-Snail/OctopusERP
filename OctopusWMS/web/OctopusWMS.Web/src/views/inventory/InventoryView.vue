@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   useTable,
   coreFeatures,
@@ -10,9 +11,9 @@ import {
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
-import { AlertTriangle, Search, X, Settings2 } from '@lucide/vue'
-import { getInventoryList } from '@/api/inventory'
-import type { InventoryRow } from '@/api/inventory/types'
+import { AlertTriangle, Search, X, Settings2, PackageCheck } from '@lucide/vue'
+import { getInventoryList, checkKitting } from '@/api/inventory'
+import type { InventoryRow, KittingResult } from '@/api/inventory/types'
 import { STOCK_STATUS_LABEL, CUSTOMS_STATUS_LABEL } from '@/api/inventory/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -28,10 +29,12 @@ function openProduct(id: number | null) {
 const rows = ref<InventoryRow[]>([])
 const total = ref(0)
 const loading = ref(false)
+const loadError = ref('')
 const pageNum = ref(1)
 const pageSize = 20
 
-const keyword = ref('')
+const route = useRoute()
+const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
 const stockTypeFilter = ref('')
 const stockStatusFilter = ref('')
 const customsStatusFilter = ref('')
@@ -39,17 +42,61 @@ const STOCK_TYPES: Record<string, string> = {
   duty_paid: '完税', bonded: '保税', inspect: '待检', defect: '不良', return: '退运',
 }
 
-/** 阶段 3.2：双维度展示文案；缺字段的旧数据回退到单值 stockType 标签。 */
+/**
+ * 阶段 3.2：双维度展示文案；缺字段的旧数据回退到单值 stockType 标签。
+ * 普通仓（质量可用 + 监管 none）旧单值会兜底成 unknown，不可直接展示，按双维度显示为「可用」。
+ */
 function dimensionText(row: InventoryRow): string {
   const quality = row.stockStatus ? STOCK_STATUS_LABEL[row.stockStatus] ?? row.stockStatus : null
   const customs = row.customsStatus && row.customsStatus !== 'none'
     ? CUSTOMS_STATUS_LABEL[row.customsStatus] ?? row.customsStatus : null
   if (quality && customs) return `${quality} · ${customs}`
+  if (quality) return quality
   return STOCK_TYPES[row.stockType] ?? row.stockType
+}
+
+// ── 齐套检查：成品 SKU + 数量 → 齐套率 / 物料缺口 ─────────────────
+const kittingOpen = ref(false)
+const kittingSku = ref('MC-FRXX-LM-054-A')
+const kittingQty = ref(500)
+const kittingLoading = ref(false)
+const kittingError = ref('')
+const kittingResult = ref<KittingResult | null>(null)
+const finishedSkus = [
+  { sku: 'MC-FRXX-LM-054-A', name: '鸣潮·凡人联名盲盒' },
+  { sku: 'TQ-ETWJ-QC-044-1', name: '童趣系列·霹雳赛车' },
+  { sku: 'TQ-ETWJ-WO-014-1', name: '童趣系列·艾莎公主玩偶' },
+]
+
+function openKitting() {
+  kittingOpen.value = true
+  kittingResult.value = null
+  kittingError.value = ''
+  runKitting()
+}
+
+async function runKitting() {
+  if (!kittingSku.value.trim() || kittingQty.value <= 0) {
+    kittingError.value = '请选择成品 SKU 并填写大于 0 的数量'
+    kittingResult.value = null
+    return
+  }
+  kittingLoading.value = true
+  kittingError.value = ''
+  try {
+    kittingResult.value = await checkKitting(kittingSku.value.trim(), kittingQty.value)
+  } catch (e: unknown) {
+    const msg = (e as { response?: { data?: { msg?: string } }; message?: string })
+    kittingResult.value = null
+    kittingError.value = msg.response?.data?.msg || msg.message || '齐套检查失败'
+  } finally {
+    kittingLoading.value = false
+  }
 }
 
 async function loadData() {
   loading.value = true
+  loadError.value = ''
   try {
     const result = await getInventoryList({
       pageNum: pageNum.value,
@@ -61,8 +108,15 @@ async function loadData() {
     })
     rows.value = result.rows
     total.value = result.total
-  } catch {
+  } catch (e: unknown) {
     rows.value = []
+    total.value = 0
+    const msg = (e as { response?: { status?: number }; message?: string; code?: string })
+    loadError.value = msg.code === 'ECONNABORTED'
+      ? '库存数据加载超时，请确认 WMS 后端服务是否已启动'
+      : msg.response?.status === 401
+        ? '登录已失效，请重新登录'
+        : `库存数据加载失败：${msg.message || '请检查 WMS 后端服务'}`
   } finally {
     loading.value = false
   }
@@ -242,6 +296,13 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
         >
           <X :size="11" />重置
         </button>
+        <button
+          class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-primary bg-primary-soft text-[12px] text-primary font-medium hover:brightness-105 transition-all cursor-pointer flex items-center gap-1.5"
+          title="按成品 SKU + 数量折算物料需求，检查库存是否满足生产"
+          @click="openKitting"
+        >
+          <PackageCheck :size="13" />齐套检查
+        </button>
 
         <!-- Column picker -->
         <div class="relative ml-auto" data-col-picker>
@@ -276,6 +337,10 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
       <!-- Table -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <div v-if="loading" class="flex items-center justify-center py-16 text-[13px] text-muted-foreground">加载中...</div>
+        <div v-else-if="loadError" class="flex flex-col items-center justify-center gap-2 py-16 text-[13px] text-destructive">
+          <span>{{ loadError }}</span>
+          <button class="h-7 px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle cursor-pointer bg-transparent" @click="loadData">重试</button>
+        </div>
         <table v-else class="w-full border-collapse">
           <thead>
             <tr v-for="hg in table.getHeaderGroups()" :key="hg.id">
@@ -322,5 +387,72 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     </div>
 
     <ProductDetailDrawer :open="drawerOpen" :product-id="drawerProductId" @close="drawerOpen = false" />
+
+    <!-- 齐套检查弹窗 -->
+    <div v-if="kittingOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="kittingOpen = false">
+      <div class="w-[640px] max-w-full max-h-[85vh] overflow-auto rounded-[var(--radius-lg)] border border-border bg-card p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-[15px] font-medium text-foreground">成品齐套检查</h2>
+          <button class="text-muted-foreground hover:text-foreground cursor-pointer bg-transparent border-0" @click="kittingOpen = false"><X :size="16" /></button>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="text-[12px] text-muted-foreground space-y-1">
+            <span class="block">成品 SKU</span>
+            <input v-model="kittingSku" list="kitting-skus" class="h-[var(--row-h)] w-[220px] rounded-[var(--radius)] border border-input bg-background px-2 text-[12px] text-foreground" placeholder="如 MC-FRXX-LM-054-A" @keyup.enter="runKitting" />
+            <datalist id="kitting-skus">
+              <option v-for="s in finishedSkus" :key="s.sku" :value="s.sku">{{ s.name }}</option>
+            </datalist>
+          </label>
+          <label class="text-[12px] text-muted-foreground space-y-1">
+            <span class="block">计划数量</span>
+            <input v-model.number="kittingQty" type="number" min="1" step="1" class="h-[var(--row-h)] w-[100px] rounded-[var(--radius)] border border-input bg-background px-2 text-[12px] text-foreground" @keyup.enter="runKitting" />
+          </label>
+          <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] font-medium cursor-pointer border-0 hover:brightness-105 disabled:opacity-50" :disabled="kittingLoading" @click="runKitting">
+            {{ kittingLoading ? '计算中…' : '检查齐套' }}
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button v-for="s in finishedSkus" :key="s.sku" class="px-2 py-1 rounded-full border border-border text-[11px] text-muted-foreground hover:text-foreground hover:bg-subtle cursor-pointer bg-transparent" @click="kittingSku = s.sku; runKitting()">
+            {{ s.name }}（{{ s.sku }}）
+          </button>
+        </div>
+
+        <p v-if="kittingError" class="text-[12px] text-destructive">{{ kittingError }}</p>
+
+        <template v-if="kittingResult">
+          <div class="rounded-[var(--radius)] border border-border bg-subtle p-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px]">
+            <span>齐套率：<b :class="kittingResult.complete ? 'text-success' : 'text-destructive'">{{ Math.round(kittingResult.rate * 100) }}%</b>（{{ kittingResult.satisfiedLines }}/{{ kittingResult.totalLines }} 项）</span>
+            <span>结论：<b :class="kittingResult.complete ? 'text-success' : 'text-destructive'">{{ kittingResult.complete ? '物料齐套，可按计划生产' : `缺 ${kittingResult.shortages.length} 项物料，暂不能齐套生产` }}</b></span>
+          </div>
+          <table class="w-full border-collapse text-[12px]">
+            <thead>
+              <tr class="text-left text-[11px] text-muted-foreground border-b border-border">
+                <th class="py-1.5 pr-2">物料编码</th>
+                <th class="py-1.5 pr-2">物料</th>
+                <th class="py-1.5 pr-2 text-right">毛需求（含损耗）</th>
+                <th class="py-1.5 pr-2 text-right">可用库存</th>
+                <th class="py-1.5 pr-2 text-right">缺口</th>
+                <th class="py-1.5">判定</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="l in kittingResult.lines" :key="l.materialCode" class="border-b border-border last:border-0">
+                <td class="py-1.5 pr-2 font-mono-tnum text-muted-foreground">{{ l.materialCode }}</td>
+                <td class="py-1.5 pr-2 text-foreground">{{ l.materialName }}</td>
+                <td class="py-1.5 pr-2 text-right font-mono-tnum">{{ l.required }} {{ l.unit }}</td>
+                <td class="py-1.5 pr-2 text-right font-mono-tnum">{{ l.available }} {{ l.unit }}</td>
+                <td class="py-1.5 pr-2 text-right font-mono-tnum" :class="l.shortage > 0 ? 'text-destructive font-medium' : 'text-muted-foreground'">{{ l.shortage }} {{ l.unit }}</td>
+                <td class="py-1.5">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium" :class="l.satisfied ? 'bg-[color-mix(in_oklch,var(--success)_14%,transparent)] text-[var(--success)]' : 'bg-[color-mix(in_oklch,var(--danger)_14%,transparent)] text-[var(--danger)]'">
+                    {{ l.satisfied ? '满足' : '缺料' }}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="text-[11px] text-muted-foreground">口径：毛需求 = BOM 单机用量 × (1 + 损耗率) × 计划数量；可用库存 = 质量可用且非保税的 Quantity − LockedQuantity。缺料清单即缺口 &gt; 0 的物料项。</p>
+        </template>
+      </div>
+    </div>
   </div>
 </template>

@@ -7,8 +7,9 @@ using OctopusWMS.Api.Persistence;
 namespace OctopusWMS.Api.Tests;
 
 /// <summary>
-/// 易潮玩完工入库（生产入库单）种子：回链 MES 工单、成品数量口径、幂等校验；
-/// 以及销售出库单与订单/工单的数量闭环。
+/// 易潮玩完工入库（生产入库单）种子：只对已完工（completed）工单生成入库单；
+/// 演示当前 3 张 WO-EY 均为已排产待开工（scheduled），因此不会提前入库；
+/// 以及销售出库单与订单/计划产量的数量闭环。
 /// </summary>
 public class ChiChaoWanProductionInboundSeedTests
 {
@@ -33,32 +34,16 @@ public class ChiChaoWanProductionInboundSeedTests
     }
 
     [Fact]
-    public void SeedProductionInbound_LinksToMesWorkOrders()
+    public void SeedProductionInbound_DoesNotReceiveBeforeWorkOrdersComplete()
     {
         using var conn = NewDb(out var db);
         PlantWarehouse(db);
 
         WmsDbSeeder.SeedChiChaoWanProductionInbound(db);
 
-        foreach (var wo in DemoCompanyProfile.ProductionOrders)
-        {
-            var inbound = db.InboundOrders.Include(i => i.Items)
-                .Single(i => i.InboundCode == DemoCompanyProfile.ProductionInboundCodeFor(wo.Code));
-
-            inbound.InboundId.Should().Be(DemoCompanyProfile.ProductionInboundIdFor(wo.Code));
-            inbound.InboundType.Should().Be("production");
-            inbound.Status.Should().Be("completed");
-            inbound.MesWorkOrderId.Should().Be(DemoCompanyProfile.WorkOrderIdFor(wo.Code));
-            inbound.MesPurchaseOrderId.Should().BeNull(); // 生产入库不挂采购单
-            inbound.ReceivedAt.Should().NotBeNull();
-
-            inbound.Items.Should().ContainSingle();
-            var item = inbound.Items[0];
-            item.PlmProductId.Should().Be(DemoCompanyProfile.ProductIdFor(wo.SkuCode));
-            item.ExpectedQty.Should().Be(wo.PlannedQty);
-            item.ReceivedQty.Should().Be(wo.CompletedQty);
-            item.Unit.Should().Be(DemoCompanyProfile.ProductUnitFor(wo.SkuCode));
-        }
+        // 演示当前日期 2026-12-18 三张工单均未完工（scheduled）：不允许提前产生完工入库单
+        DemoCompanyProfile.ProductionOrders.Should().OnlyContain(w => w.Status == DemoCompanyProfile.WorkOrderStatusScheduled);
+        db.InboundOrders.Where(i => i.InboundType == "production").Should().BeEmpty();
     }
 
     [Fact]
@@ -70,8 +55,9 @@ public class ChiChaoWanProductionInboundSeedTests
         WmsDbSeeder.SeedChiChaoWanProductionInbound(db);
         WmsDbSeeder.SeedChiChaoWanProductionInbound(db);
 
+        var completed = DemoCompanyProfile.ProductionOrders.Count(w => w.Status == "completed");
         db.InboundOrders.Count(i => i.InboundCode.StartsWith("IN-PRD-EY-"))
-            .Should().Be(DemoCompanyProfile.ProductionOrders.Length);
+            .Should().Be(completed);
     }
 
     [Fact]
@@ -107,7 +93,7 @@ public class ChiChaoWanProductionInboundSeedTests
     }
 
     [Fact]
-    public void FinishedGoodsStock_CoversPendingOutboundDemand()
+    public void PlannedProduction_CoversPendingOutboundDemand()
     {
         using var conn = NewDb(out var db);
         PlantWarehouse(db);
@@ -115,12 +101,8 @@ public class ChiChaoWanProductionInboundSeedTests
         WmsDbSeeder.SeedChiChaoWanProductionInbound(db);
         WmsDbSeeder.SeedLiSiOutbound(db);
 
-        // 完工入库量必须覆盖待出库需求量（按 SKU 汇总）
-        var inboundBySku = db.InboundOrders.Include(i => i.Items)
-            .Where(i => i.InboundType == "production")
-            .SelectMany(i => i.Items)
-            .GroupBy(i => i.PlmProductId ?? 0L)
-            .ToDictionary(g => g.Key, g => g.Sum(x => x.ReceivedQty));
+        // 未完工 → 无完工入库；但计划产量必须覆盖待出库需求（按 SKU 汇总），完工入库后即可发运
+        db.InboundOrders.Where(i => i.InboundType == "production").Should().BeEmpty();
 
         var outboundBySku = db.OutboundOrders.Include(o => o.Items)
             .Where(o => o.OutboundCode.StartsWith("OUT-LS-"))
@@ -131,9 +113,11 @@ public class ChiChaoWanProductionInboundSeedTests
         outboundBySku.Should().NotBeEmpty();
         foreach (var (productId, demand) in outboundBySku)
         {
-            inboundBySku.Should().ContainKey(productId);
-            inboundBySku[productId].Should().BeGreaterThanOrEqualTo(demand,
-                $"产品 {productId} 待出库 {demand}，完工入库仅 {inboundBySku.GetValueOrDefault(productId)}");
+            var planned = DemoCompanyProfile.ProductionOrders
+                .Where(w => DemoCompanyProfile.ProductIdFor(w.SkuCode) == productId)
+                .Sum(w => w.PlannedQty);
+            planned.Should().BeGreaterThanOrEqualTo(demand,
+                $"产品 {productId} 待出库 {demand}，计划产量仅 {planned}");
         }
     }
 }

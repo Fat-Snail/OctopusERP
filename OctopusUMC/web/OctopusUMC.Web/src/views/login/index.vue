@@ -55,6 +55,17 @@ async function handleLogin() {
       window.location.href = `http://localhost:5001${returnUrl}`
       return
     }
+    const redirect = route.query['redirect']
+    if (
+      typeof redirect === 'string' &&
+      redirect.startsWith('/') &&
+      !redirect.startsWith('//') &&
+      !redirect.startsWith('/login') &&
+      !redirect.startsWith('/callback')
+    ) {
+      router.push(redirect)
+      return
+    }
     router.push('/dashboard/workbench')
   } catch (e: unknown) {
     errorMsg.value = describeLoginError(e)

@@ -63,6 +63,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '合同管理' }
       },
       {
+        path: 'sales-workbench',
+        name: 'SalesWorkbench',
+        component: () => import('@/views/workbench/SalesWorkbenchView.vue'),
+        meta: { title: '销售流程看板' }
+      },
+      {
         path: 'bi',
         name: 'BiDashboard',
         component: () => import('@/views/bi/BiDashboardView.vue'),
@@ -90,7 +96,7 @@ router.beforeEach((to, _from, next) => {
     }
   } else {
     if (!oidcService.isLoggedIn()) {
-      next('/login')
+      next({ path: '/login', query: { redirect: to.fullPath } })
     } else {
       next()
     }

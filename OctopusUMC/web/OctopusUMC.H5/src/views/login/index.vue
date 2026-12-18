@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/store/user'
 
 const router = useRouter()
+const route = useRoute()
 const store = useUserStore()
 
 const form = ref({ userName: '', password: '' })
 const loading = ref(false)
 const error = ref('')
+
+function resolveRedirect(): string {
+  const raw = route.query.redirect
+  return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/login')
+    ? raw
+    : '/home'
+}
 
 async function handleLogin() {
   if (!form.value.userName || !form.value.password) {
@@ -19,7 +27,7 @@ async function handleLogin() {
   error.value = ''
   try {
     await store.login(form.value)
-    router.replace('/home')
+    router.replace(resolveRedirect())
   } catch (e: unknown) {
     error.value = (e as Error).message || '登录失败'
   } finally {
