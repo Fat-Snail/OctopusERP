@@ -12,7 +12,7 @@ const permsStore = useOmsPermsStore()
 // 权限清单在此拉一次：侧边栏在所有内页都渲染，store 是全局的。
 // OMS 的菜单不按权限隐藏（读端点对全员开放），只有写动作受控。
 onMounted(async () => {
-  permsStore.fetchPerms()
+  await permsStore.fetchPerms()
   try {
     const result = await getMyMenus()
     remoteNodes.value = result.menus
@@ -23,7 +23,7 @@ onMounted(async () => {
   }
 })
 
-interface NavItem { label: string; path: string }
+interface NavItem { label: string; path: string; perm?: string }
 interface NavGroup { group: string; items: NavItem[] }
 
 // UMC 下发的扁平节点；为空时退回本地 groups
@@ -38,12 +38,18 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
     items: nodes
       .filter(n => n.parentId === g.menuId && n.menuType === 'C')
       .sort((a, b) => a.orderNum - b.orderNum)
-      .map(n => ({ label: n.menuName, path: n.path })),
+      .map(n => ({ label: n.menuName, path: n.path, perm: (n as { permission?: string }).permission })),
   })).filter(g => g.items.length > 0)
 }
 
-const groups = computed<NavGroup[]>(() =>
-  remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
+function visibleGroups(): NavGroup[] {
+  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  return raw
+    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
+    .filter(g => g.items.length > 0)
+}
+
+const groups = computed<NavGroup[]>(visibleGroups)
 
 const localGroups: NavGroup[] = [
   { group: '总览', items: [{ label: '订单概览', path: '/home' }] },
@@ -58,9 +64,9 @@ const localGroups: NavGroup[] = [
     group: '订单',
     items: [
       { label: '订单管理', path: '/orders' },
-      { label: '订单规则', path: '/order-rules' },
+      { label: '订单规则', path: '/order-rules', perm: 'oms:rule:manage' },
       { label: '库存规则', path: '/inventory' },
-      { label: '风控复核', path: '/risk' },
+      { label: '风控复核', path: '/risk', perm: 'oms:risk:manage' },
       { label: '售后管理', path: '/after-sales' },
     ],
   },

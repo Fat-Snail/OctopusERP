@@ -10,9 +10,9 @@ const router = useRouter()
 const permsStore = usePlmPermsStore()
 
 // 权限清单在此拉一次：侧边栏在所有内页都渲染，store 是全局的。
-// PLM 的菜单不按权限隐藏（读端点对全员开放），只有写动作受控。
+// 权限清单在此拉一次：菜单按权限码过滤，管理/运维类菜单无权限时不显示。
 onMounted(async () => {
-  permsStore.fetchPerms()
+  await permsStore.fetchPerms()
   try {
     const result = await getMyMenus()
     remoteNodes.value = result.menus
@@ -26,6 +26,7 @@ onMounted(async () => {
 interface NavItem {
   label: string
   path: string
+  perm?: string
   disabled?: boolean
 }
 interface NavGroup {
@@ -45,12 +46,20 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
     items: nodes
       .filter(n => n.parentId === g.menuId && n.menuType === 'C')
       .sort((a, b) => a.orderNum - b.orderNum)
-      .map(n => ({ label: n.menuName, path: n.path })),
+      .map(n => ({ label: n.menuName, path: n.path, perm: (n as { permission?: string }).permission })),
   })).filter(g => g.items.length > 0)
 }
 
-const groups = computed<NavGroup[]>(() =>
-  remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
+// 管理/运维类菜单按权限码过滤；无权限时整项不显示。
+// 读端点对全员开放，所以业务菜单不标 perm、恒显示。
+function visibleGroups(): NavGroup[] {
+  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  return raw
+    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
+    .filter(g => g.items.length > 0)
+}
+
+const groups = computed<NavGroup[]>(visibleGroups)
 
 const localGroups: NavGroup[] = [
   {
@@ -82,7 +91,7 @@ const localGroups: NavGroup[] = [
   {
     group: '系统',
     items: [
-      { label: '模型管理', path: '/plm/system/model' },
+      { label: '模型管理', path: '/plm/system/model', perm: 'plm:vector:admin' },
     ],
   },
   {

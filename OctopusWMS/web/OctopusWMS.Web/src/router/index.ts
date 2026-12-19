@@ -42,19 +42,19 @@ const routes: RouteRecordRaw[] = [
         path: 'audit',
         name: 'AuditCenter',
         component: () => import('@/views/audit/AuditCenterView.vue'),
-        meta: { title: '审计与告警中心' }
+        meta: { title: '审计与告警中心', perm: 'wms:audit:manage' }
       },
       {
         path: 'billing',
         name: 'Billing',
         component: () => import('@/views/billing/BillingView.vue'),
-        meta: { title: '仓储计费引擎' }
+        meta: { title: '仓储计费引擎', perm: 'wms:billing:manage' }
       },
       {
         path: 'permissions',
         name: 'DataScope',
         component: () => import('@/views/permission/DataScopeView.vue'),
-        meta: { title: '数据权限范围' }
+        meta: { title: '数据权限范围', perm: 'wms:scope:manage' }
       },
       {
         path: 'qc',
@@ -245,6 +245,12 @@ const routes: RouteRecordRaw[] = [
     ]
   },
   {
+    path: '403',
+    name: 'NoPermission',
+    component: () => import('@/views/NoPermissionView.vue'),
+    meta: { title: '无权限访问', requiresAuth: true }
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/home'
   }
@@ -255,21 +261,28 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   if (to.meta['requiresAuth'] === false) {
-    if (oidcService.isLoggedIn() && to.path === '/login') {
-      next('/home')
-    } else {
-      next()
-    }
-  } else {
-    if (!oidcService.isLoggedIn()) {
-      // 保留原始地址（含 ?keyword=），登录回跳后直达目标页
-      next({ path: '/login', query: { redirect: to.fullPath } })
-    } else {
-      next()
+    if (oidcService.isLoggedIn() && to.path === '/login') next('/home')
+    else next()
+    return
+  }
+  if (!oidcService.isLoggedIn()) {
+    // 保留原始地址（含 ?keyword=），登录回跳后直达目标页
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+  const perm = to.meta['perm'] as string | undefined
+  if (perm) {
+    const { useWmsPermsStore } = await import('@/store/modules/wmsPerms')
+    const store = useWmsPermsStore()
+    if (!store.loaded) await store.fetchPerms()
+    if (!store.hasPerm(perm)) {
+      next({ path: '/403', query: { perm, from: to.fullPath } })
+      return
     }
   }
+  next()
 })
 
 export default router

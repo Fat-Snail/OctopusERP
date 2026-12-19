@@ -92,7 +92,13 @@ const routes: RouteRecordRaw[] = [
         path: 'plm/system/model',
         name: 'PlmSystemModel',
         component: () => import('@/views/system/model/index.vue'),
-        meta: { title: '模型管理' }
+        meta: { title: '模型管理', perm: 'plm:vector:admin' }
+      },
+      {
+        path: '403',
+        name: 'NoPermission',
+        component: () => import('@/views/NoPermissionView.vue'),
+        meta: { title: '无权限访问' }
       }
     ]
   },
@@ -107,20 +113,31 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   if (to.meta['requiresAuth'] === false) {
     if (oidcService.isLoggedIn() && to.path === '/login') {
       next('/plm/product')
     } else {
       next()
     }
-  } else {
-    if (!oidcService.isLoggedIn()) {
-      next({ path: '/login', query: { redirect: to.fullPath } })
-    } else {
-      next()
+    return
+  }
+  if (!oidcService.isLoggedIn()) {
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+  // 页面级权限：管理/运维页面直接输 URL 也不能进，跳无权限页并带上所需权限码。
+  const perm = to.meta['perm'] as string | undefined
+  if (perm) {
+    const { usePlmPermsStore } = await import('@/store/modules/plmPerms')
+    const store = usePlmPermsStore()
+    if (!store.loaded) await store.fetchPerms()
+    if (!store.hasPerm(perm)) {
+      next({ path: '/403', query: { perm, from: to.fullPath } })
+      return
     }
   }
+  next()
 })
 
 router.afterEach((to) => {

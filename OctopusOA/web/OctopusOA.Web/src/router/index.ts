@@ -250,6 +250,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/403',
+    name: 'NoPermission',
+    component: () => import('@/views/NoPermissionView.vue'),
+    meta: { title: '无权限访问', requiresAuth: true }
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/home'
   }

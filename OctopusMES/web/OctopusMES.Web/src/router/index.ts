@@ -60,7 +60,7 @@ const routes: RouteRecordRaw[] = [
         path: 'plm-sync',
         name: 'PlmSyncManagement',
         component: () => import('@/views/scheduling/PlmSyncManagementView.vue'),
-        meta: { title: 'PLM 同步管理' }
+        meta: { title: 'PLM 同步管理', perm: 'mes:product:manage' }
       },
       {
         path: 'garment-team',
@@ -77,6 +77,12 @@ const routes: RouteRecordRaw[] = [
     ]
   },
   {
+    path: '403',
+    name: 'NoPermission',
+    component: () => import('@/views/NoPermissionView.vue'),
+    meta: { title: '无权限访问', requiresAuth: true }
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/home'
   }
@@ -87,20 +93,27 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   if (to.meta['requiresAuth'] === false) {
-    if (oidcService.isLoggedIn() && to.path === '/login') {
-      next('/home')
-    } else {
-      next()
-    }
-  } else {
-    if (!oidcService.isLoggedIn()) {
-      next({ path: '/login', query: { redirect: to.fullPath } })
-    } else {
-      next()
+    if (oidcService.isLoggedIn() && to.path === '/login') next('/home')
+    else next()
+    return
+  }
+  if (!oidcService.isLoggedIn()) {
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+  const perm = to.meta['perm'] as string | undefined
+  if (perm) {
+    const { useMesPermsStore } = await import('@/store/modules/mesPerms')
+    const store = useMesPermsStore()
+    if (!store.loaded) await store.fetchPerms()
+    if (!store.hasPerm(perm)) {
+      next({ path: '/403', query: { perm, from: to.fullPath } })
+      return
     }
   }
+  next()
 })
 
 export default router

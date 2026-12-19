@@ -12,7 +12,7 @@ const permsStore = useMesPermsStore()
 // 权限清单在此拉一次：侧边栏在所有内页都渲染，store 是全局的。
 // MES 的菜单不按权限隐藏（读端点对全员开放），只有写动作受控。
 onMounted(async () => {
-  permsStore.fetchPerms()
+  await permsStore.fetchPerms()
   try {
     const result = await getMyMenus()
     remoteNodes.value = result.menus
@@ -26,6 +26,7 @@ onMounted(async () => {
 interface NavItem {
   label: string
   path: string
+  perm?: string
 }
 interface NavGroup {
   group: string
@@ -44,12 +45,18 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
     items: nodes
       .filter(n => n.parentId === g.menuId && n.menuType === 'C')
       .sort((a, b) => a.orderNum - b.orderNum)
-      .map(n => ({ label: n.menuName, path: n.path })),
+      .map(n => ({ label: n.menuName, path: n.path, perm: (n as { permission?: string }).permission })),
   })).filter(g => g.items.length > 0)
 }
 
-const groups = computed<NavGroup[]>(() =>
-  remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
+function visibleGroups(): NavGroup[] {
+  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  return raw
+    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
+    .filter(g => g.items.length > 0)
+}
+
+const groups = computed<NavGroup[]>(visibleGroups)
 
 const localGroups: NavGroup[] = [
   {
@@ -71,7 +78,7 @@ const localGroups: NavGroup[] = [
       { label: '工单管理', path: '/workorder' },
       { label: '服装春夏排程', path: '/garment-schedule' },
       { label: '通用生产排程', path: '/scheduling' },
-      { label: 'PLM 同步管理', path: '/plm-sync' },
+      { label: 'PLM 同步管理', path: '/plm-sync', perm: 'mes:product:manage' },
       { label: '车间组管理', path: '/garment-team' },
       { label: '设备 OEE', path: '/oee' },
     ],

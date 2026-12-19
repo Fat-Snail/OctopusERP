@@ -33,18 +33,38 @@ const routes: RouteRecordRaw[] = [
       },
     ]
   },
+  {
+    path: '403',
+    name: 'NoPermission',
+    component: () => import('@/views/NoPermissionView.vue'),
+    meta: { title: '无权限访问' }
+  },
   { path: '/:pathMatch(.*)*', redirect: '/home' }
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   if (to.meta['requiresAuth'] === false) {
     if (oidcService.isLoggedIn() && to.path === '/login') next('/home')
     else next()
-  } else if (!oidcService.isLoggedIn()) {
+    return
+  }
+  if (!oidcService.isLoggedIn()) {
     next({ path: '/login', query: { redirect: to.fullPath } })
-  } else next()
+    return
+  }
+  const perm = to.meta['perm'] as string | undefined
+  if (perm) {
+    const { useHrmPermsStore } = await import('@/store/modules/hrmPerms')
+    const store = useHrmPermsStore()
+    if (!store.loaded) await store.fetchPerms()
+    if (!store.hasPerm(perm)) {
+      next({ path: '/403', query: { perm, from: to.fullPath } })
+      return
+    }
+  }
+  next()
 })
 
 export default router

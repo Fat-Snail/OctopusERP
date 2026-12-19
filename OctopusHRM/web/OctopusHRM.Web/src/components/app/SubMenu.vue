@@ -13,7 +13,7 @@ const permsStore = useHrmPermsStore()
 // HRM 的薪资/员工/KPI 写操作已全部收紧为 admin，按钮必须同源隐藏，
 // 否则普通员工会看到一堆点了才 403 的入口。
 onMounted(async () => {
-  permsStore.fetchPerms()
+  await permsStore.fetchPerms()
   try {
     const result = await getMyMenus()
     remoteNodes.value = result.menus
@@ -24,7 +24,7 @@ onMounted(async () => {
   }
 })
 
-interface NavItem { label: string; path: string }
+interface NavItem { label: string; path: string; perm?: string }
 interface NavGroup { group: string; items: NavItem[] }
 
 // UMC 下发的扁平节点；为空时退回本地 groups
@@ -39,12 +39,18 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
     items: nodes
       .filter(n => n.parentId === g.menuId && n.menuType === 'C')
       .sort((a, b) => a.orderNum - b.orderNum)
-      .map(n => ({ label: n.menuName, path: n.path })),
+      .map(n => ({ label: n.menuName, path: n.path, perm: (n as { permission?: string }).permission })),
   })).filter(g => g.items.length > 0)
 }
 
-const groups = computed<NavGroup[]>(() =>
-  remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
+function visibleGroups(): NavGroup[] {
+  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  return raw
+    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
+    .filter(g => g.items.length > 0)
+}
+
+const groups = computed<NavGroup[]>(visibleGroups)
 
 const localGroups: NavGroup[] = [
   { group: '总览', items: [{ label: '人力概览', path: '/home' }] },

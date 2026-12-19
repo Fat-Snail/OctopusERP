@@ -90,9 +90,15 @@ const routes: RouteRecordRaw[] = [
         path: 'bi',
         name: 'BiDashboard',
         component: () => import('@/views/bi/BiDashboardView.vue'),
-        meta: { title: '全链路 BI 看板' }
+        meta: { title: '全链路 BI 看板', perm: 'crm:payment:manage' }
       },
     ]
+  },
+  {
+    path: '403',
+    name: 'NoPermission',
+    component: () => import('@/views/NoPermissionView.vue'),
+    meta: { title: '无权限访问', requiresAuth: true }
   },
   {
     path: '/:pathMatch(.*)*',
@@ -105,20 +111,27 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   if (to.meta['requiresAuth'] === false) {
-    if (oidcService.isLoggedIn() && to.path === '/login') {
-      next('/home')
-    } else {
-      next()
-    }
-  } else {
-    if (!oidcService.isLoggedIn()) {
-      next({ path: '/login', query: { redirect: to.fullPath } })
-    } else {
-      next()
+    if (oidcService.isLoggedIn() && to.path === '/login') next('/home')
+    else next()
+    return
+  }
+  if (!oidcService.isLoggedIn()) {
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+  const perm = to.meta['perm'] as string | undefined
+  if (perm) {
+    const { useCrmPermsStore } = await import('@/store/modules/crmPerms')
+    const store = useCrmPermsStore()
+    if (!store.loaded) await store.fetchPerms()
+    if (!store.hasPerm(perm)) {
+      next({ path: '/403', query: { perm, from: to.fullPath } })
+      return
     }
   }
+  next()
 })
 
 export default router

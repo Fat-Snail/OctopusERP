@@ -41,7 +41,7 @@ const routes: RouteRecordRaw[] = [
         path: 'order-rules',
         name: 'OrderRules',
         component: () => import('@/views/OrderRulesView.vue'),
-        meta: { title: '订单规则' }
+        meta: { title: '订单规则', perm: 'oms:rule:manage' }
       },
       {
         path: 'inventory',
@@ -53,22 +53,42 @@ const routes: RouteRecordRaw[] = [
         path: 'risk',
         name: 'Risk',
         component: () => import('@/views/RiskControlView.vue'),
-        meta: { title: '风控复核' }
+        meta: { title: '风控复核', perm: 'oms:risk:manage' }
       },
     ]
+  },
+  {
+    path: '403',
+    name: 'NoPermission',
+    component: () => import('@/views/NoPermissionView.vue'),
+    meta: { title: '无权限访问' }
   },
   { path: '/:pathMatch(.*)*', redirect: '/home' }
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   if (to.meta['requiresAuth'] === false) {
     if (oidcService.isLoggedIn() && to.path === '/login') next('/home')
     else next()
-  } else if (!oidcService.isLoggedIn()) {
+    return
+  }
+  if (!oidcService.isLoggedIn()) {
     next({ path: '/login', query: { redirect: to.fullPath } })
-  } else next()
+    return
+  }
+  const perm = to.meta['perm'] as string | undefined
+  if (perm) {
+    const { useOmsPermsStore } = await import('@/store/modules/omsPerms')
+    const store = useOmsPermsStore()
+    if (!store.loaded) await store.fetchPerms()
+    if (!store.hasPerm(perm)) {
+      next({ path: '/403', query: { perm, from: to.fullPath } })
+      return
+    }
+  }
+  next()
 })
 
 export default router

@@ -12,7 +12,7 @@ const permsStore = useWmsPermsStore()
 // 权限清单在此拉一次即可：侧边栏在所有内页都渲染，且 store 是全局的。
 // 注意 WMS 的菜单**不按权限隐藏**（读端点对全员开放），只有写动作按钮受控。
 onMounted(async () => {
-  permsStore.fetchPerms()
+  await permsStore.fetchPerms()
   try {
     const result = await getMyMenus()
     remoteNodes.value = result.menus
@@ -27,6 +27,7 @@ onMounted(async () => {
 interface NavItem {
   label: string
   path: string
+  perm?: string
 }
 interface NavGroup {
   group: string
@@ -48,12 +49,18 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
     items: nodes
       .filter(n => n.parentId === g.menuId && n.menuType === 'C')
       .sort((a, b) => a.orderNum - b.orderNum)
-      .map(n => ({ label: n.menuName, path: n.path })),
+      .map(n => ({ label: n.menuName, path: n.path, perm: (n as { permission?: string }).permission })),
   })).filter(g => g.items.length > 0)
 }
 
-const groups = computed<NavGroup[]>(() =>
-  remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
+function visibleGroups(): NavGroup[] {
+  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  return raw
+    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
+    .filter(g => g.items.length > 0)
+}
+
+const groups = computed<NavGroup[]>(visibleGroups)
 
 const localGroups: NavGroup[] = [
   {
@@ -135,12 +142,12 @@ const localGroups: NavGroup[] = [
   {
     group: '计费与系统',
     items: [
-      { label: '仓储计费引擎', path: '/billing' },
+      { label: '仓储计费引擎', path: '/billing', perm: 'wms:billing:manage' },
       { label: '多币种汇率', path: '/currency/rates' },
       { label: '双金额台账', path: '/currency/amounts' },
       { label: '单据文档中心', path: '/documents' },
-      { label: '审计与告警中心', path: '/audit' },
-      { label: '数据权限范围', path: '/permissions' },
+      { label: '审计与告警中心', path: '/audit', perm: 'wms:audit:manage' },
+      { label: '数据权限范围', path: '/permissions', perm: 'wms:scope:manage' },
     ],
   },
 ]

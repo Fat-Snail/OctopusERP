@@ -51,6 +51,12 @@ const routes: RouteRecordRaw[] = [
       },
     ]
   },
+  {
+    path: '/403',
+    name: 'NoPermission',
+    component: () => import('@/views/NoPermissionView.vue'),
+    meta: { title: '无权限访问', requiresAuth: true }
+  },
   { path: '/:pathMatch(.*)*', redirect: '/home' }
 ]
 
@@ -75,8 +81,11 @@ router.beforeEach(async (to, _from, next) => {
   const { useFinPermsStore } = await import('@/store/modules/finPerms')
   const store = useFinPermsStore()
   if (!store.loaded) await store.fetchPerms()
-  if (!store.hasPerm(perm)) next('/home')
-  else next()
+  if (!store.hasPerm(perm)) {
+    next({ path: '/403', query: { perm, from: to.fullPath } })
+    return
+  }
+  next()
 })
 
 export default router
