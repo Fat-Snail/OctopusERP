@@ -19,6 +19,7 @@ interface ModelStatus {
   modelLoaded: boolean
   modelPath?: string
   cached?: boolean
+  source?: string | null
   error: string | null
 }
 
@@ -118,7 +119,7 @@ const steps = computed<{ label: string; detail: string; state: StepState }[]>(()
       label: '下载模型文件',
       state: failed ? 'error' : (phase === 'downloading' ? 'active' : (loaded || s?.state === 'done' ? 'done' : 'pending')),
       detail: phase === 'downloading'
-        ? `${formatMb(s?.downloadedMb ?? 0)} / ${formatMb(s?.totalMb ?? 0)}（${pct.toFixed(1)}%）`
+        ? `${s?.source ? s.source + ' · ' : ''}${formatMb(s?.downloadedMb ?? 0)} / ${formatMb(s?.totalMb ?? 0)}（${pct.toFixed(1)}%）`
         : (cached ? '缓存命中，已跳过' : '等待开始')
     },
     {
@@ -275,6 +276,7 @@ onUnmounted(() => {
                 {{ status.phase === 'verifying' ? '校验文件并落盘...' : (status.phase === 'loading' ? '加载模型...' : '下载中...') }}
               </p>
               <p class="text-[11px] text-muted-foreground">
+                <template v-if="status.source">{{ status.source }} · </template>
                 {{ formatMb(status.downloadedMb) }}
                 <template v-if="status.totalMb > 0"> / {{ formatMb(status.totalMb) }}</template>
               </p>

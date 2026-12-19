@@ -1,5 +1,7 @@
 using FluentAssertions;
 using OctopusPLM.Api.Services;
+using System.Net;
+using System.Net.Http;
 
 namespace OctopusPLM.Api.Tests;
 
@@ -57,6 +59,56 @@ public class ModelCacheTests : IDisposable
     }
 
     [Fact]
+    public void OrderSources_UsesQuantizedModelAndPrefersChosenMirror()
+    {
+        var official = ModelDownloadService.OrderSources(useMirror: false);
+        official.Should().HaveCount(3);
+        official[0].Name.Should().Be("官方源");
+        official.Select(x => x.Url).Should().OnlyContain(u => u.Contains("vision_model_quantized.onnx"));
+
+        var mirror = ModelDownloadService.OrderSources(useMirror: true);
+        mirror[0].Name.Should().Be("镜像源");
+        mirror.Should().BeEquivalentTo(official); // 同一组源，只是顺序不同
+    }
+
+    [Fact]
+    public void CreateDownloadClient_UsesProxyFromEnvironment()
+    {
+        var factory = new TestHttpClientFactory();
+        var previous = Environment.GetEnvironmentVariable("HTTPS_PROXY");
+        try
+        {
+            Environment.SetEnvironmentVariable("HTTPS_PROXY", "http://127.0.0.1:18923");
+            using var client = ModelDownloadService.CreateDownloadClient(factory);
+            client.Timeout.Should().Be(TimeSpan.FromMinutes(15));
+            factory.Calls.Should().Be(0, "有代理时应自建 client，不走工厂默认 client");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HTTPS_PROXY", previous);
+        }
+    }
+
+    [Fact]
+    public void CreateDownloadClient_FallsBackToFactoryWithoutProxy()
+    {
+        var factory = new TestHttpClientFactory();
+        var vars = new[] { "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy" };
+        var saved = vars.ToDictionary(v => v, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var v in vars) Environment.SetEnvironmentVariable(v, null);
+            using var client = ModelDownloadService.CreateDownloadClient(factory);
+            client.Should().NotBeNull();
+            factory.Calls.Should().Be(1);
+        }
+        finally
+        {
+            foreach (var v in vars) Environment.SetEnvironmentVariable(v, saved[v]);
+        }
+    }
+
+    [Fact]
     public void MigrateLegacyModel_CopiesOldFileIntoCache()
     {
         var legacyDir = Path.Combine(AppContext.BaseDirectory, "Models");
@@ -72,5 +124,16 @@ public class ModelCacheTests : IDisposable
         {
             if (File.Exists(legacy)) File.Delete(legacy);
         }
+    }
+}
+
+/// <summary>记录 CreateClient 调用次数，验证代理分支是否绕开工厂。</summary>
+internal sealed class TestHttpClientFactory : IHttpClientFactory
+{
+    public int Calls { get; private set; }
+    public HttpClient CreateClient(string name)
+    {
+        Calls++;
+        return new HttpClient(new HttpClientHandler { Proxy = null, UseProxy = false });
     }
 }

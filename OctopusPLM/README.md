@@ -83,7 +83,7 @@ bash scripts/download-models.sh --mirror   # 国内镜像
 
 **方式 C：浏览器手动下载**
 
-访问 `https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model.onnx`，下载后放到 `~/.octopus/models/clip_vision.onnx`。
+访问 `https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx`（量化版约 85MB），下载后放到 `~/.octopus/models/clip_vision.onnx`。三位一体兼容：官方源 / hf-mirror / ModelScope 任一可达即可，应用内下载会自动逐个回退。
 
 **验证缓存**
 

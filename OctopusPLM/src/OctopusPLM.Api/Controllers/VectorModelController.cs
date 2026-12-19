@@ -38,6 +38,7 @@ public class VectorModelController : ControllerBase
             modelPath   = VectorService.ModelPath,
             cached      = VectorService.IsUsableModel(VectorService.ModelPath),
             phase       = s.Phase,
+            source      = s.Source,
             error       = s.Error,
         });
     }

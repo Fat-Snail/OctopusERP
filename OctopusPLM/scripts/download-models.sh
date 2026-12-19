@@ -14,8 +14,10 @@ CACHE_FILE="$CACHE_DIR/clip_vision.onnx"
 LEGACY_FILE="$SCRIPT_DIR/../src/OctopusPLM.Api/Models/clip_vision.onnx"
 MODEL_SIZE_MB=50  # 小于该阈值视为下载不完整，与后端 MinModelBytes 一致
 
-ORIGIN_URL="https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model.onnx"
-MIRROR_URL="https://hf-mirror.com/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model.onnx"
+MODEL_FILE="vision_model_quantized.onnx"  # 量化版约 85MB，下载更快更稳
+ORIGIN_URL="https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/$MODEL_FILE"
+MIRROR_URL="https://hf-mirror.com/Xenova/clip-vit-base-patch32/resolve/main/onnx/$MODEL_FILE"
+MS_URL="https://www.modelscope.cn/models/Xenova/clip-vit-base-patch32/resolve/master/onnx/$MODEL_FILE"
 
 # 解析参数
 USE_MIRROR=false
@@ -23,8 +25,11 @@ for arg in "$@"; do
   [[ "$arg" == "--mirror" ]] && USE_MIRROR=true
 done
 
-DOWNLOAD_URL=$ORIGIN_URL
-$USE_MIRROR && DOWNLOAD_URL=$MIRROR_URL
+if $USE_MIRROR; then
+  DOWNLOAD_URLS=("$MIRROR_URL" "$ORIGIN_URL" "$MS_URL")
+else
+  DOWNLOAD_URLS=("$ORIGIN_URL" "$MIRROR_URL" "$MS_URL")
+fi
 
 mkdir -p "$CACHE_DIR"
 
@@ -46,18 +51,37 @@ if [ -f "$CACHE_FILE" ]; then
   fi
 fi
 
-echo "下载 CLIP ViT-B/32 ONNX 模型..."
-echo "来源：$DOWNLOAD_URL"
+echo "下载 CLIP ViT-B/32 ONNX 量化模型（约 85MB）..."
+echo "将依次尝试 ${#DOWNLOAD_URLS[@]} 个源，任一成功即停止"
 echo ""
 
-if command -v curl &>/dev/null; then
-  curl -L --progress-bar "$DOWNLOAD_URL" -o "$CACHE_FILE"
-elif command -v wget &>/dev/null; then
-  wget -q --show-progress "$DOWNLOAD_URL" -O "$CACHE_FILE"
-else
-  echo "错误：系统中未找到 curl 或 wget，请手动下载："
-  echo "  $DOWNLOAD_URL"
-  echo "  保存到：$CACHE_FILE"
+DOWNLOADED=false
+for url in "${DOWNLOAD_URLS[@]}"; do
+  echo "→ 尝试：$url"
+  if command -v curl &>/dev/null; then
+    curl -fL --retry 2 --connect-timeout 20 --progress-bar "$url" -o "$CACHE_FILE" && DOWNLOADED=true
+  elif command -v wget &>/dev/null; then
+    wget -q --show-progress "$url" -O "$CACHE_FILE" && DOWNLOADED=true
+  else
+    echo "错误：系统中未找到 curl 或 wget，请手动下载："
+    echo "  $url"
+    echo "  保存到：$CACHE_FILE"
+    exit 1
+  fi
+
+  if $DOWNLOADED; then
+    actual_size=$(du -m "$CACHE_FILE" | cut -f1)
+    if [ "$actual_size" -ge "$MODEL_SIZE_MB" ]; then
+      break
+    fi
+    echo "⚠ 文件不完整（${actual_size}MB），尝试下一个源"
+    DOWNLOADED=false
+    rm -f "$CACHE_FILE"
+  fi
+done
+
+if ! $DOWNLOADED; then
+  echo "✗ 所有模型源均下载失败，请检查网络/代理后重试"
   exit 1
 fi
 
