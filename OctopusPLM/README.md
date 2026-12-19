@@ -67,37 +67,28 @@ dotnet run
 
 ### 1. 下载 CLIP ONNX 模型
 
-模型文件需放置在 `src/OctopusPLM.Api/Models/clip_vision.onnx`。
+模型默认缓存到 `~/.octopus/models/clip_vision.onnx`。下载一次后长期复用，重启或重新编译 API 不会重复下载。可用环境变量 `OCTOPUS_MODEL_CACHE_DIR` 或配置 `Vector:ModelCacheDir` 覆盖缓存目录。旧版写在 `src/OctopusPLM.Api/Models/` 的模型会在启动时自动迁移到缓存。
 
 **方式 A：命令行下载（推荐）**
 
 ```bash
-cd OctopusPLM/src/OctopusPLM.Api
-mkdir -p Models
-
-# 量化版（约 59 MB，推理速度快）
-curl -L \
-  "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx" \
-  -o Models/clip_vision.onnx
-
-# 如果 HuggingFace 下载慢，可使用镜像站
-curl -L \
-  "https://hf-mirror.com/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx" \
-  -o Models/clip_vision.onnx
+cd OctopusPLM
+bash scripts/download-models.sh            # 官方源
+bash scripts/download-models.sh --mirror   # 国内镜像
 ```
 
-**方式 B：浏览器下载**
+**方式 B：管理页面下载**
 
-访问以下地址手动下载，保存为 `Models/clip_vision.onnx`：
-```
-https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx
-```
+用管理员账号登录 PLM，进入「系统设置 → CLIP 模型管理」，选择官方源或镜像源下载。下载完成后自动热加载，无需重启；状态卡片会显示缓存路径。
 
-**验证下载**
+**方式 C：浏览器手动下载**
+
+访问 `https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model.onnx`，下载后放到 `~/.octopus/models/clip_vision.onnx`。
+
+**验证缓存**
 
 ```bash
-ls -lh Models/clip_vision.onnx
-# 预期输出：约 59M
+ls -lh ~/.octopus/models/clip_vision.onnx
 ```
 
 > **关于模型版本选择：**
@@ -344,33 +335,15 @@ OctopusPLM.Api（.NET 10）
 
 ### 1. CLIP 模型文件
 
-`clip_vision.onnx` 体积较大（59 MB），建议：
-- 加入 `.gitignore`，不提交到 Git
-- 通过 CI/CD 脚本在构建阶段自动下载
-- 或存放在内网文件服务器，拉取脚本写入 `Makefile`
+`clip_vision.onnx` 体积较大，放在用户级缓存目录 `~/.octopus/models/`，不在 Git 仓库内，建议：
+- 通过 `scripts/download-models.sh` 在部署阶段下载一次，后续启动自动复用
+- 或挂载内网文件服务器上的模型到 `OCTOPUS_MODEL_CACHE_DIR` 指定目录
+- 缓存文件小于 50 MB 视为不完整，会自动重新下载
 
-`.gitignore` 追加：
-```
-**/Models/clip_vision.onnx
-```
-
-CI/CD 下载脚本示例：
+CI/CD 下载示例：
 ```bash
-#!/bin/bash
-# scripts/download-models.sh
-set -e
-MODEL_DIR="OctopusPLM/src/OctopusPLM.Api/Models"
-mkdir -p "$MODEL_DIR"
-
-if [ ! -f "$MODEL_DIR/clip_vision.onnx" ]; then
-  echo "下载 CLIP ONNX 模型..."
-  curl -L \
-    "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx" \
-    -o "$MODEL_DIR/clip_vision.onnx"
-  echo "完成：$(du -h "$MODEL_DIR/clip_vision.onnx" | cut -f1)"
-else
-  echo "CLIP 模型已存在，跳过下载"
-fi
+cd OctopusPLM
+bash scripts/download-models.sh --mirror
 ```
 
 ### 2. Qdrant 持久化

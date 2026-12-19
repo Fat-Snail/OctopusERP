@@ -15,6 +15,8 @@ interface ModelStatus {
   downloadedMb: number
   totalMb: number
   modelLoaded: boolean
+  modelPath?: string
+  cached?: boolean
   error: string | null
 }
 
@@ -119,6 +121,9 @@ onUnmounted(() => {
           <div>
             <p class="text-[13px] font-medium text-foreground">模型已加载</p>
             <p class="text-[11px] text-muted-foreground">CLIP ViT-B/32 已就绪，以图搜商品功能可正常使用</p>
+            <p v-if="status.modelPath" class="text-[11px] text-muted-foreground truncate" :title="status.modelPath">
+              缓存：{{ status.modelPath }}
+            </p>
           </div>
           <BadgeVue variant="success" class="ml-auto shrink-0">已就绪</BadgeVue>
         </div>
@@ -183,7 +188,7 @@ onUnmounted(() => {
         <AlertTriangle :size="13" class="text-warning shrink-0 mt-0.5" />
         <p class="text-[12px] text-foreground leading-relaxed">
           若访问 HuggingFace 速度慢，请使用镜像源（国内推荐）。
-          下载完成后模型自动热加载，无需重启服务。
+          下载完成后模型自动热加载，无需重启服务；文件会缓存在本机，重启或重新编译后自动复用，不会重复下载。
         </p>
       </div>
 

@@ -35,7 +35,9 @@ public class VectorModelController : ControllerBase
             downloadedMb = s.DownloadedMb,
             totalMb    = s.TotalMb,
             modelLoaded = s.ModelLoaded,
-            error      = s.Error,
+            modelPath   = VectorService.ModelPath,
+            cached      = VectorService.IsUsableModel(VectorService.ModelPath),
+            error       = s.Error,
         });
     }
 
@@ -45,6 +47,17 @@ public class VectorModelController : ControllerBase
     {
         if (_vector.IsModelLoaded)
             return Ok(new { message = "模型已加载，无需重复下载" });
+
+        // 缓存命中但当前进程未加载：直接热加载，不重复下载
+        if (VectorService.IsUsableModel(VectorService.ModelPath))
+        {
+            try
+            {
+                if (VectorService.TryLoadCachedModel(_vector))
+                    return Ok(new { message = "已从本地缓存加载模型，无需重复下载", fromCache = true });
+            }
+            catch { /* 缓存文件损坏，继续下载覆盖 */ }
+        }
 
         var started = _downloader.TryStart(mirror, _vector);
         if (!started)

@@ -18,8 +18,60 @@ public class VectorService : IDisposable
     private InferenceSession? _session;
     private string? _embedOutputName;
 
-    public static string ModelPath => Path.Combine(AppContext.BaseDirectory, "Models", "clip_vision.onnx");
+    private const long MinModelBytes = 50L * 1024 * 1024; // 小于该阈值视为下载不完整
+    private static string _cacheDirectory = DefaultCacheDirectory();
+
+    /// <summary>模型缓存目录：页面下载的模型落在这里，重启/重新编译不会丢失。</summary>
+    public static string CacheDirectory => _cacheDirectory;
+
+    /// <summary>下载目标路径（稳定缓存），不再写入 bin 输出目录。</summary>
+    public static string ModelPath => Path.Combine(CacheDirectory, "clip_vision.onnx");
+
     public bool IsModelLoaded => _session is not null;
+
+    private static string DefaultCacheDirectory() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".octopus", "models");
+
+    /// <summary>由配置 Vector:ModelCacheDir 覆盖；测试也可显式指定临时目录。</summary>
+    public static void ConfigureCacheDirectory(string? configured)
+    {
+        _cacheDirectory = string.IsNullOrWhiteSpace(configured)
+            ? DefaultCacheDirectory()
+            : Path.GetFullPath(configured);
+        Directory.CreateDirectory(_cacheDirectory);
+    }
+
+    public static bool IsUsableModel(string path)
+    {
+        try { return File.Exists(path) && new FileInfo(path).Length >= MinModelBytes; }
+        catch { return false; }
+    }
+
+    /// <summary>优先返回缓存文件；旧版本写在 bin/Models 的文件作为兼容回退。</summary>
+    public static string? FindUsableModel()
+    {
+        if (IsUsableModel(ModelPath)) return ModelPath;
+        var legacy = Path.Combine(AppContext.BaseDirectory, "Models", "clip_vision.onnx");
+        return IsUsableModel(legacy) ? legacy : null;
+    }
+
+    /// <summary>把旧版 bin/Models 的模型迁移到稳定缓存，避免每次 build 后丢失。</summary>
+    public static bool MigrateLegacyModel()
+    {
+        if (IsUsableModel(ModelPath)) return false;
+        var legacy = Path.Combine(AppContext.BaseDirectory, "Models", "clip_vision.onnx");
+        if (!IsUsableModel(legacy)) return false;
+        File.Copy(legacy, ModelPath, overwrite: true);
+        return true;
+    }
+
+    /// <summary>缓存命中但当前进程未加载时，直接热加载，避免重复下载。</summary>
+    public static bool TryLoadCachedModel(VectorService vector)
+    {
+        if (FindUsableModel() is null) return false;
+        vector.LoadModel();
+        return true;
+    }
 
     private const string Collection = "plm_products";
     private const uint VectorDim = 512; // CLIP ViT-B/32
@@ -32,14 +84,19 @@ public class VectorService : IDisposable
     {
         _http = http;
         _log = log;
+        ConfigureCacheDirectory(config["Vector:ModelCacheDir"]);
+
         _qdrant = new QdrantClient(
             host: config["Vector:QdrantHost"] ?? "localhost",
             port: int.Parse(config["Vector:QdrantPort"] ?? "6334"));
 
-        if (File.Exists(ModelPath))
+        if (MigrateLegacyModel())
+            _log.LogInformation("CLIP 模型已从旧目录迁移到缓存：{Path}", ModelPath);
+
+        if (FindUsableModel() is not null)
             LoadModel();
         else
-            _log.LogWarning("CLIP 模型文件不存在，图搜功能不可用。请在管理页面手动下载模型。");
+            _log.LogWarning("CLIP 模型文件不存在或不完整，图搜功能不可用。请在管理页面下载模型（下载后会缓存在 {Path}）。", ModelPath);
     }
 
     /// <summary>下载完成后由 ModelDownloadService 调用，热加载模型无需重启</summary>
@@ -49,13 +106,14 @@ public class VectorService : IDisposable
         try   { options.AppendExecutionProvider_CoreML(); _log.LogInformation("CLIP：CoreML EP 已启用"); }
         catch { _log.LogInformation("CLIP：CoreML 不可用，使用 CPU 推理"); }
 
+        var modelFile = FindUsableModel() ?? ModelPath;
         _session?.Dispose();
-        _session = new InferenceSession(ModelPath, options);
+        _session = new InferenceSession(modelFile, options);
         _embedOutputName = _session.OutputMetadata.Keys
             .FirstOrDefault(k => k.Contains("embed", StringComparison.OrdinalIgnoreCase))
             ?? _session.OutputMetadata.Keys.First();
 
-        _log.LogInformation("CLIP 模型加载完成，输出节点：{Name}", _embedOutputName);
+        _log.LogInformation("CLIP 模型加载完成（{Path}），输出节点：{Name}", modelFile, _embedOutputName);
     }
 
     /// <summary>确保 Qdrant collection 存在且维度正确（自动重建）</summary>
