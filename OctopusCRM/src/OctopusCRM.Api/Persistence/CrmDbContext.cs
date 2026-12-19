@@ -196,6 +196,20 @@ public class CrmDbContext : DbContext
             .HasForeignKey(x => x.ContractId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // 报价定价：显式绑定 PriceListId，避免 EF 约定生成 CrmPriceListPriceListId 影子外键列
+        // （存量库由 EnsureQuoteSchema 以 PriceListId 建表，影子列会与真实表结构不一致）
+        b.Entity<CrmPriceList>()
+            .HasMany(x => x.Items)
+            .WithOne()
+            .HasForeignKey(x => x.PriceListId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<CrmPriceList>()
+            .HasMany(x => x.Versions)
+            .WithOne()
+            .HasForeignKey(x => x.PriceListId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         b.Entity<CrmCustomerStyle>().HasKey(x => x.CustomerStyleId);
         b.Entity<CrmCustomerStyle>().Property(x => x.CustomerStyleId).ValueGeneratedOnAdd();
         b.Entity<CrmCustomerStyle>().HasIndex(x => new { x.CustomerId, x.CustomerOrderNo }).IsUnique();

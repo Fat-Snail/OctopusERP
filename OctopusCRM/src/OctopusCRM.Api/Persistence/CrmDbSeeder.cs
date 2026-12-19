@@ -628,6 +628,20 @@ UPDATE crm_quote_item SET PriceSource='manual' WHERE PriceSource IS NULL OR Pric
     {
         var now = DateTime.UtcNow;
 
+        // 存量自愈：若上次启动在写版本快照时失败，价目表可能已落库但版本缺失；幂等补初始版本
+        foreach (var existing in db.PriceLists.ToList())
+        {
+            if (db.PriceListVersions.Any(v => v.PriceListId == existing.PriceListId)) continue;
+            db.PriceListVersions.Add(new CrmPriceListVersion
+            {
+                PriceListId = existing.PriceListId,
+                VersionNo = existing.CurrentVersion > 0 ? existing.CurrentVersion : 1,
+                SnapshotJson = "[]",
+                Note = "初始版本（缺失版本自愈回填）",
+                CreatedAt = now,
+            });
+        }
+
         // 默认价目表：所有客户通用，取 PLM 标准价
         if (!db.PriceLists.Any(x => x.Code == "PL-DEFAULT"))
         {

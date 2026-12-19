@@ -72,6 +72,37 @@ VALUES (1, '旧商品', 2, '50', '100');
         ColumnExists(conn, "crm_contract_item", "PriceLocked").Should().BeTrue();
     }
 
+    [Fact]
+    public void SeedQuotePricingRules_AfterEnsureQuoteSchema_UsesPriceListIdAndBackfillsVersion()
+    {
+        using var conn = new SqliteConnection("Data Source=:memory:");
+        conn.Open();
+        var options = new DbContextOptionsBuilder<CrmDbContext>().UseSqlite(conn).Options;
+        using var db = new CrmDbContext(options);
+
+        CrmDbSeeder.EnsureQuoteSchema(db);
+
+        // 模拟上次启动失败后的残留：PL-DEFAULT 已落库，但版本快照未写入
+        Exec(conn, @"
+INSERT INTO crm_price_list (Code, Name, Currency, CustomerType, CustomerLevel, SourceChannel, BusinessModel, Priority, EffectiveFrom, EffectiveTo, Status, CurrentVersion, CreatedBy, CreatedAt, UpdatedAt)
+VALUES ('PL-DEFAULT', '标准价目表', 'CNY', NULL, NULL, NULL, NULL, 0, '2026-01-01', NULL, 'active', 1, 1, '2026-01-01', '2026-01-01');
+");
+
+        // 修复前这里会报：table crm_price_list_version has no column named CrmPriceListPriceListId
+        CrmDbSeeder.SeedQuotePricingRules(db);
+
+        db.Model.FindEntityType(typeof(CrmPriceListVersion))!
+            .GetForeignKeys().Single().Properties.Single().Name.Should().Be("PriceListId");
+        db.Model.FindEntityType(typeof(CrmPriceListItem))!
+            .GetForeignKeys().Single().Properties.Single().Name.Should().Be("PriceListId");
+
+        var versions = Query(conn, "SELECT PriceListId, VersionNo FROM crm_price_list_version ORDER BY VersionId");
+        versions.Should().HaveCount(2);
+        versions.Should().OnlyContain(v => Convert.ToInt64(v["PriceListId"]) > 0);
+        ColumnExists(conn, "crm_price_list_version", "CrmPriceListPriceListId").Should().BeFalse();
+        ColumnExists(conn, "crm_price_list_item", "CrmPriceListPriceListId").Should().BeFalse();
+    }
+
     private static void Exec(SqliteConnection conn, string sql)
     {
         using var cmd = conn.CreateCommand();
