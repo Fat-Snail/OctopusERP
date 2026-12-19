@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace OctopusPLM.Api.Tests;
@@ -23,11 +24,13 @@ public class PlmRbacTests : IClassFixture<PlmTestFactory>
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
     }
 
-    private static HttpRequestMessage Req(HttpMethod method, string url, string? role = null, string? userId = null)
+    private static HttpRequestMessage Req(
+        HttpMethod method, string url, string? role = null, string? userId = null, bool oidcRoleClaim = false)
     {
         var req = new HttpRequestMessage(method, url);
         if (userId != null) req.Headers.Add("X-Test-UserId", userId);
         if (role != null) req.Headers.Add("X-Test-Role", role);
+        if (oidcRoleClaim) req.Headers.Add("X-Test-Role-Claim-Only", "1");
         return req;
     }
 
@@ -115,6 +118,47 @@ public class PlmRbacTests : IClassFixture<PlmTestFactory>
         // 集团管理员功能权限齐全，与超管等价；否则演示账号会一直查询失败
         var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/vector/model/status", role: "yiyi_admin", userId: "510"));
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task RealOidcRoleClaim_Admin_CanReadVectorModelStatus()
+    {
+        // 真实 OIDC token 只带 "role" claim（无 ClaimTypes.Role），RequireRole 必须仍能识别。
+        // 此前测试工厂一律塞 ClaimTypes.Role，掩盖了「真实登录全部 403」的错位。
+        var resp = await _client.SendAsync(Req(
+            HttpMethod.Get, "/api/vector/model/status", role: "admin", userId: "1", oidcRoleClaim: true));
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task RealOidcRoleClaim_YiYouAdmin_CanReadVectorModelStatus()
+    {
+        var resp = await _client.SendAsync(Req(
+            HttpMethod.Get, "/api/vector/model/status", role: "yiyi_admin", userId: "510", oidcRoleClaim: true));
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task RealOidcRoleClaim_Editor_IsStillForbidden()
+    {
+        var resp = await _client.SendAsync(Req(
+            HttpMethod.Get, "/api/vector/model/status", role: "editor", userId: "2", oidcRoleClaim: true));
+        resp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public void RoleClaimNormalizer_MapsOidcRoleToClaimTypesRole()
+    {
+        var identity = new ClaimsIdentity(
+            [new Claim("role", "admin"), new Claim("sub", "1")], "Bearer", nameType: "name", roleType: ClaimTypes.Role);
+        var principal = new ClaimsPrincipal(identity);
+
+        principal.IsInRole("admin").Should().BeFalse("归一化前 RequireRole 应读不到");
+
+        OctopusCommon.Security.RoleClaimNormalizer.Normalize(principal);
+
+        principal.IsInRole("admin").Should().BeTrue("归一化后 RequireRole 应能识别");
+        principal.FindAll("role").Should().ContainSingle();
     }
 
     [Fact]

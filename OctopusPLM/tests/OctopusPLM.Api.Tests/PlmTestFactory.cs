@@ -100,18 +100,26 @@ public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions
         var role = Request.Headers["X-Test-Role"].FirstOrDefault()
                    ?? (userIdStr == "1" ? "admin" : "editor");
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim("sub", userIdStr),
-            new Claim(ClaimTypes.NameIdentifier, userIdStr),
-            new Claim("name", name),
-            new Claim(ClaimTypes.Name, name),
-            new Claim("email", email),
-            new Claim(ClaimTypes.Role, role),
+            new("sub", userIdStr),
+            new(ClaimTypes.NameIdentifier, userIdStr),
+            new("name", name),
+            new(ClaimTypes.Name, name),
+            new("email", email),
         };
+
+        // X-Test-Role-Claim-Only=1 模拟真实 OIDC token：只带 "role"，不带 ClaimTypes.Role。
+        // 用于回归「UMC 发 role claim，RequireRole 却读 ClaimTypes.Role」的错位。
+        var roleClaimOnly = Request.Headers["X-Test-Role-Claim-Only"].FirstOrDefault() == "1";
+        claims.Add(roleClaimOnly ? new Claim("role", role) : new Claim(ClaimTypes.Role, role));
 
         var identity = new ClaimsIdentity(claims, "Test");
         var principal = new ClaimsPrincipal(identity);
+
+        // 模拟生产 JwtBearer 的 OnTokenValidated 归一化（真实链路由 RoleClaimNormalizer 完成）
+        OctopusCommon.Security.RoleClaimNormalizer.Normalize(principal);
+
         var ticket = new AuthenticationTicket(principal, "Test");
 
         return Task.FromResult(AuthenticateResult.Success(ticket));
