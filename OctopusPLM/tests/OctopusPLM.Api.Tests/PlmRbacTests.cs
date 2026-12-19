@@ -110,6 +110,14 @@ public class PlmRbacTests : IClassFixture<PlmTestFactory>
     }
 
     [Fact]
+    public async Task YiYouAdmin_CanReadVectorModelStatus()
+    {
+        // 集团管理员功能权限齐全，与超管等价；否则演示账号会一直查询失败
+        var resp = await _client.SendAsync(Req(HttpMethod.Get, "/api/vector/model/status", role: "yiyi_admin", userId: "510"));
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task CommonUser_CanStillReadProducts()
     {
         // 反向保障：收紧写操作不该把日常查看一起锁死

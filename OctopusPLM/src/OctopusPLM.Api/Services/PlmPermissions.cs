@@ -1,3 +1,4 @@
+using OctopusCommon.Seeding;
 using OctopusCommon.Security;
 
 namespace OctopusPLM.Api.Services;
@@ -36,17 +37,20 @@ public static class PlmPolicies
     /// <summary>
     /// 唯一事实源。加一条写权限 = 在这里加一行，策略与 my-perms 同时生效。
     /// </summary>
+    /// <summary>平台超管与租户管理员等价，两者都能执行配置与运维动作。</summary>
+    private static readonly string[] TenantAdminRoles = ["admin", DemoCompanyProfile.YiYouAdminRoleKey];
+
     public static readonly PlmPolicyRule[] Rules =
     [
-        new("MaterialManage", PlmPermissions.MaterialManage, ["admin", "editor"]),
-        new("BomTemplateManage", PlmPermissions.BomTemplateManage, ["admin", "editor"]),
-        new("BomTemplateApply", PlmPermissions.BomTemplateApply, ["admin", "editor"]),
-        new("BomTemplateExtract", PlmPermissions.BomTemplateExtract, ["admin", "editor"]),
-        new("ProductManage", PlmPermissions.ProductManage, ["admin", "editor"]),
-        new("ProductReview", PlmPermissions.ProductReview, ["admin", "editor"]),
-        new("CategoryManage", PlmPermissions.CategoryManage, ["admin", "editor"]),
-        new("ChannelManage", PlmPermissions.ChannelManage, ["admin", "editor"]),
-        new("VectorAdmin", PlmPermissions.VectorAdmin, ["admin"]),
+        new("MaterialManage", PlmPermissions.MaterialManage, [.. TenantAdminRoles, "editor"]),
+        new("BomTemplateManage", PlmPermissions.BomTemplateManage, [.. TenantAdminRoles, "editor"]),
+        new("BomTemplateApply", PlmPermissions.BomTemplateApply, [.. TenantAdminRoles, "editor"]),
+        new("BomTemplateExtract", PlmPermissions.BomTemplateExtract, [.. TenantAdminRoles, "editor"]),
+        new("ProductManage", PlmPermissions.ProductManage, [.. TenantAdminRoles, "editor"]),
+        new("ProductReview", PlmPermissions.ProductReview, [.. TenantAdminRoles, "editor"]),
+        new("CategoryManage", PlmPermissions.CategoryManage, [.. TenantAdminRoles, "editor"]),
+        new("ChannelManage", PlmPermissions.ChannelManage, [.. TenantAdminRoles, "editor"]),
+        new("VectorAdmin", PlmPermissions.VectorAdmin, TenantAdminRoles),
     ];
 
     /// <summary>
@@ -67,6 +71,8 @@ public static class PlmPolicies
         // admin 走通配；把规则里显式允许 admin 的码也挂上，便于不经通配的调用方
         map["admin"] = Rules.Where(r => r.Roles.Contains("admin"))
                             .Select(r => r.Capability).ToArray();
+        // 集团管理员与超管等价，避免「菜单看得到但点了 403」。
+        map[DemoCompanyProfile.YiYouAdminRoleKey] = map["admin"];
         return map;
     }
 }

@@ -44,7 +44,10 @@ async function fetchStatus() {
     loadError.value = null
   } catch (e) {
     status.value = null
-    loadError.value = `获取模型状态失败：${e instanceof Error ? e.message : '未知错误'}`
+    const msg = e instanceof Error ? e.message : '未知错误'
+    loadError.value = msg.includes('403')
+      ? '当前账号没有模型管理权限（需要 admin 或 yiyi_admin）。请切换管理员账号后重试。'
+      : `获取模型状态失败：${msg}`
   }
 }
 
@@ -74,7 +77,10 @@ async function triggerDownload(mirror: boolean) {
       headers: authHeaders()
     })
     const body = await res.json().catch(() => ({})) as { message?: string }
-    if (!res.ok) throw new Error(body.message || `HTTP ${res.status}`)
+    if (!res.ok) {
+      if (res.status === 403) throw new Error('当前账号没有模型下载权限，请用 admin 或 yiyi_admin 账号登录')
+      throw new Error(body.message || `HTTP ${res.status}`)
+    }
     notice.value = body.message || '已开始下载'
     startPolling()
   } catch (e) {
