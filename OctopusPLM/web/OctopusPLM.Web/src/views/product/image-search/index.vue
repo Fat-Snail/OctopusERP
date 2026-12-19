@@ -6,13 +6,17 @@ import ButtonVue from '@/components/ui/button.vue'
 import BadgeVue from '@/components/ui/badge.vue'
 import { searchByImage } from '@/api/product'
 import type { ImageSearchItem } from '@/api/product/types'
+import { oidcService } from '@/services/oidcService'
 
 const router = useRouter()
 const modelLoaded = ref(true)
 
 onMounted(async () => {
   try {
-    const res = await fetch('/api/vector/model/status')
+    const token = oidcService.getAccessToken()
+    const res = await fetch('/api/vector/model/status', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
     const data = await res.json() as { modelLoaded: boolean }
     modelLoaded.value = data.modelLoaded
   } catch {

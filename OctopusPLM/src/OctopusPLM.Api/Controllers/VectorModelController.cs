@@ -37,6 +37,7 @@ public class VectorModelController : ControllerBase
             modelLoaded = s.ModelLoaded,
             modelPath   = VectorService.ModelPath,
             cached      = VectorService.IsUsableModel(VectorService.ModelPath),
+            phase       = s.Phase,
             error       = s.Error,
         });
     }
@@ -84,6 +85,7 @@ public class VectorModelController : ControllerBase
                 downloadedMb = s.DownloadedMb,
                 totalMb      = s.TotalMb,
                 modelLoaded  = s.ModelLoaded,
+                phase        = s.Phase,
                 error        = s.Error,
             });
 

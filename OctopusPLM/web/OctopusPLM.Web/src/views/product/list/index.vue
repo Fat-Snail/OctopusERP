@@ -826,7 +826,10 @@ async function handleScanAll() {
   scanVisible.value = true;
 
   try {
-    const modelRes = await fetch("/api/vector/model/status");
+    const modelToken = oidcService.getAccessToken();
+    const modelRes = await fetch("/api/vector/model/status", {
+      headers: modelToken ? { Authorization: `Bearer ${modelToken}` } : {}
+    });
     const modelData = (await modelRes.json()) as { modelLoaded: boolean };
     if (!modelData.modelLoaded) {
       scanStatus.value = {
