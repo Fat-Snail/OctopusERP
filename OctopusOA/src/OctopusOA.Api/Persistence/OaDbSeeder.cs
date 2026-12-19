@@ -22,6 +22,10 @@ public static class OaDbSeeder
         try { SeedGarmentTemplates(db); }
         catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedGarmentTemplates 失败(已跳过): {ex.Message}"); }
 
+        // 报价审批模板：CRM 报价超折扣/金额权限时提交到此模板（幂等）
+        try { SeedQuoteApprovalTemplate(db); }
+        catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedQuoteApprovalTemplate 失败(已跳过): {ex.Message}"); }
+
         // 审批中心：采购订单审批流程定义（图引擎，幂等）
         try { SeedFlowDefinitions(db); }
         catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedFlowDefinitions 失败(已跳过): {ex.Message}"); }
@@ -341,6 +345,24 @@ public static class OaDbSeeder
     }
 
     // 服装行业：投产/加单/面料采购 三个审批模板（幂等）
+    /// <summary>CRM 报价审批模板（TemplateId=53），节点：业务负责人 → 管理员。</summary>
+    private static void SeedQuoteApprovalTemplate(OaDbContext db)
+    {
+        if (db.Templates.Any(t => t.TemplateCode == "quote_approval")) return;
+        db.Templates.Add(new WorkflowTemplate
+        {
+            TemplateId = 53, TemplateName = "报价审批", TemplateCode = "quote_approval",
+            Description = "CRM 报价超出折扣权限/金额红线时触发：业务负责人 → 管理员",
+            Icon = "FileText", Status = 1,
+            FormSchema = """{"fields":[{"key":"quoteId","label":"报价ID","type":"number","required":true},{"key":"matchedRules","label":"命中规则","type":"text"},{"key":"approverRole","label":"建议审批角色","type":"text"}]}""",
+        });
+        db.Nodes.AddRange(
+            new WorkflowNode { NodeId = 530, TemplateId = 53, NodeName = "业务负责人审批", NodeOrder = 1, ApproverType = "role", ApproverValue = "manager", SlaHours = 24 },
+            new WorkflowNode { NodeId = 531, TemplateId = 53, NodeName = "管理员审批", NodeOrder = 2, ApproverType = "role", ApproverValue = "admin", SlaHours = 24 });
+        db.SaveChanges();
+        Console.WriteLine("[OaDbSeeder] 报价审批模板已补齐 (TemplateId=53)");
+    }
+
     private static void SeedGarmentTemplates(OaDbContext db)
     {
         if (db.Templates.Any(t => t.TemplateCode == "garment_production")) return;

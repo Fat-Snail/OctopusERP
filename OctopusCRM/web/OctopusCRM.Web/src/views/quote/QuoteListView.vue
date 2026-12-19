@@ -10,10 +10,13 @@ import {
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
-import { Search, X, Settings2 } from '@lucide/vue'
-import { getQuoteList, submitQuote, confirmQuote } from '@/api/quote'
+import { Search, X, Settings2, Eye } from '@lucide/vue'
+import { useRouter } from 'vue-router'
+import { getQuoteList } from '@/api/quote'
 import type { QuoteListRow, QuoteStatus } from '@/api/quote/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+
+const router = useRouter()
 
 const rows = ref<QuoteListRow[]>([])
 const total = ref(0)
@@ -78,28 +81,20 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
 
 const statusLabel: Record<QuoteStatus, string> = {
   draft: '草稿',
-  submitted: '已提交',
-  confirmed: '已确认',
-  rejected: '已驳回',
-  expired: '已过期',
+  active: '已激活',
+  superseded: '已取代',
+  closed: '已关闭',
 }
 
 function statusBadgeClass(status: QuoteStatus): string {
   if (status === 'draft') return 'bg-muted text-muted-foreground'
-  if (status === 'submitted') return 'bg-[color-mix(in_oklch,var(--info)_14%,transparent)] text-[var(--info)]'
-  if (status === 'confirmed') return 'bg-[color-mix(in_oklch,var(--success)_14%,transparent)] text-[var(--success)]'
-  if (status === 'rejected') return 'bg-[color-mix(in_oklch,var(--danger)_14%,transparent)] text-[var(--danger)]'
-  return 'bg-[color-mix(in_oklch,var(--warning)_18%,transparent)] text-[var(--warning)]'
+  if (status === 'active') return 'bg-[color-mix(in_oklch,var(--success)_14%,transparent)] text-[var(--success)]'
+  if (status === 'superseded') return 'bg-[color-mix(in_oklch,var(--warning)_18%,transparent)] text-[var(--warning)]'
+  return 'bg-[color-mix(in_oklch,var(--danger)_14%,transparent)] text-[var(--danger)]'
 }
 
-async function handleSubmit(e: MouseEvent, id: number) {
-  e.stopPropagation()
-  try { await submitQuote(id); loadData() } catch (err) { console.error(err) }
-}
-
-async function handleConfirm(e: MouseEvent, id: number) {
-  e.stopPropagation()
-  try { await confirmQuote(id); loadData() } catch (err) { console.error(err) }
+function openQuote(id: number) {
+  router.push(`/quote/${id}`)
 }
 
 const columnHelper = createColumnHelper<typeof features, QuoteListRow>()
@@ -130,6 +125,11 @@ const columns = columnHelper.columns([
       return h('span', { class: 'font-mono-tnum text-right' }, `${row.currency} ${formatted}`)
     },
   }),
+  columnHelper.accessor('revisionNo', {
+    id: 'revisionNo',
+    header: '版本',
+    cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, `R${info.getValue()}`),
+  }),
   columnHelper.accessor('status', {
     id: 'status',
     header: '状态',
@@ -143,23 +143,10 @@ const columns = columnHelper.columns([
     id: 'actions',
     header: '操作',
     enableHiding: false,
-    cell: ({ row }) => {
-      const status = row.original.status
-      const btns = []
-      if (status === 'draft') {
-        btns.push(h('button', {
-          class: 'text-[11px] px-2 py-0.5 bg-primary text-primary-foreground rounded cursor-pointer border-0 hover:brightness-105',
-          onClick: (e: MouseEvent) => handleSubmit(e, row.original.quoteId),
-        }, '提交'))
-      }
-      if (status === 'submitted') {
-        btns.push(h('button', {
-          class: 'text-[11px] px-2 py-0.5 bg-[var(--success)] text-white rounded cursor-pointer border-0 hover:brightness-105',
-          onClick: (e: MouseEvent) => handleConfirm(e, row.original.quoteId),
-        }, '确认'))
-      }
-      return h('div', { class: 'flex gap-2' }, btns)
-    },
+    cell: ({ row }) => h('button', {
+      class: 'text-[11px] px-2 py-0.5 bg-primary text-primary-foreground rounded cursor-pointer border-0 hover:brightness-105 inline-flex items-center gap-1',
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openQuote(row.original.quoteId) },
+    }, [h(Eye, { size: 11 }), '查看']),
   }),
 ])
 
@@ -200,10 +187,9 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
         >
           <option value="">全部状态</option>
           <option value="draft">草稿</option>
-          <option value="submitted">已提交</option>
-          <option value="confirmed">已确认</option>
-          <option value="rejected">已驳回</option>
-          <option value="expired">已过期</option>
+          <option value="active">已激活</option>
+          <option value="superseded">已取代</option>
+          <option value="closed">已关闭</option>
         </select>
         <button
           class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-input text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent"
@@ -265,7 +251,8 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
             <tr
               v-for="row in table.getRowModel().rows"
               :key="row.id"
-              class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors"
+              class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors cursor-pointer"
+              @click="openQuote(row.original.quoteId)"
             >
               <td v-for="cell in row.getVisibleCells()" :key="cell.id" class="px-3 py-2.5 text-[12px] text-foreground">
                 <FlexRender :render="cell.column.columnDef.cell" :props="cell.getContext()" />

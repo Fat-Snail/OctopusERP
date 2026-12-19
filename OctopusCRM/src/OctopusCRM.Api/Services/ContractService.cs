@@ -67,7 +67,11 @@ public class ContractService(CrmDbContext db, WebhookSender webhook)
             .FirstOrDefaultAsync(x => x.QuoteId == quoteId);
 
         if (quote == null) return (null, "报价单不存在");
-        if (quote.Status != "confirmed") return (null, "仅已确认的报价单可创建合同");
+        // 兼容旧口径 confirmed/approved 与新生命周期 active/closed(accepted)
+        if (quote.Status is not ("confirmed" or "approved" or "active" or "closed"))
+            return (null, "仅已激活或已确认的报价单可创建合同");
+        if (quote.Status == "closed" && quote.CloseReason != "accepted")
+            return (null, "已关闭（非接受）的报价单不可创建合同");
 
         var code = await GenerateCodeAsync();
         var now = DateTime.UtcNow;
@@ -104,7 +108,8 @@ public class ContractService(CrmDbContext db, WebhookSender webhook)
                 Quantity = qi.Quantity,
                 Unit = qi.Unit,
                 UnitPrice = qi.UnitPrice,
-                Amount = qi.Amount
+                Amount = qi.Amount,
+                PriceLocked = true,
             });
         }
         await db.SaveChangesAsync();

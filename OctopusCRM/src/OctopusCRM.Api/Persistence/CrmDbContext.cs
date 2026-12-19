@@ -23,6 +23,14 @@ public class CrmDbContext : DbContext
     public DbSet<CrmCustomerStyle> CustomerStyles => Set<CrmCustomerStyle>();
     public DbSet<CrmPortalChatMessage> PortalChatMessages => Set<CrmPortalChatMessage>();
     public DbSet<CrmPortalDocument> PortalDocuments => Set<CrmPortalDocument>();
+    public DbSet<CrmQuoteStatusLog> QuoteStatusLogs => Set<CrmQuoteStatusLog>();
+    public DbSet<CrmPriceList> PriceLists => Set<CrmPriceList>();
+    public DbSet<CrmPriceListItem> PriceListItems => Set<CrmPriceListItem>();
+    public DbSet<CrmPriceListVersion> PriceListVersions => Set<CrmPriceListVersion>();
+    public DbSet<CrmDiscountPolicy> DiscountPolicies => Set<CrmDiscountPolicy>();
+    public DbSet<CrmQuoteApprovalRule> QuoteApprovalRules => Set<CrmQuoteApprovalRule>();
+    public DbSet<CrmQuoteApprovalLog> QuoteApprovalLogs => Set<CrmQuoteApprovalLog>();
+    public DbSet<CrmPriceUnlockLog> PriceUnlockLogs => Set<CrmPriceUnlockLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -43,6 +51,14 @@ public class CrmDbContext : DbContext
         b.Entity<CrmCustomerStyle>().ToTable("crm_customer_style");
         b.Entity<CrmPortalChatMessage>().ToTable("crm_portal_chat_message");
         b.Entity<CrmPortalDocument>().ToTable("crm_portal_document");
+        b.Entity<CrmQuoteStatusLog>().ToTable("crm_quote_status_log");
+        b.Entity<CrmPriceList>().ToTable("crm_price_list");
+        b.Entity<CrmPriceListItem>().ToTable("crm_price_list_item");
+        b.Entity<CrmPriceListVersion>().ToTable("crm_price_list_version");
+        b.Entity<CrmDiscountPolicy>().ToTable("crm_discount_policy");
+        b.Entity<CrmQuoteApprovalRule>().ToTable("crm_quote_approval_rule");
+        b.Entity<CrmQuoteApprovalLog>().ToTable("crm_quote_approval_log");
+        b.Entity<CrmPriceUnlockLog>().ToTable("crm_price_unlock_log");
 
         // 显式主键 + 自增
         b.Entity<CrmSyncUser>().HasKey(x => x.Id);
@@ -80,6 +96,22 @@ public class CrmDbContext : DbContext
         b.Entity<CrmPortalChatMessage>().Property(x => x.Id).ValueGeneratedOnAdd();
         b.Entity<CrmPortalDocument>().HasKey(x => x.Id);
         b.Entity<CrmPortalDocument>().Property(x => x.Id).ValueGeneratedOnAdd();
+        b.Entity<CrmQuoteStatusLog>().HasKey(x => x.Id);
+        b.Entity<CrmQuoteStatusLog>().Property(x => x.Id).ValueGeneratedOnAdd();
+        b.Entity<CrmPriceList>().HasKey(x => x.PriceListId);
+        b.Entity<CrmPriceList>().Property(x => x.PriceListId).ValueGeneratedOnAdd();
+        b.Entity<CrmPriceListItem>().HasKey(x => x.ItemId);
+        b.Entity<CrmPriceListItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<CrmPriceListVersion>().HasKey(x => x.VersionId);
+        b.Entity<CrmPriceListVersion>().Property(x => x.VersionId).ValueGeneratedOnAdd();
+        b.Entity<CrmDiscountPolicy>().HasKey(x => x.PolicyId);
+        b.Entity<CrmDiscountPolicy>().Property(x => x.PolicyId).ValueGeneratedOnAdd();
+        b.Entity<CrmQuoteApprovalRule>().HasKey(x => x.RuleId);
+        b.Entity<CrmQuoteApprovalRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<CrmQuoteApprovalLog>().HasKey(x => x.LogId);
+        b.Entity<CrmQuoteApprovalLog>().Property(x => x.LogId).ValueGeneratedOnAdd();
+        b.Entity<CrmPriceUnlockLog>().HasKey(x => x.Id);
+        b.Entity<CrmPriceUnlockLog>().Property(x => x.Id).ValueGeneratedOnAdd();
 
         // Decimal 精度
         b.Entity<CrmInquiryItem>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
@@ -87,6 +119,22 @@ public class CrmDbContext : DbContext
         b.Entity<CrmQuoteItem>().Property(x => x.UnitPrice).HasColumnType("decimal(18,4)");
         b.Entity<CrmQuoteItem>().Property(x => x.Amount).HasColumnType("decimal(18,4)");
         b.Entity<CrmQuote>().Property(x => x.TotalAmount).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuote>().Property(x => x.SubtotalAmount).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuote>().Property(x => x.DiscountAmount).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuote>().Property(x => x.TotalCost).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuote>().Property(x => x.TotalMarginRate).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuoteItem>().Property(x => x.ListPrice).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuoteItem>().Property(x => x.DiscountRate).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuoteItem>().Property(x => x.CostPrice).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuoteItem>().Property(x => x.MarginRate).HasColumnType("decimal(18,4)");
+        b.Entity<CrmPriceListItem>().Property(x => x.UnitPrice).HasColumnType("decimal(18,4)");
+        b.Entity<CrmPriceListItem>().Property(x => x.MinQty).HasColumnType("decimal(18,4)");
+        b.Entity<CrmDiscountPolicy>().Property(x => x.MaxDiscountRate).HasColumnType("decimal(18,4)");
+        b.Entity<CrmDiscountPolicy>().Property(x => x.MaxAmount).HasColumnType("decimal(18,4)");
+        b.Entity<CrmDiscountPolicy>().Property(x => x.MinMarginRate).HasColumnType("decimal(18,4)");
+        b.Entity<CrmQuoteApprovalRule>().Property(x => x.ConditionValue).HasColumnType("decimal(18,4)");
+        b.Entity<CrmPriceUnlockLog>().Property(x => x.OldUnitPrice).HasColumnType("decimal(18,4)");
+        b.Entity<CrmPriceUnlockLog>().Property(x => x.NewUnitPrice).HasColumnType("decimal(18,4)");
         b.Entity<CrmContractItem>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
         b.Entity<CrmContractItem>().Property(x => x.UnitPrice).HasColumnType("decimal(18,4)");
         b.Entity<CrmContractItem>().Property(x => x.Amount).HasColumnType("decimal(18,4)");
@@ -159,5 +207,14 @@ public class CrmDbContext : DbContext
 
         // CustomerOrderNo: 同客户内唯一
         b.Entity<CrmContract>().HasIndex(x => new { x.CustomerId, x.CustomerOrderNo });
+
+        // 报价版本链 / 定价规则索引
+        b.Entity<CrmQuote>().HasIndex(x => x.RootQuoteId);
+        b.Entity<CrmQuote>().HasIndex(x => new { x.RootQuoteId, x.RevisionNo });
+        b.Entity<CrmQuoteStatusLog>().HasIndex(x => x.QuoteId);
+        b.Entity<CrmQuoteApprovalLog>().HasIndex(x => x.OaApprovalId);
+        b.Entity<CrmPriceListItem>().HasIndex(x => x.PriceListId);
+        b.Entity<CrmPriceListVersion>().HasIndex(x => x.PriceListId);
+        b.Entity<CrmPriceUnlockLog>().HasIndex(x => x.ContractId);
     }
 }

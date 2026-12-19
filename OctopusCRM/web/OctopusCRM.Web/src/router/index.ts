@@ -63,6 +63,18 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '报价管理' }
       },
       {
+        path: 'quote/:id',
+        name: 'QuoteWorkspace',
+        component: () => import('@/views/quote/QuoteWorkspaceView.vue'),
+        meta: { title: '报价工作台' }
+      },
+      {
+        path: 'pricing/rules',
+        name: 'PricingRules',
+        component: () => import('@/views/quote/PricingRulesView.vue'),
+        meta: { title: '定价规则' }
+      },
+      {
         path: 'contract',
         name: 'ContractList',
         component: () => import('@/views/contract/ContractListView.vue'),

@@ -142,6 +142,7 @@ public static class BusinessMenuSeeder
             new("销售", "跟进日志", "/follow-up-log", []),
             new("销售", "询盘管理", "/inquiry", ["crm:inquiry:manage"]),
             new("销售", "报价管理", "/quote", ["crm:quote:manage"]),
+            new("销售", "定价规则", "/pricing/rules", []),
             new("销售", "合同管理", "/contract", ["crm:contract:manage"]),
             new("分析", "销售流程看板", "/sales-workbench", []),
             new("分析", "全链路 BI 看板", "/bi", ["crm:payment:manage"]),
@@ -248,6 +249,7 @@ public static class BusinessMenuSeeder
         {
             ("crm", 80000, 81007, "分析", "销售流程看板", "/sales-workbench"),
             ("crm", 80000, 81008, "销售", "跟进日志", "/follow-up-log"),
+            ("crm", 80000, 81009, "销售", "定价规则", "/pricing/rules"),
         };
         var admin = context.Roles.FirstOrDefault(r => r.RoleKey == "admin");
         foreach (var item in incremental)

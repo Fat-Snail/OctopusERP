@@ -13,7 +13,8 @@ namespace OctopusCRM.Api.Controllers;
 [Route("api/contract")]
 [Authorize]
 public class ContractController(ContractService contractService, CrmDbContext db, PortalIdentityService portalIdentity,
-    PlmProductService plmProducts) : ControllerBase
+    PlmProductService plmProducts, ContractPricingService pricingService,
+    IHttpClientFactory httpFactory, IConfiguration config) : ControllerBase
 {
     private long GetCurrentUserId() =>
         long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 0;
@@ -109,6 +110,87 @@ public class ContractController(ContractService contractService, CrmDbContext db
             req.FileUrl, req.Remark, GetCurrentUserId());
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "创建成功", data = contract });
+    }
+
+    // ── P3 定价锁定与解锁 ────────────────────────────────────────
+
+    [HttpPut("{id:long}/items/{itemId:long}/price")]
+    [RequirePermission(CrmPermissions.ContractManage)]
+    [OperationLog("合同明细改价/解锁")]
+    public async Task<IActionResult> UpdateItemPrice(long id, long itemId, [FromBody] ContractPriceRequest req)
+    {
+        var error = await pricingService.UpdateItemAsync(itemId, req.Quantity, req.UnitPrice, req.Reason);
+        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已更新" + (req.UnitPrice.HasValue ? "（已记录解锁留痕）" : ""), data = (object?)null });
+    }
+
+    [HttpGet("{id:long}/unlock-logs")]
+    public async Task<IActionResult> GetUnlockLogs(long id) =>
+        Ok(new { code = 200, msg = "ok", data = await pricingService.GetUnlockLogsAsync(id) });
+
+    /// <summary>P3 报价转 OMS 订单：使用报价价格快照，默认锁定定价。</summary>
+    [HttpPost("{id:long}/push-oms")]
+    [RequirePermission(CrmPermissions.ContractManage)]
+    [OperationLog("合同下推OMS订单")]
+    public async Task<IActionResult> PushToOms(long id, [FromBody] PushOmsRequest req)
+    {
+        var contract = await contractService.GetByIdAsync(id);
+        if (contract == null) return Ok(new { code = 404, msg = "合同不存在", data = (object?)null });
+        if (contract.Items.Count == 0) return Ok(new { code = 400, msg = "合同明细为空", data = (object?)null });
+
+        var baseUrl = config["Webhooks:OmsBaseUrl"];
+        var secret = config["InternalApi:SharedSecret"] ?? "retail-internal-secret-dev";
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            return Ok(new { code = 400, msg = "OMS 未配置（Webhooks:OmsBaseUrl）", data = (object?)null });
+
+        var payload = new
+        {
+            shopId = req.ShopId,
+            externalOrderNo = $"CRM-CON-{contract.ContractId}",
+            customerName = req.CustomerName,
+            customerPhone = req.CustomerPhone,
+            shipAddress = req.ShipAddress,
+            orderDate = DateTime.UtcNow,
+            createdBy = GetCurrentUserId(),
+            items = contract.Items.Select(x => new
+            {
+                channelSkuCode = req.SkuMapping.TryGetValue(x.ItemId.ToString(), out var sku) && !string.IsNullOrWhiteSpace(sku)
+                    ? sku : x.ProductName,
+                productName = x.ProductName,
+                spec = (string?)null,
+                quantity = x.Quantity,
+                unitPrice = x.UnitPrice,
+            }).ToList(),
+        };
+        try
+        {
+            var client = httpFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(5);
+            var body = System.Text.Json.JsonSerializer.Serialize(payload);
+            var httpReq = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/api/internal/quote-order")
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+            };
+            httpReq.Headers.Add("X-Internal-Secret", secret);
+            using var resp = await client.SendAsync(httpReq);
+            var json = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+                return Ok(new { code = 502, msg = $"OMS 返回 HTTP {(int)resp.StatusCode}", data = json });
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var resultCode = doc.RootElement.GetProperty("code").GetInt32();
+            if (resultCode != 200)
+                return Ok(new { code = resultCode, msg = doc.RootElement.GetProperty("msg").GetString(), data = (object?)null });
+            var data = doc.RootElement.GetProperty("data");
+            return Ok(new { code = 200, msg = "已下推 OMS 订单", data = new
+            {
+                orderId = data.GetProperty("orderId").GetInt64(),
+                orderNo = data.GetProperty("orderNo").GetString(),
+            } });
+        }
+        catch (Exception ex)
+        {
+            return Ok(new { code = 502, msg = "OMS 下推失败：" + ex.Message, data = (object?)null });
+        }
     }
 
     [HttpPut("{id:long}")]
@@ -258,6 +340,12 @@ public record ShipContractRequest(
     DateTime? ActualDeliveryDate);
 
 public record TerminateContractRequest(string? Reason);
+
+public record ContractPriceRequest(decimal? Quantity, decimal? UnitPrice, string? Reason);
+
+public record PushOmsRequest(
+    long ShopId, string? CustomerName, string? CustomerPhone, string? ShipAddress,
+    Dictionary<string, string> SkuMapping);
 
 public record CreatePaymentRequest(
     decimal Amount,

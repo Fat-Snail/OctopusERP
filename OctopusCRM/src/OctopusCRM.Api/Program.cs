@@ -75,6 +75,8 @@ builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<LeadService>();
 builder.Services.AddScoped<InquiryService>();
 builder.Services.AddScoped<QuoteService>();
+builder.Services.AddScoped<PricingService>();
+builder.Services.AddScoped<ContractPricingService>();
 builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<CustomerScopeService>();

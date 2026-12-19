@@ -30,6 +30,9 @@ public static class CrmDbSeeder
         SeedLiSiBusiness(db);
         // 回款类型自愈（YE-31）：定金标 deposit，首付/尾款标 balance，其余 default full（幂等）
         BackfillPaymentTypes(db);
+        // 报价管理（P0~P3）：列级自愈 + 新表 + 存量状态迁移 + 规则种子（幂等）
+        EnsureQuoteSchema(db);
+        SeedQuotePricingRules(db);
         // 客户治理回填：李四三客户专属、其余客户入公海（幂等，不覆盖用户后续调整）
         SeedCustomerGovernance(db);
         // 其他客户的周期性补货提醒（销售工作台"本月待办"演示，独立编号段 RM-EY-）
@@ -410,6 +413,278 @@ CREATE INDEX IF NOT EXISTS IX_crm_customer_follow_up_customer ON crm_customer_fo
             changed = true;
         }
         if (changed) db.SaveChanges();
+    }
+
+    /// <summary>
+    /// 报价管理 P0~P3 存量库自愈（ADR-007 列级自愈 + 新表补齐 + 状态迁移）。
+    /// 幂等：列存在则跳过；状态只迁移一次；索引用 IF NOT EXISTS。
+    /// </summary>
+    public static void EnsureQuoteSchema(CrmDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            // 1) 报价主表新列
+            if (TableExists(conn, "crm_quote"))
+            {
+                foreach (var (col, def) in new[]
+                {
+                    ("RevisionNo", "INTEGER NOT NULL DEFAULT 1"),
+                    ("RootQuoteId", "INTEGER NULL"),
+                    ("SupersededByQuoteId", "INTEGER NULL"),
+                    ("ApprovalStatus", "TEXT NOT NULL DEFAULT 'none'"),
+                    ("ApprovalComment", "TEXT NULL"),
+                    ("CloseReason", "TEXT NULL"),
+                    ("ActivatedAt", "TEXT NULL"),
+                    ("ActivatedBy", "INTEGER NULL"),
+                    ("ClosedAt", "TEXT NULL"),
+                    ("PriceListId", "INTEGER NULL"),
+                    ("SubtotalAmount", "TEXT NULL DEFAULT '0'"),
+                    ("DiscountAmount", "TEXT NULL DEFAULT '0'"),
+                    ("TotalCost", "TEXT NULL"),
+                    ("TotalMarginRate", "TEXT NULL"),
+                })
+                {
+                    if (ColumnExists(conn, "crm_quote", col)) continue;
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = $"ALTER TABLE crm_quote ADD COLUMN {col} {def}";
+                    cmd.ExecuteNonQuery();
+                    Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_quote.{col} 已补齐");
+                }
+            }
+
+            // 2) 报价明细新列
+            if (TableExists(conn, "crm_quote_item"))
+            {
+                foreach (var (col, def) in new[]
+                {
+                    ("SkuCode", "TEXT NULL"),
+                    ("ListPrice", "TEXT NULL DEFAULT '0'"),
+                    ("DiscountRate", "TEXT NULL DEFAULT '0'"),
+                    ("CostPrice", "TEXT NULL"),
+                    ("MarginRate", "TEXT NULL"),
+                    ("PriceSource", "TEXT NOT NULL DEFAULT 'manual'"),
+                    ("PriceListId", "INTEGER NULL"),
+                    ("IsNonStandard", "INTEGER NOT NULL DEFAULT 0"),
+                    ("SortOrder", "INTEGER NOT NULL DEFAULT 0"),
+                })
+                {
+                    if (ColumnExists(conn, "crm_quote_item", col)) continue;
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = $"ALTER TABLE crm_quote_item ADD COLUMN {col} {def}";
+                    cmd.ExecuteNonQuery();
+                    Console.WriteLine($"[CrmDbSeeder] 列级自愈：crm_quote_item.{col} 已补齐");
+                }
+            }
+
+            // 3) 合同明细定价锁定
+            if (TableExists(conn, "crm_contract_item") && !ColumnExists(conn, "crm_contract_item", "PriceLocked"))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "ALTER TABLE crm_contract_item ADD COLUMN PriceLocked INTEGER NOT NULL DEFAULT 0";
+                cmd.ExecuteNonQuery();
+                Console.WriteLine("[CrmDbSeeder] 列级自愈：crm_contract_item.PriceLocked 已补齐");
+            }
+
+            // 4) 新表（旧库 EnsureCreated 不会增量建表）
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS crm_quote_status_log (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    QuoteId INTEGER NOT NULL,
+    FromStatus TEXT NULL,
+    ToStatus TEXT NOT NULL,
+    Action TEXT NOT NULL,
+    Reason TEXT NULL,
+    OperatorId INTEGER NOT NULL,
+    OperatorName TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_crm_quote_status_log_quote ON crm_quote_status_log(QuoteId);
+
+CREATE TABLE IF NOT EXISTS crm_price_list (
+    PriceListId INTEGER PRIMARY KEY AUTOINCREMENT,
+    Code TEXT NOT NULL,
+    Name TEXT NOT NULL,
+    Currency TEXT NOT NULL DEFAULT 'CNY',
+    CustomerType TEXT NULL,
+    CustomerLevel TEXT NULL,
+    SourceChannel TEXT NULL,
+    BusinessModel TEXT NULL,
+    Priority INTEGER NOT NULL DEFAULT 0,
+    EffectiveFrom TEXT NULL,
+    EffectiveTo TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'active',
+    CurrentVersion INTEGER NOT NULL DEFAULT 1,
+    CreatedBy INTEGER NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS crm_price_list_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    PriceListId INTEGER NOT NULL,
+    PlmProductId INTEGER NULL,
+    SkuCode TEXT NULL,
+    ProductName TEXT NOT NULL,
+    UnitPrice TEXT NOT NULL DEFAULT '0',
+    MinQty TEXT NOT NULL DEFAULT '0'
+);
+CREATE INDEX IF NOT EXISTS IX_crm_price_list_item_list ON crm_price_list_item(PriceListId);
+
+CREATE TABLE IF NOT EXISTS crm_price_list_version (
+    VersionId INTEGER PRIMARY KEY AUTOINCREMENT,
+    PriceListId INTEGER NOT NULL,
+    VersionNo INTEGER NOT NULL,
+    SnapshotJson TEXT NOT NULL DEFAULT '[]',
+    Note TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_crm_price_list_version_list ON crm_price_list_version(PriceListId);
+
+CREATE TABLE IF NOT EXISTS crm_discount_policy (
+    PolicyId INTEGER PRIMARY KEY AUTOINCREMENT,
+    Role TEXT NULL,
+    CustomerLevel TEXT NULL,
+    CustomerType TEXT NULL,
+    MaxDiscountRate TEXT NOT NULL DEFAULT '0',
+    MaxAmount TEXT NULL,
+    MinMarginRate TEXT NULL,
+    ApproverRole TEXT NULL,
+    Priority INTEGER NOT NULL DEFAULT 0,
+    Enabled INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS crm_quote_approval_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    Name TEXT NOT NULL,
+    ConditionType TEXT NOT NULL,
+    ConditionValue TEXT NOT NULL DEFAULT '0',
+    ApproverType TEXT NOT NULL DEFAULT 'role',
+    ApproverValue TEXT NOT NULL DEFAULT 'admin',
+    SortOrder INTEGER NOT NULL DEFAULT 0,
+    Enabled INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS crm_quote_approval_log (
+    LogId INTEGER PRIMARY KEY AUTOINCREMENT,
+    QuoteId INTEGER NOT NULL,
+    OaApprovalId INTEGER NOT NULL,
+    ApproverId INTEGER NULL,
+    ApproverName TEXT NULL,
+    Decision TEXT NOT NULL,
+    Comment TEXT NULL,
+    MatchedRule TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_crm_quote_approval_log_oa ON crm_quote_approval_log(OaApprovalId);
+
+CREATE TABLE IF NOT EXISTS crm_price_unlock_log (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ContractId INTEGER NOT NULL,
+    ItemId INTEGER NOT NULL,
+    OldUnitPrice TEXT NOT NULL DEFAULT '0',
+    NewUnitPrice TEXT NOT NULL DEFAULT '0',
+    OperatorId INTEGER NOT NULL,
+    OperatorName TEXT NULL,
+    Reason TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_crm_price_unlock_log_contract ON crm_price_unlock_log(ContractId);
+";
+                cmd.ExecuteNonQuery();
+            }
+
+            // 5) 存量报价状态迁移（旧口径 -> 新生命周期 + 审批子状态）
+            if (TableExists(conn, "crm_quote"))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"
+-- 旧口径映射：approved/conirmed -> active；pending_approval -> draft + pending；rejected -> draft + rejected
+UPDATE crm_quote SET ApprovalStatus='approved', Status='active' WHERE Status IN ('approved','confirmed') AND ApprovalStatus='none';
+UPDATE crm_quote SET ApprovalStatus='pending', Status='draft' WHERE Status='pending_approval' AND ApprovalStatus='none';
+UPDATE crm_quote SET ApprovalStatus='rejected', Status='draft' WHERE Status='rejected' AND ApprovalStatus='none';
+-- 版本链根：首版指向自身
+UPDATE crm_quote SET RootQuoteId=QuoteId WHERE RootQuoteId IS NULL;
+-- 明细价格快照回填：标准价=实际价，来源 manual
+UPDATE crm_quote_item SET ListPrice=UnitPrice WHERE CAST(ListPrice AS REAL)=0;
+UPDATE crm_quote_item SET PriceSource='manual' WHERE PriceSource IS NULL OR PriceSource='';
+";
+                cmd.ExecuteNonQuery();
+            }
+        }
+        finally
+        {
+            if (!wasOpen) conn.Close();
+        }
+    }
+
+    /// <summary>价目表 / 折扣策略 / 审批规则种子（幂等，按 Code / Name 判重）。</summary>
+    public static void SeedQuotePricingRules(CrmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // 默认价目表：所有客户通用，取 PLM 标准价
+        if (!db.PriceLists.Any(x => x.Code == "PL-DEFAULT"))
+        {
+            var pl = new CrmPriceList
+            {
+                Code = "PL-DEFAULT", Name = "标准价目表", Currency = "CNY",
+                Priority = 0, Status = "active", EffectiveFrom = new DateTime(2026, 1, 1),
+                CurrentVersion = 1, CreatedBy = 1, CreatedAt = now, UpdatedAt = now,
+            };
+            db.PriceLists.Add(pl);
+            db.SaveChanges();
+            db.PriceListVersions.Add(new CrmPriceListVersion
+            {
+                PriceListId = pl.PriceListId, VersionNo = 1, SnapshotJson = "[]",
+                Note = "初始版本（取 PLM 标准价）", CreatedAt = now,
+            });
+        }
+
+        // A 级客户专属价目表
+        if (!db.PriceLists.Any(x => x.Code == "PL-LEVEL-A"))
+        {
+            var pl = new CrmPriceList
+            {
+                Code = "PL-LEVEL-A", Name = "A 级客户价目表", Currency = "CNY",
+                CustomerLevel = "A", Priority = 10, Status = "active",
+                EffectiveFrom = new DateTime(2026, 1, 1), CurrentVersion = 1,
+                CreatedBy = 1, CreatedAt = now, UpdatedAt = now,
+            };
+            db.PriceLists.Add(pl);
+            db.SaveChanges();
+            db.PriceListVersions.Add(new CrmPriceListVersion
+            {
+                PriceListId = pl.PriceListId, VersionNo = 1, SnapshotJson = "[]",
+                Note = "A 级客户 95 折（在取价时按系数应用）", CreatedAt = now,
+            });
+        }
+
+        // 折扣权限矩阵：销售 10% / 主管 20% / 管理员 30%
+        if (!db.DiscountPolicies.Any())
+        {
+            db.DiscountPolicies.AddRange(
+                new CrmDiscountPolicy { Role = "editor", MaxDiscountRate = 0.10m, ApproverRole = "manager", Priority = 10 },
+                new CrmDiscountPolicy { Role = "manager", MaxDiscountRate = 0.20m, ApproverRole = "admin", Priority = 20 },
+                new CrmDiscountPolicy { Role = "admin", MaxDiscountRate = 0.30m, ApproverRole = "admin", Priority = 30 });
+        }
+
+        // 审批规则：折扣超限 / 金额超限 / 毛利红线 / 非标件
+        if (!db.QuoteApprovalRules.Any())
+        {
+            db.QuoteApprovalRules.AddRange(
+                new CrmQuoteApprovalRule { Name = "折扣超限", ConditionType = "discount_rate", ConditionValue = 0.10m, ApproverType = "role", ApproverValue = "manager", SortOrder = 1 },
+                new CrmQuoteApprovalRule { Name = "大额报价", ConditionType = "amount", ConditionValue = 50000m, ApproverType = "role", ApproverValue = "admin", SortOrder = 2 },
+                new CrmQuoteApprovalRule { Name = "毛利低于红线", ConditionType = "margin_rate", ConditionValue = 0.15m, ApproverType = "role", ApproverValue = "admin", SortOrder = 3 },
+                new CrmQuoteApprovalRule { Name = "含非标件", ConditionType = "non_standard", ConditionValue = 1m, ApproverType = "role", ApproverValue = "manager", SortOrder = 4 });
+        }
+
+        db.SaveChanges();
     }
 
     private static bool TableExists(IDbConnection conn, string table)
