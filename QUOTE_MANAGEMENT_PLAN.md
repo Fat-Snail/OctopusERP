@@ -287,3 +287,15 @@ draft ──激活──▶ active ──修订──▶ 新版 draft（Revision
 5. 每次状态迁移在状态日志中可查（操作人、时间、前后状态）。
 6. 存量 8 条报价启动后自动映射到新状态，无脏数据。
 7. CRM 全量测试 + `vue-tsc` 通过。
+
+## 10. 演示入口（存量库自愈后）
+
+重启 CRM API 后，存量报价会自动映射到新生命周期并回填明细。建议按下面入口验收：
+
+| 报价单 | 自愈后状态 | 明细 | 用途 |
+|---|---|---|---|
+| `QUO-LS-C1` R1 | `closed`（客户接受，审批 approved） | 1 行：鸣潮·凡人联名盲盒 ×500，单价 68，成本 28 | 查看关闭终态、价格快照与版本链；不可激活符合设计 |
+| `QUO-20260101-002` R1 | `draft` + 审批 `pending` | 2 行：iPhone 15 Pro / 小米 14 | 测预检、取价、激活、修订的完整生命周期 |
+| `QUO-LS-C3` R1 | `closed` 或 `draft`（按存量状态） | 2 行：童趣系列两款，数量 0（按需订购） | 查看框架报价与按需数量口径 |
+
+> 存量状态映射：`approved/confirmed → active`，`accepted → closed（客户接受）`，`submitted/pending_approval → draft + pending`，`rejected → draft + rejected`。明细为空的存量报价会按「合同明细 → 询盘明细 → 易潮玩演示契约」顺序幂等回填。

@@ -42,6 +42,10 @@ INSERT INTO crm_quote (QuoteCode, InquiryId, CustomerId, Status, TotalAmount, Cr
 VALUES ('QUO-LEGACY-001', 1, 1, 'approved', '100', 1, '2026-01-01', '2026-01-01');
 INSERT INTO crm_quote (QuoteCode, InquiryId, CustomerId, Status, TotalAmount, CreatedBy, CreatedAt, UpdatedAt)
 VALUES ('QUO-LEGACY-002', 1, 1, 'pending_approval', '200', 1, '2026-01-02', '2026-01-02');
+INSERT INTO crm_quote (QuoteCode, InquiryId, CustomerId, Status, TotalAmount, CreatedBy, CreatedAt, UpdatedAt)
+VALUES ('QUO-LEGACY-003', 1, 1, 'accepted', '300', 1, '2026-01-03', '2026-01-03');
+INSERT INTO crm_quote (QuoteCode, InquiryId, CustomerId, Status, TotalAmount, CreatedBy, CreatedAt, UpdatedAt)
+VALUES ('QUO-LEGACY-004', 1, 1, 'submitted', '400', 1, '2026-01-04', '2026-01-04');
 INSERT INTO crm_quote_item (QuoteId, ProductName, Quantity, UnitPrice, Amount)
 VALUES (1, '旧商品', 2, '50', '100');
 ");
@@ -55,12 +59,16 @@ VALUES (1, '旧商品', 2, '50', '100');
         CrmDbSeeder.EnsureQuoteSchema(db);
 
         var rows = Query(conn, "SELECT QuoteId, QuoteCode, Status, ApprovalStatus, RootQuoteId, RevisionNo FROM crm_quote ORDER BY QuoteId");
-        rows.Should().HaveCount(2);
+        rows.Should().HaveCount(4);
         rows[0]["Status"].Should().Be("active");
         rows[0]["ApprovalStatus"].Should().Be("approved");
         rows[0]["RootQuoteId"].Should().Be(rows[0]["QuoteId"]);
         rows[1]["Status"].Should().Be("draft");
         rows[1]["ApprovalStatus"].Should().Be("pending");
+        rows[2]["Status"].Should().Be("closed");
+        rows[2]["ApprovalStatus"].Should().Be("approved");
+        rows[3]["Status"].Should().Be("draft");
+        rows[3]["ApprovalStatus"].Should().Be("pending");
 
         var item = Query(conn, "SELECT ListPrice, PriceSource FROM crm_quote_item")[0];
         item["ListPrice"].Should().Be("50");
@@ -101,6 +109,61 @@ VALUES ('PL-DEFAULT', '标准价目表', 'CNY', NULL, NULL, NULL, NULL, 0, '2026
         versions.Should().OnlyContain(v => Convert.ToInt64(v["PriceListId"]) > 0);
         ColumnExists(conn, "crm_price_list_version", "CrmPriceListPriceListId").Should().BeFalse();
         ColumnExists(conn, "crm_price_list_item", "CrmPriceListPriceListId").Should().BeFalse();
+    }
+
+    [Fact]
+    public void EnsureQuoteDemoItems_BackfillsItemsFromContract()
+    {
+        using var conn = new SqliteConnection("Data Source=:memory:");
+        conn.Open();
+        var options = new DbContextOptionsBuilder<CrmDbContext>().UseSqlite(conn).Options;
+        using var db = new CrmDbContext(options);
+        db.Database.EnsureCreated();
+
+        var now = new DateTime(2026, 12, 19);
+        db.Customers.Add(new CrmCustomer
+        {
+            CustomerCode = "CUS-LS-001", CustomerName = "郭志业", CustomerType = "customer",
+            Level = "A", Status = "active", CreatedBy = 1, CreatedAt = now, UpdatedAt = now,
+        });
+        db.Inquiries.Add(new CrmInquiry
+        {
+            InquiryCode = "INQ-LS-C1", CustomerId = 1, Title = "定制报价询盘",
+            Status = "converted", AssignedTo = 1, CreatedBy = 1, CreatedAt = now, UpdatedAt = now,
+        });
+        db.SaveChanges();
+
+        var quote = new CrmQuote
+        {
+            QuoteCode = "QUO-LS-C1", InquiryId = 1, CustomerId = 1, Status = "closed",
+            TotalAmount = 34000m, Currency = "CNY", CreatedBy = 1, CreatedAt = now, UpdatedAt = now,
+        };
+        db.Quotes.Add(quote);
+        db.SaveChanges();
+
+        var contract = new CrmContract
+        {
+            ContractCode = "HT-LS-001", QuoteId = quote.QuoteId, CustomerId = 1,
+            TotalAmount = 34000m, Currency = "CNY", Status = "confirmed",
+            CreatedBy = 1, CreatedAt = now, UpdatedAt = now,
+        };
+        contract.Items.Add(new CrmContractItem
+        {
+            PlmProductId = 9001, ProductName = "鸣潮·凡人联名盲盒",
+            Quantity = 500m, Unit = "只", UnitPrice = 68m, Amount = 34000m,
+        });
+        db.Contracts.Add(contract);
+        db.SaveChanges();
+
+        CrmDbSeeder.EnsureQuoteDemoItems(db);
+
+        var item = db.QuoteItems.Single();
+        item.QuoteId.Should().Be(quote.QuoteId);
+        item.SkuCode.Should().Be("MC-FRXX-LM-054-A");
+        item.UnitPrice.Should().Be(68m);
+        item.CostPrice.Should().Be(28m);
+        item.Amount.Should().Be(34000m);
+        db.QuoteItems.Count().Should().Be(1);
     }
 
     private static void Exec(SqliteConnection conn, string sql)

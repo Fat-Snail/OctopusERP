@@ -30,9 +30,10 @@ public static class CrmDbSeeder
         SeedLiSiBusiness(db);
         // 回款类型自愈（YE-31）：定金标 deposit，首付/尾款标 balance，其余 default full（幂等）
         BackfillPaymentTypes(db);
-        // 报价管理（P0~P3）：列级自愈 + 新表 + 存量状态迁移 + 规则种子（幂等）
+        // 报价管理（P0~P3）：列级自愈 + 新表 + 存量状态迁移 + 规则种子 + 存量报价明细回填（幂等）
         EnsureQuoteSchema(db);
         SeedQuotePricingRules(db);
+        EnsureQuoteDemoItems(db);
         // 客户治理回填：李四三客户专属、其余客户入公海（幂等，不覆盖用户后续调整）
         SeedCustomerGovernance(db);
         // 其他客户的周期性补货提醒（销售工作台"本月待办"演示，独立编号段 RM-EY-）
@@ -604,9 +605,10 @@ CREATE INDEX IF NOT EXISTS IX_crm_price_unlock_log_contract ON crm_price_unlock_
             {
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = @"
--- 旧口径映射：approved/conirmed -> active；pending_approval -> draft + pending；rejected -> draft + rejected
+-- 旧口径映射：approved/confirmed -> active；accepted -> closed（客户接受）；submitted/pending_approval -> draft + pending；rejected -> draft + rejected
 UPDATE crm_quote SET ApprovalStatus='approved', Status='active' WHERE Status IN ('approved','confirmed') AND ApprovalStatus='none';
-UPDATE crm_quote SET ApprovalStatus='pending', Status='draft' WHERE Status='pending_approval' AND ApprovalStatus='none';
+UPDATE crm_quote SET ApprovalStatus='approved', Status='closed', CloseReason='客户接受', ClosedAt=UpdatedAt WHERE Status='accepted' AND ApprovalStatus='none';
+UPDATE crm_quote SET ApprovalStatus='pending', Status='draft' WHERE Status IN ('submitted','pending_approval') AND ApprovalStatus='none';
 UPDATE crm_quote SET ApprovalStatus='rejected', Status='draft' WHERE Status='rejected' AND ApprovalStatus='none';
 -- 版本链根：首版指向自身
 UPDATE crm_quote SET RootQuoteId=QuoteId WHERE RootQuoteId IS NULL;
@@ -699,6 +701,109 @@ UPDATE crm_quote_item SET PriceSource='manual' WHERE PriceSource IS NULL OR Pric
         }
 
         db.SaveChanges();
+    }
+
+    /// <summary>
+    /// 存量报价明细回填（幂等）：老种子只建了报价头和合同，未建报价明细，导致工作台显示"报价明细为空"。
+    /// 优先从合同明细复制，其次从询盘明细复制，最后按易潮玩演示契约补 C1/C3。
+    /// </summary>
+    public static void EnsureQuoteDemoItems(CrmDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var quotes = db.Quotes.ToList();
+        if (quotes.Count == 0) return;
+
+        var quoteIdsWithItems = db.QuoteItems.Select(x => x.QuoteId).ToHashSet();
+        var contractIdsByQuote = db.Contracts.AsNoTracking()
+            .GroupBy(x => x.QuoteId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.ContractId).ToHashSet());
+        var contractItems = db.ContractItems.AsNoTracking().ToList();
+        var inquiryItems = db.InquiryItems.AsNoTracking().ToList();
+        var changed = false;
+
+        static (string SkuCode, decimal Price, decimal Cost)? ResolveProduct(long? plmId, string name)
+        {
+            var p = DemoCompanyProfile.Products.FirstOrDefault(
+                x => plmId.HasValue && DemoCompanyProfile.ProductIdFor(x.SkuCode) == plmId.Value);
+            if (p.SkuCode is null)
+                p = DemoCompanyProfile.Products.FirstOrDefault(x => x.ProductName == name);
+            return p.SkuCode is null ? null : (p.SkuCode, p.Price, p.Cost);
+        }
+
+        foreach (var quote in quotes)
+        {
+            if (quoteIdsWithItems.Contains(quote.QuoteId)) continue;
+
+            var sources = new List<(long? PlmProductId, string ProductName, string? Spec, decimal Quantity, string? Unit, decimal UnitPrice, decimal Amount, string? Remark)>();
+            if (contractIdsByQuote.TryGetValue(quote.QuoteId, out var contractIds) && contractIds.Count > 0)
+            {
+                sources.AddRange(contractItems.Where(x => contractIds.Contains(x.ContractId)).Select(x =>
+                    ((long?)x.PlmProductId, x.ProductName, (string?)null, x.Quantity, x.Unit, x.UnitPrice, x.Amount, (string?)null)));
+            }
+            if (sources.Count == 0)
+            {
+                sources.AddRange(inquiryItems.Where(x => x.InquiryId == quote.InquiryId).Select(x =>
+                    (x.PlmProductId, x.ProductName, x.Spec, x.Quantity, x.Unit, 0m, 0m, x.Remark)));
+            }
+
+            // 易潮玩演示契约兜底：老库里这两张报价没有任何来源明细，按契约补一条/两条
+            if (sources.Count == 0 && quote.QuoteCode == "QUO-LS-C1")
+            {
+                var spec = new DemoCompanyProfile.CustomOrderSpec();
+                var prod = DemoCompanyProfile.RequireProduct(spec.SkuCode);
+                sources.Add((DemoCompanyProfile.ProductIdFor(spec.SkuCode), prod.ProductName, null,
+                    spec.Quantity, "只", prod.Price, prod.Price * spec.Quantity, spec.Remark));
+            }
+            if (sources.Count == 0 && quote.QuoteCode == "QUO-LS-C3")
+            {
+                foreach (var sku in DemoCompanyProfile.MonthlyOrderSkus)
+                {
+                    var prod = DemoCompanyProfile.RequireProduct(sku);
+                    sources.Add((DemoCompanyProfile.ProductIdFor(sku), prod.ProductName, null,
+                        0m, "只", prod.Price, 0m, "按需订购，月度确认数量"));
+                }
+            }
+            if (sources.Count == 0) continue;
+
+            var sortOrder = 0;
+            var newItems = new List<CrmQuoteItem>();
+            foreach (var source in sources)
+            {
+                var product = ResolveProduct(source.PlmProductId, source.ProductName);
+                var unitPrice = source.UnitPrice > 0 ? source.UnitPrice : (product?.Price ?? 0m);
+                var amount = source.Amount != 0 ? source.Amount : source.Quantity * unitPrice;
+                var cost = product.HasValue && product.Value.Cost > 0 ? product.Value.Cost : (decimal?)null;
+                var margin = cost.HasValue && unitPrice > 0 ? (unitPrice - cost.Value) / unitPrice : (decimal?)null;
+                newItems.Add(new CrmQuoteItem
+                {
+                    QuoteId = quote.QuoteId,
+                    PlmProductId = source.PlmProductId,
+                    SkuCode = product?.SkuCode,
+                    ProductName = source.ProductName,
+                    Spec = source.Spec,
+                    Quantity = source.Quantity,
+                    Unit = source.Unit,
+                    UnitPrice = unitPrice,
+                    Amount = amount,
+                    Remark = source.Remark,
+                    ListPrice = unitPrice,
+                    DiscountRate = 0m,
+                    CostPrice = cost,
+                    MarginRate = margin,
+                    PriceSource = "manual",
+                    IsNonStandard = false,
+                    SortOrder = sortOrder++,
+                });
+            }
+            db.QuoteItems.AddRange(newItems);
+            quoteIdsWithItems.Add(quote.QuoteId);
+            if (quote.TotalAmount <= 0 && newItems.Sum(x => x.Amount) > 0)
+                quote.TotalAmount = newItems.Sum(x => x.Amount);
+            quote.UpdatedAt = now;
+            changed = true;
+        }
+
+        if (changed) db.SaveChanges();
     }
 
     private static bool TableExists(IDbConnection conn, string table)
