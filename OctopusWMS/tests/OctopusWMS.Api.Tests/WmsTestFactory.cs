@@ -8,7 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OctopusWMS.Api.Persistence;
+using System.Net;
 using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
 using System.Text.Encodings.Web;
 
 namespace OctopusWMS.Api.Tests;
@@ -30,8 +33,11 @@ public class WmsTestFactory : WebApplicationFactory<Program>
         builder.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Webhooks:OmsBaseUrl"] = "",
-            ["Webhooks:FinBaseUrl"] = "",
+            // FIN 使用确定性契约桩；过账只有在 FIN 确认成功后才能改变 WMS 状态。
+            ["Webhooks:FinBaseUrl"] = "http://fin.test",
+            ["Webhooks:FinSecret"] = "fin-shared-secret-dev",
             ["Webhooks:PlmBaseUrl"] = "",
+            ["Outbox:WorkerEnabled"] = "false",
         }));
 
         builder.ConfigureServices(services =>
@@ -44,6 +50,7 @@ public class WmsTestFactory : WebApplicationFactory<Program>
 
             services.AddAuthentication("Test")
                 .AddScheme<AuthenticationSchemeOptions, WmsTestAuthHandler>("Test", _ => { });
+            services.AddSingleton<IHttpClientFactory>(new WmsFinStubHttpClientFactory());
 
             services.PostConfigure<AuthenticationOptions>(o =>
             {
@@ -65,6 +72,40 @@ public class WmsTestFactory : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         if (disposing) _connection.Dispose();
+    }
+}
+
+/// <summary>WMS 测试默认 FIN 契约桩；需要验证失败路径的测试会用自己的捕获/失败实现覆盖。</summary>
+public sealed class WmsFinStubHttpClientFactory : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) => new(new FinStubHandler(), disposeHandler: false);
+
+    private sealed class FinStubHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.Host == "fin.fail")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                });
+            }
+            var path = request.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/internal/vouchers" || path == "/api/webhook/mes/purchase-received"
+                || path == "/api/webhook/wms-cogs" || path == "/api/webhook/wms-return-cogs")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"code":200,"msg":"ok","data":{}}""", Encoding.UTF8, "application/json"),
+                });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+            });
+        }
     }
 }
 

@@ -2878,6 +2878,10 @@ CREATE TABLE IF NOT EXISTS wms_outbound_customs_info (
                 ("wms_inventory", "FirstReceivedAt", "TEXT NULL"),
                 ("wms_inventory", "LastReceivedAt", "TEXT NULL"),
                 ("wms_inventory", "LastMoveAt", "TEXT NULL"),
+                ("wms_inventory", "AverageCost", "DECIMAL(18,6) NOT NULL DEFAULT 0"),
+                ("wms_bonded_ledger", "UnitCost", "DECIMAL(18,6) NOT NULL DEFAULT 0"),
+                ("wms_bonded_ledger", "Amount", "DECIMAL(18,4) NOT NULL DEFAULT 0"),
+                ("wms_transfer", "UnitCost", "DECIMAL(18,6) NOT NULL DEFAULT 0"),
                 ("wms_outbound_order", "PromiseDays", "INTEGER NOT NULL DEFAULT 7"),
                 ("wms_outbound_order", "DeliveredAt", "TEXT NULL"),
                 // CB-24 出库拦截 / 合拆单

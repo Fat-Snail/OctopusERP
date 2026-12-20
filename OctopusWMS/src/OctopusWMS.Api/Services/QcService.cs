@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using OctopusWMS.Api.Persistence;
+using System.Text.Json;
 
 namespace OctopusWMS.Api.Services;
 
@@ -69,7 +70,8 @@ public class QcService(WmsDbContext db, StockLedgerService ledger, SerialLabelSe
         var targetInv = await ledger.FindAsync(qc.WarehouseId, qc.PlmProductId, qc.ProductName,
             targetType, createIfMissing: true, productCode: qc.ProductCode);
         if (targetInv is null) return (null, $"非法目标库存态 {targetType}");
-        var (_, inErr) = await ledger.AdjustAsync(targetInv, qc.Quantity, "QC_GRADE", qc.QcNo, "in", userId, $"退货质检入库-{grade}");
+        var (_, inErr) = await ledger.AdjustAsync(targetInv, qc.Quantity, "QC_GRADE", qc.QcNo, "in", userId,
+            $"退货质检入库-{grade}", unitCost: returnInv.AverageCost);
         if (inErr is not null) return (null, inErr);
 
         qc.Grade = grade;
@@ -161,7 +163,8 @@ public class QcService(WmsDbContext db, StockLedgerService ledger, SerialLabelSe
         var saleInv = await ledger.FindAsync(qc.WarehouseId, qc.PlmProductId, qc.ProductName,
             StockTypes.DutyPaid, createIfMissing: true, productCode: qc.ProductCode);
         if (saleInv is null) return (null, "目标可售库存无效");
-        var (_, inErr) = await ledger.AdjustAsync(saleInv, qc.Quantity, "QC_RELIST", qc.QcNo, "in", userId, "二次上架转入可售");
+        var (_, inErr) = await ledger.AdjustAsync(saleInv, qc.Quantity, "QC_RELIST", qc.QcNo, "in", userId,
+            "二次上架转入可售", unitCost: inspectInv.AverageCost);
         if (inErr is not null) return (null, inErr);
 
         qc.Status = "relisted";

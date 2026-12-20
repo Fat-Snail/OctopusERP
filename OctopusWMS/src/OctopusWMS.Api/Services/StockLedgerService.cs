@@ -128,16 +128,27 @@ public class StockLedgerService(WmsDbContext db)
     /// <summary>增减库存并写流水账；调用方负责 SaveChanges，保证库存与账本同事务。</summary>
     public async Task<(decimal Balance, string? Error)> AdjustAsync(
         WmsInventory inv, decimal delta, string refType, string refNo,
-        string changeType = "in", long? operatorId = null, string? remark = null)
+        string changeType = "in", long? operatorId = null, string? remark = null,
+        decimal? unitCost = null)
     {
         // 阶段 3.3：以统一双维度口径校验/记账，兼容 in_production 等无单值对应的取值。
         var (quality, customs) = StockDimensionReader.Read(inv);
         if (!StockStatuses.IsValid(quality) || !CustomsStatuses.IsValid(customs))
             return (inv.Quantity, $"未知库存属性 {inv.StockStatus}/{inv.CustomsStatus}");
         if (delta == 0) return (inv.Quantity, null);
+        if (unitCost < 0) return (inv.Quantity, "单位成本不能为负数");
         if (delta < 0 && inv.Quantity + delta < 0)
             return (inv.Quantity, $"{quality}/{customs} 库存不足（当前 {inv.Quantity}，需要 {-delta}）");
 
+        var costBefore = inv.AverageCost;
+        var appliedUnitCost = delta > 0 ? unitCost ?? costBefore : costBefore;
+        if (delta > 0 && unitCost.HasValue)
+        {
+            var newQty = inv.Quantity + delta;
+            inv.AverageCost = newQty <= 0
+                ? 0
+                : Math.Round((costBefore * inv.Quantity + unitCost.Value * delta) / newQty, 6);
+        }
         inv.Quantity += delta;
         inv.UpdatedAt = DateTime.UtcNow;
 
@@ -148,6 +159,7 @@ public class StockLedgerService(WmsDbContext db)
             PlmProductId = inv.PlmProductId, ProductName = inv.ProductName,
             StockType = StockDimensionMapper.ToStockType(quality, customs), CustomsRegime = regime,
             ChangeType = changeType, Quantity = delta, BalanceAfter = inv.Quantity,
+            UnitCost = Math.Round(appliedUnitCost, 6), Amount = Math.Round(delta * appliedUnitCost, 4),
             RefType = refType, RefNo = refNo, OperatorId = operatorId, Remark = remark,
             CreatedAt = DateTime.UtcNow,
         });

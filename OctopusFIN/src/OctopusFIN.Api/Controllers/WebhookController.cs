@@ -115,6 +115,51 @@ public class WebhookController(
         });
     }
 
+    /// <summary>WMS 销售出库后按移动加权平均成本结转 COGS；按出库单幂等。</summary>
+    [HttpPost("wms-cogs")]
+    public async Task<IActionResult> WmsCogs()
+    {
+        var (body, ok) = await VerifyAndReadAsync("X-Fin-Signature", config["Webhooks:FinSecret"]);
+        if (!ok) return Unauthorized(new { code = 401, msg = "签名验证失败" });
+        var req = JsonSerializer.Deserialize<WmsCogsRequest>(body, JsonOpts);
+        if (req is null) return BadRequest(new { code = 400, msg = "请求体格式错误" });
+        var (voucher, error) = await inventoryPosting.PostCogsAsync(req.OutboundCode, req.Amount, 1);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "销售成本已结转", data = new { voucherId = voucher!.VoucherId, voucherNo = voucher.VoucherNo } });
+    }
+
+    [HttpPost("wms-return-cogs")]
+    public async Task<IActionResult> WmsReturnCogs()
+    {
+        var (body, ok) = await VerifyAndReadAsync("X-Fin-Signature", config["Webhooks:FinSecret"]);
+        if (!ok) return Unauthorized(new { code = 401, msg = "签名验证失败" });
+        var req = JsonSerializer.Deserialize<WmsReturnCogsRequest>(body, JsonOpts);
+        if (req is null) return BadRequest(new { code = 400, msg = "请求体格式错误" });
+        var (voucher, error) = await inventoryPosting.ReverseCogsAsync(req.RmaNo, req.Amount, 1);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "退货成本已回冲", data = new { voucherId = voucher!.VoucherId, voucherNo = voucher.VoucherNo } });
+    }
+
+    /// <summary>OMS 退款/退货完成 → 自动生成红冲收入凭证；按售后单号幂等。</summary>
+    [HttpPost("oms/refund-completed")]
+    public async Task<IActionResult> OmsRefundCompleted()
+    {
+        var (body, ok) = await VerifyAndReadAsync("X-Fin-Signature", config["Webhooks:FinSecret"]);
+        if (!ok) return Unauthorized(new { code = 401, msg = "签名验证失败" });
+        var req = JsonSerializer.Deserialize<OmsRefundRequest>(body, JsonOpts);
+        if (req is null) return BadRequest(new { code = 400, msg = "请求体格式错误" });
+        var (refund, error) = await salesRefund.PostRefundAsync(
+            req.AfterSaleNo, req.OrderNo, req.Amount, req.RefundType ?? "", 1, default, req.CrmContractId);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        var voucher = await voucherSvc.GetByIdAsync(refund!.VoucherId!.Value) ?? null;
+        return Ok(new
+        {
+            code = 200,
+            msg = "退款已入账",
+            data = new { refund.RefundId, refund.AfterSaleNo, refund.Amount, refund.Status, refund.VoucherId, voucherNo = voucher?.VoucherNo },
+        });
+    }
+
     private async Task<(string body, bool valid)> VerifyAndReadAsync(string sigHeader, string? secret)
     {
         Request.Body.Seek(0, SeekOrigin.Begin);

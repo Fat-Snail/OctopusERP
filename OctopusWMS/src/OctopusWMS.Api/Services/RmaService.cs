@@ -7,7 +7,7 @@ namespace OctopusWMS.Api.Services;
 /// CB-29 跨境退货授权：RMA 生命周期 + 复用入库单做退货入库（StockType=return）。
 /// 退货入库不计入可售，后续由 CB-30 质检分级决定二次上架去向。
 /// </summary>
-public class RmaService(WmsDbContext db, InboundService inbound, CustomsDocumentService customsDocs)
+public class RmaService(WmsDbContext db, InboundService inbound, CustomsDocumentService customsDocs, WmsOutboxService outbox)
 {
     private static readonly string[] AllowedTransitions =
         ["estimated", "appointed", "shipped", "receiving", "received", "closed"];
@@ -129,6 +129,8 @@ public class RmaService(WmsDbContext db, InboundService inbound, CustomsDocument
         }
 
         // 退货地址对应的本地仓即退货入库仓
+        var returnedCost = await ResolveReturnedUnitCostAsync(rma);
+        var receivingQty = receivedQty ?? rma.Quantity;
         var inboundOrder = await inbound.CreateAsync(new WmsInboundOrder
         {
             InboundType = "return", WarehouseId = rma.WarehouseId, StockType = "return",
@@ -139,7 +141,8 @@ public class RmaService(WmsDbContext db, InboundService inbound, CustomsDocument
                 {
                     PlmProductId = rma.PlmProductId, ProductName = rma.ProductName,
                     Spec = rma.SkuCode, ExpectedQty = rma.Quantity,
-                    ReceivedQty = receivedQty ?? rma.Quantity,
+                    // 收货数量由下一次 InboundService.ReceiveAsync 增量累加，创建时不能预置。
+                    ReceivedQty = 0,
                 },
             },
         }, userId);
@@ -147,12 +150,36 @@ public class RmaService(WmsDbContext db, InboundService inbound, CustomsDocument
         // 直接确认收货，过账到 return 库存（不进可售）
         var item = inboundOrder.Items.First();
         await inbound.ReceiveAsync(inboundOrder.InboundId,
-            [(item.ItemId, item.ReceivedQty, null)], userId);
+            [(item.ItemId, receivingQty, null)], userId, returnedCost);
+
+        if (returnedCost > 0 && receivingQty > 0)
+        {
+            var costMessage = outbox.Add("FIN", "/api/webhook/wms-return-cogs", new
+            {
+                rmaNo = rma.RmaNo,
+                amount = Math.Round(returnedCost * receivingQty, 4),
+            });
+            await db.SaveChangesAsync();
+            await outbox.TryDeliverAsync(costMessage);
+        }
 
         rma.InboundId = inboundOrder.InboundId;
         rma.InboundCode = inboundOrder.InboundCode;
         rma.Status = "received";
         await db.SaveChangesAsync();
         return (rma, null);
+    }
+
+    /// <summary>从原销售出库的成本流水恢复该商品的加权出库成本；找不到时按 0 处理，不阻断退货。</summary>
+    private async Task<decimal> ResolveReturnedUnitCostAsync(WmsRma rma)
+    {
+        if (string.IsNullOrWhiteSpace(rma.OriginalOutboundCode)) return 0m;
+        var rows = await db.BondedLedgers.AsNoTracking()
+            .Where(x => x.RefType == "OUTBOUND" && x.RefNo == rma.OriginalOutboundCode
+                        && x.ChangeType == "out" && x.PlmProductId == rma.PlmProductId)
+            .Select(x => new { x.Quantity, x.Amount }).ToListAsync();
+        var qty = -rows.Sum(x => x.Quantity);
+        if (qty <= 0) return 0m;
+        return Math.Round(-rows.Sum(x => x.Amount) / qty, 6);
     }
 }

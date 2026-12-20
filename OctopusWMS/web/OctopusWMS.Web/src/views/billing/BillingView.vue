@@ -40,7 +40,9 @@ async function doGenerate() {
   catch (e) { errorMsg.value = e instanceof Error ? e.message : '出账失败' }
 }
 async function doPost(b: BillingBill) {
-  try { await postBill(b.billId, `FIN-${b.billNo}`); await loadAll() }
+  const no = window.prompt('请输入 FIN 中已过账的凭证号（需先创建并过账）', '')
+  if (!no) return
+  try { await postBill(b.billId, no); await loadAll() }
   catch (e) { errorMsg.value = e instanceof Error ? e.message : '过账失败' }
 }
 function switchTab(t: 'rules' | 'events' | 'bills') { tab.value = t }

@@ -69,6 +69,8 @@ public class WmsBondedLedger
     public string ChangeType { get; set; } = "in";            // in / out / transfer / writeoff
     public decimal Quantity { get; set; }                    // 有符号：入库 + / 出库 -
     public decimal BalanceAfter { get; set; }
+    public decimal UnitCost { get; set; }
+    public decimal Amount { get; set; }
     public string RefType { get; set; } = string.Empty;      // ASN / INBOUND / OUTBOUND / ADJUST / MOVE
     public string RefNo { get; set; } = string.Empty;
     public long? OperatorId { get; set; }
@@ -292,6 +294,8 @@ public class WmsInventory : OctopusWMS.Api.Services.IStockTyped
     public decimal Quantity { get; set; }
     public decimal LockedQuantity { get; set; }
     public decimal SafetyStock { get; set; }
+    /// <summary>移动加权平均单位成本；采购入库按实际采购价滚动，出库按当前均价结转。</summary>
+    public decimal AverageCost { get; set; }
     public DateTime UpdatedAt { get; set; }
     // CB-36 库龄分桶：首次/最近上架与最近移动时间（旧库为 null，按 UpdatedAt 兜底）
     public DateTime? FirstReceivedAt { get; set; }
@@ -313,6 +317,7 @@ public class WmsTransfer : IOperatorStamped
     public string ProductName { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
     public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：调拨不得跨库存属性
+    public decimal UnitCost { get; set; }
     /// <summary>pending / in_transit / received / cancelled</summary>
     public string Status { get; set; } = "pending";
     public string? Remark { get; set; }

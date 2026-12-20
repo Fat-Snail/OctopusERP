@@ -102,21 +102,25 @@ public class CurrencyService(WmsDbContext db, WebhookSender webhook)
         return new { rows, total = rows.Count };
     }
 
-    /// <summary>过账到 FIN：写回凭证号并发出 webhook（地址未配置时仅本地落库）。</summary>
+    /// <summary>过账到 FIN：必须先得到 FIN 对已过账凭证的确认，才把本地金额标成 posted。</summary>
     public async Task<(WmsCurrencyAmount? Item, string? Error)> PostToFinAsync(long amountId, string voucherNo)
     {
         var item = await db.CurrencyAmounts.FindAsync(amountId);
         if (item is null) return (null, "金额记录不存在");
         if (item.Status == "posted") return (null, "该金额已过账");
-        item.Status = "posted";
-        item.FinVoucherNo = voucherNo;
-        await db.SaveChangesAsync();
-        webhook.PostToFin("/api/internal/vouchers", new
+        if (string.IsNullOrWhiteSpace(voucherNo)) return (null, "FIN 凭证号不能为空");
+
+        var confirmed = await webhook.PostToFinAsync("/api/internal/vouchers", new
         {
             voucherNo, refType = item.RefType, refNo = item.RefNo,
             currency = item.CurrencyCode, originalAmount = item.OriginalAmount,
             baseCurrency = item.BaseCurrency, baseAmount = item.BaseAmount,
         });
+        if (!confirmed) return (null, "FIN 未确认该凭证（不存在、未过账、金额不一致或服务不可用）");
+
+        item.Status = "posted";
+        item.FinVoucherNo = voucherNo;
+        await db.SaveChangesAsync();
         return (item, null);
     }
 }

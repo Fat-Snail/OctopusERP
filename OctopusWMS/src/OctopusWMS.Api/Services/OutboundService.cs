@@ -208,10 +208,12 @@ public class OutboundService(
             return (null, $"库存不足，禁止发货：{string.Join("；", shortfalls)}");
 
         // 预检通过后才真正扣减，逐行写流水账
+        var cogsAmount = 0m;
         foreach (var (item, allocations) in plans)
         {
             foreach (var (inv, qty) in allocations)
             {
+                cogsAmount += qty * inv.AverageCost;
                 var (_, error) = await ledger.AdjustAsync(inv, -qty, "OUTBOUND", order.OutboundCode, "out", order.CreatedBy);
                 if (error is not null) return (null, error);
             }

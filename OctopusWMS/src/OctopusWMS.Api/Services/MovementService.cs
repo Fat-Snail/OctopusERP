@@ -23,6 +23,7 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
             return (null, "目标库位与源库位必须在同一仓库（跨仓请用调拨）");
         if (toLocation.IsLocked) return (null, "目标库位已锁定");
 
+        var movedCost = src.AverageCost;
         // 减源（留流水账）
         var (_, outError) = await ledger.AdjustAsync(src, -quantity, "MOVE", $"INV-{src.InventoryId}", "out");
         if (outError is not null) return (null, outError);
@@ -49,16 +50,19 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
                 ProductCode = src.ProductCode,
                 Spec = src.Spec,
                 Unit = src.Unit,
-                Quantity = quantity,
+                // 数量由下方 AdjustAsync 统一过账并写流水，不能在此预置后再加一次。
+                Quantity = 0,
                 LockedQuantity = 0,
                 SafetyStock = src.SafetyStock,
+                AverageCost = movedCost,
                 // 阶段 3.4：直接复制权威双维度（避免经 StockType 计算属性往返丢组合）。
                 StockStatus = src.StockStatus, CustomsStatus = src.CustomsStatus,
                 UpdatedAt = DateTime.UtcNow,
             };
             db.Inventories.Add(dst);
         }
-        var (_, inError) = await ledger.AdjustAsync(dst, quantity, "MOVE", $"INV-{dst.InventoryId}", "in");
+        var (_, inError) = await ledger.AdjustAsync(dst, quantity, "MOVE", $"INV-{dst.InventoryId}", "in",
+            unitCost: movedCost);
         if (inError is not null) return (null, inError);
 
         await db.SaveChangesAsync();
@@ -107,16 +111,20 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
         if (available < t.Quantity) return (null, $"源仓可用库存不足（可用 {available}，请求 {t.Quantity}）");
 
         var remaining = t.Quantity;
+        var movedValue = 0m;
         foreach (var inv in src.OrderByDescending(x => x.Quantity))
         {
             if (remaining <= 0) break;
             var take = Math.Min(inv.Quantity - inv.LockedQuantity, remaining);
             var (_, error) = await ledger.AdjustAsync(inv, -take, "TRANSFER", t.TransferCode, "out");
             if (error is not null) continue;
+            movedValue += take * inv.AverageCost;
             remaining -= take;
         }
+        if (remaining > 0) return (null, "调拨发货库存分配未完成");
 
         t.Status = "in_transit";
+        t.UnitCost = t.Quantity == 0 ? 0 : Math.Round(movedValue / t.Quantity, 6);
         t.ShippedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return (t, null);
@@ -150,7 +158,8 @@ public class MovementService(WmsDbContext db, StockLedgerService ledger, UmcUser
             };
             db.Inventories.Add(dst);
         }
-        var (_, error) = await ledger.AdjustAsync(dst, t.Quantity, "TRANSFER", t.TransferCode, "in");
+        var (_, error) = await ledger.AdjustAsync(dst, t.Quantity, "TRANSFER", t.TransferCode, "in",
+            unitCost: t.UnitCost);
         if (error is not null) return (null, error);
 
         t.Status = "received";

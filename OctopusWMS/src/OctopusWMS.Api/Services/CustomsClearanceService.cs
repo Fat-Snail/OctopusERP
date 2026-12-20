@@ -129,11 +129,13 @@ public class CustomsClearanceService(WmsDbContext db, StockLedgerService ledger)
             if (dutyPaid is null) return (0, $"无法定位完税库存：{line.ProductName}");
 
             var refNo = clearance.ClearanceNo;
+            var transferredCost = bonded.AverageCost;
             var (_, outError) = await ledger.AdjustAsync(bonded, -qty, "CLEARANCE", refNo,
                 "out", null, $"清关放行保税转出（{clearance.DestinationCountry}）");
             if (outError is not null) return (0, outError);
             var (_, inError) = await ledger.AdjustAsync(dutyPaid, qty, "CLEARANCE", refNo,
-                "in", null, $"清关放行完税转入（{clearance.DestinationCountry}）");
+                "in", null, $"清关放行完税转入（{clearance.DestinationCountry}）",
+                unitCost: transferredCost);
             if (inError is not null) return (0, inError);
             converted += qty;
         }

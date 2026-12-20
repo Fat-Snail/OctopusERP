@@ -18,7 +18,7 @@ async function load() {
 onMounted(load)
 
 async function post(row: CurrencyAmount) {
-  const no = window.prompt('FIN 凭证号', `CBV-${row.refNo}`)
+  const no = window.prompt('请输入 FIN 中已过账的凭证号（需先创建并过账）', '')
   if (!no) return
   try { await postCurrencyAmount(row.amountId, no); await load() }
   catch (e) { errorMsg.value = e instanceof Error ? e.message : '过账失败' }

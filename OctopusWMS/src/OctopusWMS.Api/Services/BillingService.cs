@@ -187,15 +187,30 @@ public class BillingService(WmsDbContext db, CurrencyService currency, OutboundC
         return new { rows, total = rows.Count };
     }
 
-    /// <summary>账单过账：登记 FIN 双金额记录并写回凭证号。</summary>
+    /// <summary>账单过账：登记双金额记录，FIN 确认凭证存在且已过账后才标记账单 posted。</summary>
     public async Task<(WmsBillingBill? Bill, string? Error)> PostBillAsync(long billId, string voucherNo)
     {
         var bill = await db.BillingBills.FindAsync(billId);
         if (bill is null) return (null, "账单不存在");
         if (bill.Status == "posted") return (null, "账单已过账");
+        if (string.IsNullOrWhiteSpace(voucherNo)) return (null, "FIN 凭证号不能为空");
+
+        var (amount, recordError) = await currency.RecordAsync(
+            new RecordAmountRequest("FEE", bill.BillNo, bill.CurrencyCode, bill.TotalOriginalAmount));
+        if (amount is null) return (null, recordError ?? "双金额登记失败");
+        if (amount.Status == "posted")
+        {
+            if (amount.FinVoucherNo != voucherNo)
+                return (null, $"该账单双金额已关联 FIN 凭证 {amount.FinVoucherNo}，不能改绑 {voucherNo}");
+        }
+        else
+        {
+            var (_, postError) = await currency.PostToFinAsync(amount.AmountId, voucherNo);
+            if (postError is not null) return (null, postError);
+        }
+
         bill.Status = "posted";
         bill.FinVoucherNo = voucherNo;
-        await currency.RecordAsync(new RecordAmountRequest("FEE", bill.BillNo, bill.CurrencyCode, bill.TotalOriginalAmount));
         await db.SaveChangesAsync();
         return (bill, null);
     }
