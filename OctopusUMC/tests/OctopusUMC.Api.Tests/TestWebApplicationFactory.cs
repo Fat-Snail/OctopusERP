@@ -14,12 +14,18 @@ namespace OctopusUMC.Api.Tests;
 /// </summary>
 public class TestWebApplicationFactory : WebApplicationFactory<Program>
 {
-    // 保持连接打开，确保 SQLite 内存库在测试期间不被回收
+    // 保持连接打开，确保 SQLite 内存库在测试期间不被回收（keep-alive）。
+    // 注意：绝不能把这个连接实例直接传给 UseSqlite——多个并发的 scoped DbContext
+    // 会共用同一物理连接，触发 SQLite Error 5（another row available /
+    // unable to delete/modify user-function due to active statements）导致接口 500。
+    // 改为传连接字符串，让每个 DbContext 各自开连接，通过 Cache=Shared 共享同一内存库。
     private readonly SqliteConnection _connection;
+    private readonly string _connectionString;
 
     public TestWebApplicationFactory()
     {
-        _connection = new SqliteConnection($"Data Source=umc_test_{Guid.NewGuid():N};Mode=Memory;Cache=Shared");
+        _connectionString = $"Data Source=umc_test_{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+        _connection = new SqliteConnection(_connectionString);
         _connection.Open();
     }
 
@@ -40,7 +46,7 @@ public class TestWebApplicationFactory : WebApplicationFactory<Program>
             // 注册测试用 SQLite 内存库（共享连接保持存活��+ OpenIddict
             services.AddDbContext<ApplicationDbContext>((sp, opt) =>
             {
-                opt.UseSqlite(_connection);
+                opt.UseSqlite(_connectionString);
                 opt.UseOpenIddict();
                 opt.AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>());
             });

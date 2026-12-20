@@ -48,13 +48,17 @@ public class FakeWechatOAuthService : IWechatOAuthService
 
 public class ExtensionTestFactory : WebApplicationFactory<Program>
 {
+    // keep-alive 连接维持内存库；UseSqlite 传连接字符串让每个 DbContext 独立开连接，
+    // 避免并发请求共用同一物理连接触发 SQLite Error 5（接口偶发 500）。
     private readonly SqliteConnection _connection;
+    private readonly string _connectionString;
     public FakeEmailService EmailService { get; } = new();
     public FakeWechatOAuthService WechatService { get; } = new();
 
     public ExtensionTestFactory()
     {
-        _connection = new SqliteConnection($"Data Source=umc_test_{Guid.NewGuid():N};Mode=Memory;Cache=Shared");
+        _connectionString = $"Data Source=umc_test_{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+        _connection = new SqliteConnection(_connectionString);
         _connection.Open();
     }
 
@@ -67,7 +71,7 @@ public class ExtensionTestFactory : WebApplicationFactory<Program>
             if (d != null) services.Remove(d);
             services.AddDbContext<ApplicationDbContext>(opt =>
             {
-                opt.UseSqlite(_connection);
+                opt.UseSqlite(_connectionString);
                 opt.UseOpenIddict();
             });
 
