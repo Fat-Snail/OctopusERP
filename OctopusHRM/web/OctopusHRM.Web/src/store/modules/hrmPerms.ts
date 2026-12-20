@@ -5,8 +5,8 @@ import { getMyPerms, getMyFieldAccess } from '@/api/access'
 /**
  * HRM 权限集合（事实源：后端 `GET /api/hrm/my-perms`）。
  *
- * 口径与 CRM/WMS 一致：**读端点对所有登录用户开放**，所以侧边栏不按权限隐藏，
- * 只有写动作按钮受控 —— 避免出现「菜单藏了但接口能调」或「看得到页面却点不动」的反差。
+ * HRM 的页面读取与写动作都受权限控制：侧边栏、路由守卫与后端 RequirePermission 使用同一套权限码，
+ * 不能只隐藏菜单而让普通成员通过 URL 或接口读到员工/薪资数据。
  * 拉取失败时按空集处理（fail-closed：宁可不给按钮，也不给错按钮）。
  */
 export const useHrmPermsStore = defineStore('hrmPerms', () => {

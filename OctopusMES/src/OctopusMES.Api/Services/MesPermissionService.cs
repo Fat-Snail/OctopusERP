@@ -39,6 +39,8 @@ public static class MesPermissions
     public const string ToolingManage = "mes:tooling:manage";
     public const string IqcManage = "mes:iqc:manage";
     public const string MilestoneManage = "mes:milestone:manage";
+    public const string BuyerWorkbenchView = "mes:workbench:buyer";
+    public const string McWorkbenchView = "mes:workbench:mc";
 
     private static readonly string[] ShopFloor =
     [
@@ -48,13 +50,13 @@ public static class MesPermissions
     /// <summary>采购员（李梅）：询价/模具/来料/里程碑 + 采购单/供应商主数据。</summary>
     private static readonly string[] Buyer =
     [
-        RfqManage, ToolingManage, IqcManage, MilestoneManage, PurchaseManage, SupplierManage,
+        RfqManage, ToolingManage, IqcManage, MilestoneManage, PurchaseManage, SupplierManage, BuyerWorkbenchView,
     ];
 
     /// <summary>物控 MC（黄建伟）：MRP / 生产订单 / 工单 / 排程 + 里程碑跟催。</summary>
     private static readonly string[] MaterialControl =
     [
-        MrpManage, ProductionOrderManage, WorkOrderManage, ScheduleManage, MilestoneManage,
+        MrpManage, ProductionOrderManage, WorkOrderManage, ScheduleManage, MilestoneManage, McWorkbenchView,
     ];
 
     public static readonly IReadOnlyDictionary<string, string[]> PlatformRoleMap =

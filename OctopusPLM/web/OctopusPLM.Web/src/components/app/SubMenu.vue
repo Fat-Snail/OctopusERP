@@ -53,7 +53,8 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
 // 管理/运维类菜单按权限码过滤；无权限时整项不显示。
 // 读端点对全员开放，所以业务菜单不标 perm、恒显示。
 function visibleGroups(): NavGroup[] {
-  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  const raw = menuSource.value === 'umc' ? groupsFromRemote(remoteNodes.value)
+    : menuSource.value === 'local' ? localGroups : []
   return raw
     .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
     .filter(g => g.items.length > 0)

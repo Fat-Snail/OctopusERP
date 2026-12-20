@@ -50,6 +50,16 @@ public sealed class InternalEffectivePolicyDto
     public string FieldsMode => CanViewSensitive ? "full" : "masked";
 }
 
+/// <summary>内部数据范围用户集合：All=true 表示全局管理员；否则 UserIds 是授权部门内的用户。</summary>
+public sealed class InternalScopedUsersDto
+{
+    public long UserId { get; set; }
+    public bool All { get; set; }
+    public int Scope { get; set; }
+    public List<long> DeptIds { get; set; } = new();
+    public List<long> UserIds { get; set; } = new();
+}
+
 /// <summary>
 /// 内部批量用户查询响应：只含展示所需字段。
 /// 绝不返回 PasswordHash / KcSub / Email / PhoneNumber 等敏感数据。

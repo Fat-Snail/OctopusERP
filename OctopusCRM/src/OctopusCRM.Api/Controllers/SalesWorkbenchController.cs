@@ -17,7 +17,7 @@ public class SalesWorkbenchController(SalesWorkbenchService svc, CustomerScopeSe
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken ct)
     {
-        long? createdBy = scope.IsAdmin ? null : scope.CurrentUserId;
+        long? createdBy = scope.IsGlobalAdmin ? null : scope.CurrentUserId;
         // 非管理员且取不到当前用户身份：返回空看板，绝不放开成全量
         if (createdBy == 0)
         {

@@ -20,7 +20,7 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         long? shopId, string? status, int pageNum, int pageSize,
         string? keyword = null, long? channelId = null,
         DateTime? dateFrom = null, DateTime? dateTo = null,
-        string? orderType = null, long? createdBy = null, long? scopeCreatedBy = null)
+        string? orderType = null, long? createdBy = null, IReadOnlyList<long>? scopeCreatedBy = null)
     {
         var q = db.Orders.Include(x => x.Items).AsQueryable();
         if (shopId.HasValue) q = q.Where(x => x.ShopId == shopId.Value);
@@ -40,7 +40,8 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         if (!string.IsNullOrEmpty(orderType)) q = q.Where(x => x.OrderType == orderType);
         if (createdBy.HasValue) q = q.Where(x => x.CreatedBy == createdBy.Value);
         // 服务端强制数据范围：优先级高于前端 createdBy，业务员无法传入他人 ID 绕过
-        if (scopeCreatedBy.HasValue) q = q.Where(x => x.CreatedBy == scopeCreatedBy.Value);
+        if (scopeCreatedBy is not null)
+            q = scopeCreatedBy.Count == 0 ? q.Where(_ => false) : q.Where(x => scopeCreatedBy.Contains(x.CreatedBy));
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.OrderDate).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(rows);

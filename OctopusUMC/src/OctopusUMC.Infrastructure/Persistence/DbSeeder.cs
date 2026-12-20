@@ -85,6 +85,12 @@ public static class DbSeeder
         // 每次启动补齐新增菜单，避免后续系统上线后管理员权限滞后。
         foreach (var menuId in context.Menus.Select(m => m.MenuId).ToList())
             EnsureRoleMenu(context, adminRole.RoleId, menuId);
+        // 岗位工作台只属于具体采购员/MC，不给集团管理员保留入口；避免误把他人岗位看板当管理总览。
+        var specialistWorkbenches = context.Menus
+            .Where(m => m.SystemCode == "mes" && (m.Path == "/buyer-workbench" || m.Path == "/mc-workbench"))
+            .Select(m => m.MenuId).ToList();
+        context.RoleMenus.RemoveRange(context.RoleMenus.Where(rm =>
+            rm.RoleId == adminRole.RoleId && specialistWorkbenches.Contains(rm.MenuId)));
 
         // ── 李四追加业务员角色（保留既有角色，避免破坏数据范围与权限测试）──
         var lisi = context.Users.FirstOrDefault(u => u.UserId == DemoCompanyProfile.SalesRepLiSiUserId)
@@ -92,13 +98,40 @@ public static class DbSeeder
         if (lisi != null)
         {
             EnsureUserRole(context, lisi.UserId, salesRole.RoleId);
-            // 业务员菜单：工作台 + 个人中心 + CRM/OMS/OA（销售日常），不授 FIN 记账/资金菜单
-            var salesCodes = new[] { "crm", "oms", "oa" };
-            var salesMenuIds = context.Menus
-                .Where(m => m.MenuId == 1 || m.MenuId == 10 ||
-                            (m.SystemCode != null && salesCodes.Contains(m.SystemCode)))
+            // 销售只拥有销售日常页面；不再把 CRM/OMS/OA 整系统所有页面和按钮全授给销售。
+            var salesSystemIds = context.Menus
+                .Where(m => m.SystemCode == "crm" || m.SystemCode == "oms" || m.SystemCode == "oa")
                 .Select(m => m.MenuId).ToList();
-            foreach (var menuId in salesMenuIds)
+            context.RoleMenus.RemoveRange(context.RoleMenus.Where(rm =>
+                rm.RoleId == salesRole.RoleId && salesSystemIds.Contains(rm.MenuId)));
+            context.SaveChanges();
+
+            var salesPaths = new HashSet<string>
+            {
+                "/home", "/customer", "/inquiry", "/quote", "/contract", "/sales-workbench",
+                "/orders", "/after-sales",
+                "/approval/pending", "/approval/mine", "/approval/apply",
+                "/flow/pending", "/flow/apply", "/flow/mine",
+                "/notice/list", "/contact", "/attendance/mine",
+                "/meeting/calendar", "/meeting/mine", "/profile",
+            };
+            var salesPages = context.Menus
+                .Where(m => m.MenuType == "C" &&
+                            (m.SystemCode == "crm" || m.SystemCode == "oms" || m.SystemCode == "oa") &&
+                            salesPaths.Contains(m.Path))
+                .Select(m => new { m.MenuId, m.ParentId, m.Path }).ToList();
+            var salesPageIds = salesPages.Select(x => x.MenuId).ToList();
+            var blockedSalesPermissions = new HashSet<string>
+            {
+                "oms:refund:approve", "oms:rule:manage", "oms:risk:manage", "oms:channel:manage",
+                "crm:payment:manage", "oa:template:edit", "oa:flow:design", "oa:user:role",
+                "oa:employee:manage", "oa:attendance:stats", "oa:attendance:rule", "oa:meeting:room",
+            };
+            var salesButtons = context.Menus
+                .Where(m => m.MenuType == "F" && salesPageIds.Contains(m.ParentId) &&
+                            !blockedSalesPermissions.Contains(m.Permission ?? ""))
+                .Select(m => m.MenuId).ToList();
+            foreach (var menuId in new long[] { 1, 10 }.Concat(salesPageIds).Concat(salesButtons))
                 EnsureRoleMenu(context, salesRole.RoleId, menuId);
         }
 
@@ -120,16 +153,40 @@ public static class DbSeeder
         EnsureUserRole(context, buyerUser.UserId, buyerRole.RoleId);
         EnsureUserRole(context, mcUser.UserId, mcRole.RoleId);
 
-        // 菜单：工作台 + 个人中心 + 全部 MES 菜单（工作台入口 / 询价 / 采购 / MRP 等）
-        var mesMenuIds = context.Menus
-            .Where(m => m.MenuId == 1 || m.MenuId == 10 ||
-                        (m.SystemCode != null && m.SystemCode == "mes"))
+        // 菜单按岗位最小授权：采购员只看采购工作台/采购页面，物控只看 MC/MRP/生产计划。
+        // 先清掉旧种子给这两个角色的“全部 MES 菜单”，再做增量补权，确保存量库纠偏。
+        var mesNonDirectoryIds = context.Menus
+            .Where(m => m.SystemCode == "mes" && m.MenuType != "M")
             .Select(m => m.MenuId).ToList();
-        foreach (var menuId in mesMenuIds)
+        foreach (var roleId in new[] { buyerRole.RoleId, mcRole.RoleId })
         {
-            EnsureRoleMenu(context, buyerRole.RoleId, menuId);
-            EnsureRoleMenu(context, mcRole.RoleId, menuId);
+            var oldMesPages = context.RoleMenus
+                .Where(rm => rm.RoleId == roleId && mesNonDirectoryIds.Contains(rm.MenuId)).ToList();
+            context.RoleMenus.RemoveRange(oldMesPages);
         }
+        context.SaveChanges();
+
+        var buyerPaths = new HashSet<string>
+        {
+            "/home", "/buyer-workbench", "/supplier", "/purchase", "/rfq",
+            "/tooling", "/iqc", "/supplier-scorecard",
+        };
+        var mcPaths = new HashSet<string>
+        {
+            "/home", "/mc-workbench", "/mrp", "/workorder", "/garment-schedule",
+            "/scheduling", "/garment-team", "/oee", "/purchase",
+        };
+        var mesPages = context.Menus.Where(m => m.SystemCode == "mes" && m.MenuType == "C")
+            .Select(m => new { m.MenuId, m.Path }).ToList();
+        foreach (var roleId in new[] { buyerRole.RoleId, mcRole.RoleId })
+        {
+            EnsureRoleMenu(context, roleId, 1);   // 工作台入口
+            EnsureRoleMenu(context, roleId, 10);  // 个人中心
+        }
+        foreach (var page in mesPages.Where(x => buyerPaths.Contains(x.Path)))
+            EnsureRoleMenu(context, buyerRole.RoleId, page.MenuId);
+        foreach (var page in mesPages.Where(x => mcPaths.Contains(x.Path)))
+            EnsureRoleMenu(context, mcRole.RoleId, page.MenuId);
 
         context.SaveChanges();
     }

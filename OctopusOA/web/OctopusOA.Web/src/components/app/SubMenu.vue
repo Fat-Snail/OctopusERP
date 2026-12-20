@@ -27,12 +27,16 @@ interface NavGroup {
 }
 
 const remoteNodes = ref<MenuNode[]>([])
+const menuSource = ref<'umc' | 'local' | 'anonymous' | 'unknown'>('unknown')
 
 onMounted(async () => {
   try {
-    remoteNodes.value = (await getMyMenus()).menus
+    const result = await getMyMenus()
+    remoteNodes.value = result.menus
+    menuSource.value = result.source
   } catch {
     remoteNodes.value = []
+    menuSource.value = 'local'
   }
 })
 
@@ -105,9 +109,9 @@ const groups = computed<NavGroup[]>(() => {
     },
   ]
 
-  const raw: NavGroup[] = remoteNodes.value.length
+  const raw: NavGroup[] = menuSource.value === 'umc'
     ? groupsFromRemote(remoteNodes.value, localGroups)
-    : localGroups
+    : menuSource.value === 'local' ? localGroups : []
 
   // 逐项按后端下发的权限过滤；整组为空则不显示。
   // 权限码与后端 [HasOaPermission] 一一对应，避免「前端藏了、后端没拦」。

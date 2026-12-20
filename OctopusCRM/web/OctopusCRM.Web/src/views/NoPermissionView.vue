@@ -8,15 +8,15 @@ const route = useRoute()
 const router = useRouter()
 
 const perm = computed(() => (route.query.perm as string) || '')
-const from = computed(() => (route.query.from as string) || '')
 
 function goHome() {
   router.push('/')
 }
 
 function goBack() {
-  if (from.value && from.value.startsWith('/')) router.push(from.value)
-  else router.back()
+  // from 是被拦截的目标地址；再 push 回去会二次命中守卫，看起来像按钮没反应。
+  if (window.history.length > 1) router.back()
+  else router.replace('/')
 }
 </script>
 

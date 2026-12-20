@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using OctopusCommon.Seeding;
 using OctopusCommon.Security;
+using OctopusCommon.Services;
 
 namespace OctopusOMS.Api.Services;
 
@@ -51,7 +52,7 @@ public static class OmsPermissions
 }
 
 /// <summary>OMS 权限解析（现阶段只看 UMC 平台角色）。</summary>
-public class OmsPermissionService(IHttpContextAccessor http)
+public class OmsPermissionService(IHttpContextAccessor http, UmcUserService? umc = null)
     : SystemPermissionService(http)
 {
     protected override IReadOnlyDictionary<string, string[]> PlatformRolePermissions
@@ -85,6 +86,31 @@ public class OmsPermissionService(IHttpContextAccessor http)
             return null;
         if (roles.Contains(DemoCompanyProfile.YiYouSalesRoleKey))
             return ReadUserId(principal);
+        return null;
+    }
+
+    /// <summary>
+    /// 服务端强制订单数据范围（CreatedBy 集合）。null=不限；空集合=无权限。
+    /// admin 不限；yiyi_sales 只本人；yiyi_admin 按 UMC 数据范围（本部门/下级部门用户）过滤。
+    /// 其它角色保持历史行为。UMC 不可用时对租户管理员 fail-closed 返回空集合。
+    /// </summary>
+    public async Task<IReadOnlyList<long>?> ScopedUserIdsAsync(CancellationToken ct = default)
+    {
+        var principal = http.HttpContext?.User;
+        if (principal?.Identity?.IsAuthenticated != true) return null;
+        var roles = principal.FindAll("role").Select(c => c.Value)
+            .Concat(principal.FindAll(ClaimTypes.Role).Select(c => c.Value))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var userId = ReadUserId(principal);
+        if (userId is null) return Array.Empty<long>();
+        if (roles.Contains("admin")) return null;
+        if (roles.Contains(DemoCompanyProfile.YiYouSalesRoleKey)) return new[] { userId.Value };
+        if (roles.Contains(DemoCompanyProfile.YiYouAdminRoleKey))
+        {
+            var scope = umc is null ? null : await umc.GetScopedUserIdsAsync(userId.Value, ct);
+            if (scope is null) return Array.Empty<long>();
+            return scope.All ? null : scope.UserIds.ToList();
+        }
         return null;
     }
 }

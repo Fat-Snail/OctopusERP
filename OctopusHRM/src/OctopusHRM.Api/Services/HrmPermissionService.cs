@@ -24,6 +24,11 @@ public static class HrmPermissions
 {
     public const string All = SystemPermissionService.Wildcard;
 
+    public const string HomeView = "hrm:home:view";
+    public const string EmployeeView = "hrm:employee:view";
+    public const string PayrollView = "hrm:payroll:view";
+    public const string LeaveKpiView = "hrm:leave-kpi:view";
+
     public const string EmployeeManage = "hrm:employee:manage";
     public const string LeaveAdjust = "hrm:leave:adjust";
     public const string KpiManage = "hrm:kpi:manage";

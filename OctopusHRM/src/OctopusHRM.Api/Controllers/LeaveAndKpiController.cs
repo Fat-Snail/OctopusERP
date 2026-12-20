@@ -13,6 +13,7 @@ namespace OctopusHRM.Api.Controllers;
 public class LeaveController(LeaveBalanceService svc) : ControllerBase
 {
     [HttpGet("balance/{employeeId:long}")]
+    [RequirePermission(HrmPermissions.LeaveKpiView)]
     public async Task<IActionResult> GetBalance(long employeeId, [FromQuery] int? year)
     {
         var data = await svc.GetByEmployeeAsync(employeeId, year);
@@ -47,6 +48,7 @@ public class LeaveController(LeaveBalanceService svc) : ControllerBase
 public class KpiController(KpiService svc) : ControllerBase
 {
     [HttpGet("{employeeId:long}")]
+    [RequirePermission(HrmPermissions.LeaveKpiView)]
     public async Task<IActionResult> List(long employeeId)
     {
         var data = await svc.GetByEmployeeAsync(employeeId);

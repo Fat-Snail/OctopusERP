@@ -91,6 +91,11 @@ builder.Services.AddScoped<SalesWorkbenchService>();
 builder.Services.AddScoped<PortalIdentityService>();
 builder.Services.AddScoped<CrmOutboxService>();
 builder.Services.AddHostedService<CrmOutboxWorker>();
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcUserService>>(),
+    "CRM"));
 
 builder.Services.AddHttpClient();
 // MENU_UPGRADE_PLAN P2：UMC 下发菜单（失败回退本地，不锁死用户）

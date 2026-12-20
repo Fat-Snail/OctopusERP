@@ -32,6 +32,8 @@ public class MesTestFactory : WebApplicationFactory<Program>
         builder.UseSetting("Plm:RetryWorkerEnabled", "false");
         // 测试不真推外部系统：PLM 商品详情链路显式置空，验证降级行为
         builder.UseSetting("Webhooks:PlmBaseUrl", "");
+        // 工作台三单匹配降级测试不应依赖本机 FIN 是否恰好运行。
+        builder.UseSetting("Webhooks:FinBaseUrl", "");
         builder.UseSetting("Outbox:WorkerEnabled", "false");
         builder.ConfigureServices(services =>
         {

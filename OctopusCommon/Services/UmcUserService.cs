@@ -26,6 +26,9 @@ public sealed record UmcEffectivePolicy(
     bool CanViewSensitive,
     string FieldsMode);
 
+public sealed record UmcScopedUsers(
+    long UserId, bool All, List<long> UserIds, int Scope = 0, List<long>? DeptIds = null);
+
 /// <summary>
 /// 各子系统共用的 UMC 用户查询客户端（ADR-010：UMC 是唯一用户主数据源）。
 ///
@@ -188,6 +191,34 @@ public sealed class UmcUserService
         {
             CrossSystemStatus.Record(_source, "UMC", ex.Message, DateTimeOffset.UtcNow);
             _logger.LogWarning(ex, "[CrossSystem] UMC 策略不可达，降级为本地只读诊断");
+            return null;
+        }
+    }
+
+    /// <summary>UMC 数据范围对应的可见用户集合；All=true 表示管理员无限制，失败返回 null。</summary>
+    public async Task<UmcScopedUsers?> GetScopedUserIdsAsync(long userId, CancellationToken ct = default)
+    {
+        if (userId <= 0) return null;
+        var secret = _config[InternalApiSecret.ConfigKey];
+        if (string.IsNullOrWhiteSpace(secret)) return null;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, BaseUrl + "/api/internal/users/scoped-user-ids")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { userId }), Encoding.UTF8, "application/json"),
+            };
+            req.Headers.Add("X-Internal-Secret", secret);
+            using var client = _factory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(3);
+            using var resp = await client.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            var wrapper = JsonSerializer.Deserialize<Wrapper<UmcScopedUsers>>(
+                await resp.Content.ReadAsStringAsync(ct), JsonOpts);
+            return wrapper is { Code: 200, Data: not null } ? wrapper.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[CrossSystem] UMC 数据范围用户集合不可达");
             return null;
         }
     }

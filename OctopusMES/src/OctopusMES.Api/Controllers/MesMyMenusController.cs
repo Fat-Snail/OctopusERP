@@ -31,9 +31,10 @@ public class MesMyMenusController(
             return Ok(new { code = 200, msg = "ok", data = new { source = "umc", menus = cached } });
 
         var fromUmc = await menus.GetMyMenusAsync(SystemCode, userId, ct);
-        if (fromUmc is not null && fromUmc.Count > 0)
+        if (fromUmc is not null)
         {
-            menuCache.Set(SystemCode, userId, fromUmc, CacheTtl);
+            // 空菜单同样来自 UMC 的角色授权结果，不能被前端误当作“服务不可达”而回退本地全量菜单。
+            if (fromUmc.Count > 0) menuCache.Set(SystemCode, userId, fromUmc, CacheTtl);
             return Ok(new { code = 200, msg = "ok", data = new { source = "umc", menus = fromUmc } });
         }
 

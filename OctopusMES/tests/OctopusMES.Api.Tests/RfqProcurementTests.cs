@@ -532,6 +532,23 @@ public class RfqProcurementTests : IClassFixture<MesTestFactory>
         data.GetProperty("overdueMilestones").ValueKind.Should().Be(JsonValueKind.Array);
     }
 
+    [Fact]
+    public async Task Workbench_IsProtectedByRoleSpecificViewPermissions()
+    {
+        (await _client.SendAsync(Req(HttpMethod.Get, "/api/buyer-workbench", role: "common"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await _client.SendAsync(Req(HttpMethod.Get, "/api/mc-workbench", role: "common"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await _client.SendAsync(Req(HttpMethod.Get, "/api/buyer-workbench", role: "editor,yiyi_sales", userId: "3"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden, "销售李四不能进入采购工作台");
+        (await _client.SendAsync(Req(HttpMethod.Get, "/api/mc-workbench", role: "editor,yiyi_sales", userId: "3"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden, "销售李四不能进入 MC 物控看板");
+        (await _client.SendAsync(Req(HttpMethod.Get, "/api/mc-workbench", role: "yiyi_buyer", userId: "511"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden, "采购员不能看物控看板");
+        (await _client.SendAsync(Req(HttpMethod.Get, "/api/buyer-workbench", role: "yiyi_mc", userId: "512"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden, "物控不能看采购员看板");
+    }
+
     // ── 10. 采购员 / 物控角色权限边界 ────────────────────────────────────────
 
     [Fact]

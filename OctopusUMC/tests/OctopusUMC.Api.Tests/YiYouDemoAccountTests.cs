@@ -117,6 +117,97 @@ public class YiYouDemoAccountTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task MenuScope_SeparatesBuyerMcAndSales_AndIncludesMrpForPlannerOnly()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var menus = scope.ServiceProvider.GetRequiredService<MenuScopeService>();
+        var buyer = (await menus.ResolveAsync("mes", DemoCompanyProfile.BuyerLiMeiUserId, false))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        buyer.Should().Contain("/buyer-workbench");
+        buyer.Should().Contain("/rfq");
+        buyer.Should().NotContain("/mc-workbench");
+        buyer.Should().NotContain("/mrp");
+        var mc = (await menus.ResolveAsync("mes", DemoCompanyProfile.McHuangJianweiUserId, false))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        mc.Should().Contain("/mc-workbench");
+        mc.Should().Contain("/mrp");
+        mc.Should().NotContain("/buyer-workbench");
+        mc.Should().NotContain("/rfq");
+        var lisi = (await menus.ResolveAsync("mes", DemoCompanyProfile.SalesRepLiSiUserId, false))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        lisi.Should().BeEmpty("销售角色的 RoleMenu 没有 MES 页面，不得被本地全量菜单兜底");
+        var yiYouAdmin = (await menus.ResolveAsync("mes", DemoCompanyProfile.YiYouAdminUserId, false))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        yiYouAdmin.Should().NotContain("/buyer-workbench");
+        yiYouAdmin.Should().NotContain("/mc-workbench");
+        var admin = (await menus.ResolveAsync("mes", 1, true))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        admin.Should().Contain("/mrp");
+    }
+
+    [Fact]
+    public async Task SalesRole_IsLimitedToSalesPages_AndHasNoPolicyOrAdminPermissions()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var menus = scope.ServiceProvider.GetRequiredService<MenuScopeService>();
+
+        var salesOms = (await menus.ResolveAsync("oms", DemoCompanyProfile.SalesRepLiSiUserId, false))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        salesOms.Should().Contain(["/orders", "/after-sales"]);
+        salesOms.Should().NotContain(["/order-rules", "/risk", "/inventory", "/channels"]);
+        var salesCrm = (await menus.ResolveAsync("crm", DemoCompanyProfile.SalesRepLiSiUserId, false))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        salesCrm.Should().Contain(["/customer", "/quote", "/contract", "/sales-workbench"]);
+        salesCrm.Should().NotContain(["/follow-up-log", "/pricing/rules", "/bi"]);
+        var salesOa = (await menus.ResolveAsync("oa", DemoCompanyProfile.SalesRepLiSiUserId, false))
+            .Where(m => m.MenuType == "C").Select(m => m.Path).ToList();
+        salesOa.Should().Contain(["/approval/mine", "/approval/apply"]);
+        salesOa.Should().NotContain(["/employee/list", "/admin/user", "/approval/template", "/attendance/rule"]);
+
+        var salesRole = await db.Roles.SingleAsync(r => r.RoleKey == DemoCompanyProfile.YiYouSalesRoleKey);
+        var salesPerms = await (from rm in db.RoleMenus
+                                join m in db.Menus on rm.MenuId equals m.MenuId
+                                where rm.RoleId == salesRole.RoleId && m.MenuType == "F"
+                                select m.Permission).ToListAsync();
+        salesPerms.Should().NotContain(["oms:rule:manage", "oms:risk:manage", "oms:refund:approve",
+            "crm:payment:manage", "oa:user:role", "oa:approval:all", "oa:employee:manage"]);
+
+        var buyerRole = await db.Roles.SingleAsync(r => r.RoleKey == DemoCompanyProfile.YiYouBuyerRoleKey);
+        var mcRole = await db.Roles.SingleAsync(r => r.RoleKey == DemoCompanyProfile.YiYouMcRoleKey);
+        var leftoverMesButtons = await (from rm in db.RoleMenus
+                                       join m in db.Menus on rm.MenuId equals m.MenuId
+                                       where (rm.RoleId == buyerRole.RoleId || rm.RoleId == mcRole.RoleId) &&
+                                             m.SystemCode == "mes" && m.MenuType == "F"
+                                       select m.Permission).ToListAsync();
+        leftoverMesButtons.Should().BeEmpty("采购/MC 的 MES 按钮权限已由代码内岗位权限表收口，不能再被 UMC 旧授予放大");
+    }
+
+    [Fact]
+    public async Task HrmPages_HaveViewPermissions_AndAreNotGivenToOrdinaryMembers()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var menus = scope.ServiceProvider.GetRequiredService<MenuScopeService>();
+
+        var hrmPages = await db.Menus.Where(m => m.SystemCode == "hrm" && m.MenuType == "C").ToListAsync();
+        hrmPages.Should().ContainSingle(x => x.Path == "/home" && x.Permission == "hrm:home:view");
+        hrmPages.Should().ContainSingle(x => x.Path == "/employees" && x.Permission == "hrm:employee:view");
+        hrmPages.Should().ContainSingle(x => x.Path == "/payroll" && x.Permission == "hrm:payroll:view");
+        hrmPages.Should().ContainSingle(x => x.Path == "/leave-kpi" && x.Permission == "hrm:leave-kpi:view");
+
+        (await menus.ResolveAsync("hrm", DemoCompanyProfile.SalesRepLiSiUserId, false))
+            .Where(m => m.MenuType == "C").Should().BeEmpty("普通销售没有任何 HRM 页面授权");
+        var yiYouAdmin = await menus.ResolveAsync("hrm", DemoCompanyProfile.YiYouAdminUserId, false);
+        yiYouAdmin.Where(m => m.MenuType == "C").Select(m => m.Path)
+            .Should().Contain(["/home", "/employees", "/payroll", "/leave-kpi"]);
+        UserPermissionResolver.Resolve(db, DemoCompanyProfile.YiYouAdminUserId)
+            .Should().Contain(["hrm:home:view", "hrm:employee:view", "hrm:payroll:view", "hrm:leave-kpi:view"]);
+        UserPermissionResolver.Resolve(db, DemoCompanyProfile.SalesRepLiSiUserId)
+            .Should().NotContain("hrm:home:view");
+    }
+
+    [Fact]
     public async Task BuyerLiMei_And_McHuangJianwei_Exist_WithRoleDeptAndLogin()
     {
         using var scope = _factory.Services.CreateScope();
@@ -157,7 +248,7 @@ public class YiYouDemoAccountTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task BuyerAndMc_Roles_AreGrantedMesMenusIncludingWorkbenches()
+    public async Task BuyerAndMc_Roles_AreGrantedOnlyTheirWorkbenches()
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -165,24 +256,24 @@ public class YiYouDemoAccountTests : IClassFixture<TestWebApplicationFactory>
         var mesMenuIds = await db.Menus.Where(m => m.SystemCode == "mes").Select(m => m.MenuId).ToListAsync();
         mesMenuIds.Should().NotBeEmpty();
 
-        var expectedPaths = new[]
-        {
-            "/buyer-workbench", "/mc-workbench", "/rfq", "/tooling", "/iqc", "/supplier-scorecard",
-        };
-        var pathToId = await db.Menus.Where(m => expectedPaths.Contains(m.Path))
+        var pathToId = await db.Menus.Where(m => m.SystemCode == "mes" && m.MenuType == "C")
             .ToDictionaryAsync(m => m.Path, m => m.MenuId);
-        pathToId.Keys.Should().Contain(expectedPaths, "6 个 YE-34 菜单应由 BusinessMenuSeeder 登记");
-
-        foreach (var roleKey in new[] { DemoCompanyProfile.YiYouBuyerRoleKey, DemoCompanyProfile.YiYouMcRoleKey })
-        {
-            var role = await db.Roles.SingleAsync(r => r.RoleKey == roleKey);
-            var granted = await db.RoleMenus.Where(rm => rm.RoleId == role.RoleId)
-                .Select(rm => rm.MenuId).ToListAsync();
-            granted.Should().Contain(1, "工作台入口 menuId=1");
-            granted.Should().Contain(10, "个人中心 menuId=10");
-            granted.Should().Contain(mesMenuIds, "应授全部 MES 菜单（含工作台/询价/采购/模具/IQC/绩效）");
-            granted.Should().Contain(pathToId.Values, "应涵盖两个工作台与询价/模具/IQC/绩效页面");
-        }
+        var buyer = await db.Roles.SingleAsync(r => r.RoleKey == DemoCompanyProfile.YiYouBuyerRoleKey);
+        var buyerGranted = await db.RoleMenus.Where(rm => rm.RoleId == buyer.RoleId)
+            .Select(rm => rm.MenuId).ToListAsync();
+        buyerGranted.Should().Contain(1).And.Contain(10);
+        buyerGranted.Should().Contain(pathToId["/buyer-workbench"]);
+        buyerGranted.Should().Contain(pathToId["/rfq"]);
+        buyerGranted.Should().NotContain(pathToId["/mc-workbench"]);
+        buyerGranted.Should().NotContain(pathToId["/mrp"]);
+        var mc = await db.Roles.SingleAsync(r => r.RoleKey == DemoCompanyProfile.YiYouMcRoleKey);
+        var mcGranted = await db.RoleMenus.Where(rm => rm.RoleId == mc.RoleId)
+            .Select(rm => rm.MenuId).ToListAsync();
+        mcGranted.Should().Contain(1).And.Contain(10);
+        mcGranted.Should().Contain(pathToId["/mc-workbench"]);
+        mcGranted.Should().Contain(pathToId["/mrp"]);
+        mcGranted.Should().NotContain(pathToId["/buyer-workbench"]);
+        mcGranted.Should().NotContain(pathToId["/rfq"]);
     }
 
     [Fact]

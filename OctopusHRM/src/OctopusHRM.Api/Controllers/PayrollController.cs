@@ -14,6 +14,7 @@ public class PayrollController(PayrollService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
+    [RequirePermission(HrmPermissions.PayrollView)]
     public async Task<IActionResult> List()
     {
         var data = await svc.GetRunsAsync();
@@ -21,6 +22,7 @@ public class PayrollController(PayrollService svc) : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission(HrmPermissions.PayrollView)]
     public async Task<IActionResult> GetRun(long id)
     {
         var data = await svc.GetRunAsync(id);

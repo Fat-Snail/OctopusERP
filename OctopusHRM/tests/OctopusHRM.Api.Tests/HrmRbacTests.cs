@@ -56,6 +56,32 @@ public class HrmRbacTests : IClassFixture<HrmTestFactory>
         }
     }
 
+    [Theory]
+    [InlineData("/api/employee")]
+    [InlineData("/api/employee/1")]
+    [InlineData("/api/payroll")]
+    [InlineData("/api/payroll/1")]
+    [InlineData("/api/leave/balance/2")]
+    [InlineData("/api/kpi/2")]
+    public async Task NonAdmin_Read_IsDenied(string url)
+    {
+        foreach (var role in new[] { "common", "editor" })
+        {
+            var resp = await _client.SendAsync(Req(HttpMethod.Get, url, role: role));
+            resp.StatusCode.Should().Be(HttpStatusCode.Forbidden,
+                $"{role} 没有 HRM 页面授权，不能直接输 URL 或调读接口拿到员工/薪资数据");
+        }
+    }
+
+    [Fact]
+    public async Task UmcPageViewPermission_AllowsEmployeeRead()
+    {
+        var req = Req(HttpMethod.Get, "/api/employee", role: "common", userId: "510");
+        req.Headers.Add("X-Test-Permission", HrmPermissions.EmployeeView);
+        var resp = await _client.SendAsync(req);
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task KpiSubmit_StaysOpenToReviewers()
     {

@@ -160,6 +160,17 @@ public class OmsRbacTests : IClassFixture<OmsTestFactory>
         json.GetProperty("data").GetProperty("canViewSensitive").GetBoolean().Should().BeTrue();
     }
 
+    [Fact]
+    public async Task MyPerms_UsesUnion_UmcPermissionClaim_ForRulesPage()
+    {
+        var req = Req(HttpMethod.Get, "/api/oms/my-perms", role: "common", userId: "510");
+        req.Headers.Add("X-Test-Permission", "oms:rule:manage");
+        var resp = await _client.SendAsync(req);
+        using var json = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("data").EnumerateArray().Select(x => x.GetString())
+            .Should().Contain("oms:rule:manage", "权限来源 union 必须让 UMC 菜单按钮权限生效");
+    }
+
     private sealed class FakeAccessor : Microsoft.AspNetCore.Http.IHttpContextAccessor
     {
         public Microsoft.AspNetCore.Http.HttpContext? HttpContext { get; set; }

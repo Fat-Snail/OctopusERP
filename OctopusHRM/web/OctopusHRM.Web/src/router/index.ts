@@ -11,25 +11,25 @@ const routes: RouteRecordRaw[] = [
         path: 'home',
         name: 'Home',
         component: () => import('@/views/HomeView.vue'),
-        meta: { title: '人力概览' }
+        meta: { title: '人力概览', perm: 'hrm:home:view' }
       },
       {
         path: 'employees',
         name: 'Employees',
         component: () => import('@/views/EmployeesView.vue'),
-        meta: { title: '员工档案' }
+        meta: { title: '员工档案', perm: 'hrm:employee:view' }
       },
       {
         path: 'payroll',
         name: 'Payroll',
         component: () => import('@/views/PayrollView.vue'),
-        meta: { title: '薪资核算' }
+        meta: { title: '薪资核算', perm: 'hrm:payroll:view' }
       },
       {
         path: 'leave-kpi',
         name: 'LeaveKpi',
         component: () => import('@/views/LeaveKpiView.vue'),
-        meta: { title: '假期与绩效' }
+        meta: { title: '假期与绩效', perm: 'hrm:leave-kpi:view' }
       },
     ]
   },

@@ -36,6 +36,7 @@ export interface MenuNode {
   menuType: 'M' | 'C' | 'F'
   path: string
   orderNum: number
+  permission?: string | null
 }
 
 export interface MyMenus {

@@ -131,6 +131,35 @@ public class InternalUserController(
         });
     }
 
+    /// <summary>按 UMC DataScope 返回该用户可见的用户 ID 集合，供下游数据范围过滤。</summary>
+    [HttpPost("scoped-user-ids")]
+    public async Task<ApiResponse<InternalScopedUsersDto>> GetScopedUserIds(
+        [FromBody] InternalEffectivePolicyRequest req, CancellationToken ct)
+    {
+        if (SharedSecret is null)
+            return ApiResponse<InternalScopedUsersDto>.Fail(NotConfigured, 401);
+        if (!Authorized())
+            return ApiResponse<InternalScopedUsersDto>.Fail("无权访问", 401);
+        if (req is null || req.UserId <= 0)
+            return ApiResponse<InternalScopedUsersDto>.Fail("用户 ID 无效", 400);
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == req.UserId, ct);
+        if (user is null)
+            return ApiResponse<InternalScopedUsersDto>.Fail("用户不存在", 404);
+
+        var principal = await BuildPrincipalAsync(user, ct);
+        var resolved = await dataScope.ResolveAsync(principal, ct);
+        var userIds = await dataScope.GetScopedUserIdsAsync(principal, ct);
+        return ApiResponse<InternalScopedUsersDto>.Success(new InternalScopedUsersDto
+        {
+            UserId = user.UserId,
+            All = userIds is null,
+            Scope = resolved.Scope,
+            DeptIds = resolved.DeptIds.OrderBy(x => x).ToList(),
+            UserIds = userIds?.OrderBy(x => x).ToList() ?? new(),
+        });
+    }
+
     /// <summary>按 UMC 现行规则重建用户 principal，权限 claim 与登录/Token 派生保持一致。</summary>
     private async Task<ClaimsPrincipal> BuildPrincipalAsync(User user, CancellationToken ct)
     {

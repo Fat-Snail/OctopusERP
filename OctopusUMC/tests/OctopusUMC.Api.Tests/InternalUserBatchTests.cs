@@ -208,6 +208,25 @@ public class InternalUserBatchTests : IClassFixture<InternalUserApiFactory>
         response.Data.FieldsMode.Should().Be("masked");
     }
 
+    [Fact]
+    public async Task ScopedUserIds_TenantAdmin_IsLimitedToOwnDepartmentTree()
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/internal/users/scoped-user-ids")
+        {
+            Content = JsonContent.Create(new { userId = 510L }),
+        };
+        req.Headers.Add("X-Internal-Secret", Secret);
+        var resp = await _client.SendAsync(req);
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await resp.Content.ReadAsStringAsync();
+        var parsed = JsonSerializer.Deserialize<ApiResponse<InternalScopedUsersDto>>(body, JsonOpts)!;
+        parsed.Code.Should().Be(200, parsed.Msg);
+        parsed.Data!.All.Should().BeFalse();
+        parsed.Data.UserIds.Should().Contain([510L, 511L, 512L]);
+        parsed.Data.UserIds.Should().NotContain(1L, "其他公司的管理员不属于易尤集团范围");
+        parsed.Data.UserIds.Should().NotContain(3L, "李四没有易尤部门归属，不能仅凭业务员角色进入租户可见用户集合");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("not-the-right-secret")]

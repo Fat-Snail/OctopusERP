@@ -13,6 +13,7 @@ namespace OctopusHRM.Api.Controllers;
 public class EmployeeController(EmployeeService svc) : ControllerBase
 {
     [HttpGet]
+    [RequirePermission(HrmPermissions.EmployeeView)]
     public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] string? keyword)
     {
         var data = await svc.GetListAsync(status, keyword);
@@ -20,6 +21,7 @@ public class EmployeeController(EmployeeService svc) : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission(HrmPermissions.EmployeeView)]
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);

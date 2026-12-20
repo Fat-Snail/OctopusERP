@@ -16,8 +16,8 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
-    /// <summary>服务端强制的数据范围：业务员仅本人，admin/租户管理员为 null（全量）。</summary>
-    private long? ScopeCreatedBy => perm.ScopedUserId();
+    /// <summary>服务端强制的订单创建人范围；null 表示不限，空集合表示无可见订单。</summary>
+    private Task<IReadOnlyList<long>?> ScopeAsync() => perm.ScopedUserIdsAsync();
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] long? shopId, [FromQuery] string? status,
@@ -27,7 +27,7 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {
         var (rows, total) = await svc.GetListAsync(shopId, status, pageNum, pageSize,
-            keyword, channelId, dateFrom, dateTo, orderType, createdBy, ScopeCreatedBy);
+            keyword, channelId, dateFrom, dateTo, orderType, createdBy, await ScopeAsync());
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 
@@ -35,24 +35,24 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
     public async Task<IActionResult> GetById(long id)
     {
         var data = await svc.GetByIdAsync(id);
-        if (data == null || !InScope(data)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        if (data == null || !InScope(data, await ScopeAsync())) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
         return Ok(new { code = 200, msg = "ok", data });
     }
 
     /// <summary>越权判定：有数据范围时只允许本人订单，防业务员凭 ID 探测/操作他人订单。</summary>
-    private bool InScope(OmsOrder order)
+    private static bool InScope(OmsOrder order, IReadOnlyList<long>? scope)
     {
-        var scope = ScopeCreatedBy;
-        return !scope.HasValue || order.CreatedBy == scope.Value;
+        return scope is null || scope.Contains(order.CreatedBy);
     }
 
     /// <summary>写操作前置校验：订单不存在或超出本人数据范围时返回 404。</summary>
     private async Task<bool> CanOperateAsync(long id)
     {
-        var scope = ScopeCreatedBy;
-        if (!scope.HasValue) return true; // admin/租户管理员全量，省一次查询
+        var scope = await ScopeAsync();
+        if (scope is null) return true; // 全局管理员全量，省一次查询
+        if (scope.Count == 0) return false;
         var order = await svc.GetByIdAsync(id);
-        return order is not null && order.CreatedBy == scope.Value;
+        return order is not null && scope.Contains(order.CreatedBy);
     }
 
     /// <summary>
@@ -63,7 +63,7 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
     public async Task<IActionResult> GetFulfillment(long id)
     {
         var order = await svc.GetByIdAsync(id);
-        if (order is null || !InScope(order)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        if (order is null || !InScope(order, await ScopeAsync())) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
 
         var links = new List<RelatedLink>();
         if (order.WmsOutboundOrderId.HasValue)
@@ -96,7 +96,7 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
     public async Task<IActionResult> GetFulfillmentDetail(long id)
     {
         var order = await svc.GetByIdAsync(id);
-        if (order is null || !InScope(order)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        if (order is null || !InScope(order, await ScopeAsync())) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
 
         var detail = await enrichment.BuildAsync(order, HttpContext.RequestAborted);
         return Ok(new { code = 200, msg = "ok", data = new { fulfillment = new

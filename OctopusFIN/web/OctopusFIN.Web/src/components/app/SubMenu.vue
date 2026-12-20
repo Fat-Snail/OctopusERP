@@ -10,13 +10,17 @@ const router = useRouter()
 const permsStore = useFinPermsStore()
 
 const remoteNodes = ref<MenuNode[]>([])
+const menuSource = ref<'umc' | 'local' | 'anonymous' | 'unknown'>('unknown')
 
 onMounted(async () => {
   permsStore.fetchPerms()
   try {
-    remoteNodes.value = (await getMyMenus()).menus
+    const result = await getMyMenus()
+    remoteNodes.value = result.menus
+    menuSource.value = result.source
   } catch {
     remoteNodes.value = []
+    menuSource.value = 'local'
   }
 })
 
@@ -74,7 +78,8 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
 // 逐项按后端下发的权限过滤；整组为空则不显示。
 // 权限码与控制器 [RequirePermission] 一一对应，避免「前端藏了、后端没拦」。
 const groups = computed(() =>
-  (remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups)
+  (menuSource.value === 'umc' ? groupsFromRemote(remoteNodes.value)
+    : menuSource.value === 'local' ? localGroups : [])
     .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
     .filter(g => g.items.length > 0),
 )

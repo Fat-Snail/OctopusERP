@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OctopusCommon.Security;
 using OctopusMES.Api.Services;
 
 namespace OctopusMES.Api.Controllers;
@@ -15,6 +16,7 @@ public class WorkbenchController(WorkbenchService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet("api/buyer-workbench")]
+    [RequirePermission(MesPermissions.BuyerWorkbenchView)]
     public async Task<IActionResult> Buyer(CancellationToken ct)
     {
         var scopeAll = User.IsInRole("admin") || User.IsInRole("yiyi_admin");
@@ -23,6 +25,7 @@ public class WorkbenchController(WorkbenchService svc) : ControllerBase
     }
 
     [HttpGet("api/mc-workbench")]
+    [RequirePermission(MesPermissions.McWorkbenchView)]
     public async Task<IActionResult> Mc(CancellationToken ct)
     {
         var data = await svc.McAsync(ct);

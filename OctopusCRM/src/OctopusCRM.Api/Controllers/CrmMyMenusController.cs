@@ -31,7 +31,7 @@ public class CrmMyMenusController(
             return Ok(new { code = 200, msg = "ok", data = new { source = "umc", menus = cached } });
 
         var fromUmc = await menus.GetMyMenusAsync(SystemCode, userId, ct);
-        if (fromUmc is not null && fromUmc.Count > 0)
+        if (fromUmc is not null)
         {
             menuCache.Set(SystemCode, userId, fromUmc, CacheTtl);
             return Ok(new { code = 200, msg = "ok", data = new { source = "umc", menus = fromUmc } });

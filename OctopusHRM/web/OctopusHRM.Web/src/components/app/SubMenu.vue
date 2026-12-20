@@ -44,7 +44,8 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
 }
 
 function visibleGroups(): NavGroup[] {
-  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  const raw = menuSource.value === 'umc' ? groupsFromRemote(remoteNodes.value)
+    : menuSource.value === 'local' ? localGroups : []
   return raw
     .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
     .filter(g => g.items.length > 0)
@@ -53,13 +54,13 @@ function visibleGroups(): NavGroup[] {
 const groups = computed<NavGroup[]>(visibleGroups)
 
 const localGroups: NavGroup[] = [
-  { group: '总览', items: [{ label: '人力概览', path: '/home' }] },
-  { group: '组织', items: [{ label: '员工档案', path: '/employees' }] },
+  { group: '总览', items: [{ label: '人力概览', path: '/home', perm: 'hrm:home:view' }] },
+  { group: '组织', items: [{ label: '员工档案', path: '/employees', perm: 'hrm:employee:view' }] },
   {
     group: '薪酬绩效',
     items: [
-      { label: '薪资核算', path: '/payroll' },
-      { label: '假期与绩效', path: '/leave-kpi' },
+      { label: '薪资核算', path: '/payroll', perm: 'hrm:payroll:view' },
+      { label: '假期与绩效', path: '/leave-kpi', perm: 'hrm:leave-kpi:view' },
     ],
   },
 ]

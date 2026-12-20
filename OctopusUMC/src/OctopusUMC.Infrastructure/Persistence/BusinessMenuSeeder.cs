@@ -236,6 +236,29 @@ public static class BusinessMenuSeeder
         }
 
         EnsureIncrementalMenus(context);
+        EnsureHrmPagePermissions(context);
+    }
+
+    /// <summary>
+    /// HRM 页面权限：UMC 菜单只授给 admin / yiyi_admin，但此前 C 菜单没有权限码，
+    /// 导致 HRM 路由没有 meta.perm、读接口也全员开放。这里为 C 菜单补页面查看码，
+    /// 页面授权与 my-perms/token claims 使用同一来源。
+    /// </summary>
+    private static void EnsureHrmPagePermissions(ApplicationDbContext context)
+    {
+        var pagePermissions = new Dictionary<string, string>
+        {
+            ["/home"] = "hrm:home:view",
+            ["/employees"] = "hrm:employee:view",
+            ["/payroll"] = "hrm:payroll:view",
+            ["/leave-kpi"] = "hrm:leave-kpi:view",
+        };
+        var pages = context.Menus
+            .Where(m => m.SystemCode == "hrm" && m.MenuType == "C").ToList();
+        foreach (var page in pages)
+            if (pagePermissions.TryGetValue(page.Path, out var permission) && page.Permission != permission)
+                page.Permission = permission;
+        context.SaveChanges();
     }
 
     /// <summary>
@@ -257,6 +280,7 @@ public static class BusinessMenuSeeder
             ("mes", 40000, 41013, "采购", "模具台账", "/tooling"),
             ("mes", 40000, 41014, "采购", "来料检验", "/iqc"),
             ("mes", 40000, 41015, "采购", "供应商绩效", "/supplier-scorecard"),
+            ("mes", 40000, 41009, "生产", "MRP 物料需求计划", "/mrp"),
         };
         var admin = context.Roles.FirstOrDefault(r => r.RoleKey == "admin");
         foreach (var item in incremental)

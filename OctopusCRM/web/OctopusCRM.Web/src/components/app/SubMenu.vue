@@ -50,7 +50,8 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
 }
 
 function visibleGroups(): NavGroup[] {
-  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  const raw = menuSource.value === 'umc' ? groupsFromRemote(remoteNodes.value)
+    : menuSource.value === 'local' ? localGroups : []
   return raw
     .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
     .filter(g => g.items.length > 0)

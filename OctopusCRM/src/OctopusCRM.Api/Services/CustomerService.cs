@@ -129,7 +129,15 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
 
     private IQueryable<CrmCustomer> VisibleQuery()
     {
-        if (scope.IsAdmin) return db.Customers.AsQueryable();
+        if (scope.IsGlobalAdmin) return db.Customers.AsQueryable();
+        if (scope.IsTenantAdmin)
+        {
+            var deptIds = scope.TenantDeptIds;
+            var userIds = scope.TenantUserIds;
+            return db.Customers.Where(x =>
+                (x.OwnerDeptId.HasValue && deptIds.Contains(x.OwnerDeptId.Value)) ||
+                (x.OwnerUserId.HasValue && userIds.Contains(x.OwnerUserId.Value)));
+        }
         var me = scope.CurrentUserId;
         return db.Customers.AsQueryable().Where(x =>
             x.OwnerUserId == null || x.OwnerUserId == me ||
@@ -138,7 +146,15 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
 
     private IQueryable<CrmCustomer> ManageableQuery()
     {
-        if (scope.IsAdmin) return db.Customers.AsQueryable();
+        if (scope.IsGlobalAdmin) return db.Customers.AsQueryable();
+        if (scope.IsTenantAdmin)
+        {
+            var deptIds = scope.TenantDeptIds;
+            var userIds = scope.TenantUserIds;
+            return db.Customers.Where(x =>
+                (x.OwnerDeptId.HasValue && deptIds.Contains(x.OwnerDeptId.Value)) ||
+                (x.OwnerUserId.HasValue && userIds.Contains(x.OwnerUserId.Value)));
+        }
         return db.Customers.AsQueryable().Where(x => x.OwnerUserId == scope.CurrentUserId);
     }
 
@@ -613,6 +629,15 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
                 from c in gj.DefaultIfEmpty()
                 select new { f, c };
 
+        if (scope.IsTenantAdmin)
+        {
+            var deptIds = scope.TenantDeptIds;
+            var userIds = scope.TenantUserIds;
+            q = q.Where(x => x.c != null &&
+                ((x.c.OwnerDeptId.HasValue && deptIds.Contains(x.c.OwnerDeptId.Value)) ||
+                 (x.c.OwnerUserId.HasValue && userIds.Contains(x.c.OwnerUserId.Value))));
+        }
+
         if (ownerUserId.HasValue)
             q = q.Where(x => x.c != null && x.c.OwnerUserId == ownerUserId.Value);
         if (!string.IsNullOrWhiteSpace(customerKeyword))
@@ -657,6 +682,8 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
     public async Task<List<AccessLogView>?> GetAccessLogsAsync(long customerId)
     {
         if (!scope.IsAdmin) return null;
+        var customer = await db.Customers.AsNoTracking().FirstOrDefaultAsync(x => x.CustomerId == customerId);
+        if (customer is null || !scope.CanSee(customer)) return null;
         return await db.CustomerAccessLogs.AsNoTracking()
             .Where(x => x.CustomerId == customerId)
             .OrderByDescending(x => x.CreatedAt)
