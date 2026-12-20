@@ -366,3 +366,142 @@ public class FinUserRole
     public string Status { get; set; } = "active";
     public DateTime CreatedAt { get; set; }
 }
+
+/// <summary>采购收货快照：来自 WMS 完整收货事件，作为三单匹配的收货依据。</summary>
+public class FinGoodsReceipt
+{
+    public long ReceiptId { get; set; }
+    public long MesPurchaseOrderId { get; set; }
+    public long? SupplierId { get; set; }
+    public string SupplierName { get; set; } = string.Empty;
+    public decimal TotalAmount { get; set; }
+    public string Currency { get; set; } = "CNY";
+    public DateTime ReceivedAt { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public List<FinGoodsReceiptItem> Items { get; set; } = new();
+}
+
+public class FinGoodsReceiptItem
+{
+    public long ItemId { get; set; }
+    public long ReceiptId { get; set; }
+    public long MesPurchaseItemId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public decimal OrderedQty { get; set; }
+    public decimal ReceivedQty { get; set; }
+    public decimal? UnitPrice { get; set; }
+    public FinGoodsReceipt? Receipt { get; set; }
+}
+
+/// <summary>供应商发票：必须先通过采购订单/收货/发票的三单匹配才能生成 AP 发票。</summary>
+public class FinSupplierInvoice
+{
+    public long SupplierInvoiceId { get; set; }
+    public string InvoiceNo { get; set; } = string.Empty;
+    public long MesPurchaseOrderId { get; set; }
+    public long? SupplierId { get; set; }
+    public string SupplierName { get; set; } = string.Empty;
+    public DateTime InvoiceDate { get; set; }
+    public decimal TotalAmount { get; set; }
+    public string Currency { get; set; } = "CNY";
+    /// <summary>pending / matched / exception</summary>
+    public string Status { get; set; } = "pending";
+    public string MatchResultJson { get; set; } = "[]";
+    public long? ApInvoiceId { get; set; }
+    public string? ExceptionReason { get; set; }
+    public long? ExceptionApprovedBy { get; set; }
+    public DateTime? ExceptionApprovedAt { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public List<FinSupplierInvoiceItem> Items { get; set; } = new();
+}
+
+public class FinSupplierInvoiceItem
+{
+    public long ItemId { get; set; }
+    public long SupplierInvoiceId { get; set; }
+    public long MesPurchaseItemId { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal Amount { get; set; }
+    public FinSupplierInvoice? SupplierInvoice { get; set; }
+}
+
+/// <summary>OMS 退款/退货完成后的财务退款单；AfterSaleNo 唯一、关联过账凭证。</summary>
+public class FinSalesRefund
+{
+    public long RefundId { get; set; }
+    public string AfterSaleNo { get; set; } = string.Empty;
+    public string? OrderNo { get; set; }
+    /// <summary>refund / return</summary>
+    public string RefundType { get; set; } = "refund";
+    public decimal Amount { get; set; }
+    public string Status { get; set; } = "posted";
+    public long? VoucherId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>固定资产卡片。</summary>
+public class FinFixedAsset
+{
+    public long AssetId { get; set; }
+    public string AssetNo { get; set; } = string.Empty;
+    public string AssetName { get; set; } = string.Empty;
+    public string Category { get; set; } = "general";
+    public decimal OriginalCost { get; set; }
+    /// <summary>预计净残值率（0-1）</summary>
+    public decimal ResidualRate { get; set; } = 0.05m;
+    public int UsefulLifeMonths { get; set; } = 60;
+    public DateTime AcquisitionDate { get; set; }
+    public decimal AccumulatedDepreciation { get; set; }
+    public decimal NetBookValue { get; set; }
+    /// <summary>active / disposed</summary>
+    public string Status { get; set; } = "active";
+    public DateTime? DisposedAt { get; set; }
+    public decimal DisposalProceeds { get; set; }
+    public long? DisposalVoucherId { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>按资产+期间唯一的一条月折旧明细，保证重复计提不会翻倍。</summary>
+public class FinFixedAssetDepreciation
+{
+    public long Id { get; set; }
+    public long AssetId { get; set; }
+    public long PeriodId { get; set; }
+    public decimal Amount { get; set; }
+    public long? VoucherId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>按期间+科目的预算行；同期间同科目唯一。</summary>
+public class FinBudgetItem
+{
+    public long BudgetItemId { get; set; }
+    public long PeriodId { get; set; }
+    public long AccountId { get; set; }
+    public string AccountCode { get; set; } = string.Empty;
+    public string AccountName { get; set; } = string.Empty;
+    public decimal BudgetAmount { get; set; }
+    public long UpdatedBy { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>集团合并抵销分录：不改各法人账簿，只在集团合并试算层叠加。</summary>
+public class FinConsolidationElimination
+{
+    public long Id { get; set; }
+    public long PeriodId { get; set; }
+    public long DebitAccountId { get; set; }
+    public long CreditAccountId { get; set; }
+    public string DebitAccountCode { get; set; } = string.Empty;
+    public string DebitAccountName { get; set; } = string.Empty;
+    public string CreditAccountCode { get; set; } = string.Empty;
+    public string CreditAccountName { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string Memo { get; set; } = string.Empty;
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

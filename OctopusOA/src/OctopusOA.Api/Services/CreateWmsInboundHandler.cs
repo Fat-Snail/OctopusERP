@@ -4,11 +4,10 @@ using OctopusOA.Api.Workflow;
 namespace OctopusOA.Api.Services;
 
 /// <summary>
-/// 采购订单审批通过 → 自动创建 WMS 入库单（service_task: create_wms_inbound）。
-/// 引擎侧 seam：审批中心不复制子系统数据，只按表单快照通过 webhook 通知 WMS。
-/// 注：WMS receive-goods 当前为「生产入库」语义，采购入库专用端点需 WMS 侧补充（后续）。
+/// 采购订单审批通过 → 在 WMS 预约待收货单（service_task: create_wms_inbound）。
+/// 只传采购单行的业务快照，不直接入库存；仓库后续逐行收货并触发 FIN 应付。
 /// </summary>
-public class CreateWmsInboundHandler(WebhookSender webhook) : IServiceTaskHandler
+public class CreateWmsInboundHandler(OaOutboxService outbox) : IServiceTaskHandler
 {
     public string Kind => "create_wms_inbound";
 
@@ -18,17 +17,37 @@ public class CreateWmsInboundHandler(WebhookSender webhook) : IServiceTaskHandle
         try { data = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(ctx.Instance.FormData) ?? new(); }
         catch { data = new(); }
 
-        webhook.PostToWms("/api/webhook/receive-goods", new
+        var items = ReadItems(data);
+        if (items.Count == 0) return "采购表单缺少采购明细";
+
+        outbox.Add("WMS", "/api/webhook/purchase-order-approved", new
         {
-            MesWorkOrderId = 0L,
-            PlmProductId = GetInt64(data, "plmProductId"),
-            ProductName = GetString(data, "productName") ?? "",
-            Spec = GetString(data, "spec"),
-            Unit = GetString(data, "unit"),
-            Quantity = GetDecimal(data, "quantity"),
-            InboundType = "purchase",
+            MesPurchaseOrderId = GetInt64(data, "purchaseId") ?? 0L,
+            PurchaseCode = GetString(data, "purchaseCode") ?? "",
+            MesSupplierId = GetInt64(data, "supplierId"),
+            SupplierName = GetString(data, "supplierName"),
+            TotalAmount = GetDecimal(data, "amount"),
+            WarehouseCode = GetString(data, "warehouseCode"),
+            CreatedBy = ctx.Instance.ApplicantId,
+            Items = items,
         });
         return null;
+    }
+
+    private static List<PurchaseInboundItemPayload> ReadItems(Dictionary<string, JsonElement> data)
+    {
+        if (!data.TryGetValue("items", out var value) || value.ValueKind != JsonValueKind.Array)
+            return new List<PurchaseInboundItemPayload>();
+        try
+        {
+            return JsonSerializer.Deserialize<List<PurchaseInboundItemPayload>>(value.GetRawText(),
+                       new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                   ?? new List<PurchaseInboundItemPayload>();
+        }
+        catch (JsonException)
+        {
+            return new List<PurchaseInboundItemPayload>();
+        }
     }
 
     private static string? GetString(Dictionary<string, JsonElement> d, string k)
@@ -40,3 +59,12 @@ public class CreateWmsInboundHandler(WebhookSender webhook) : IServiceTaskHandle
     private static decimal GetDecimal(Dictionary<string, JsonElement> d, string k)
         => d.TryGetValue(k, out var e) && e.ValueKind == JsonValueKind.Number ? e.GetDecimal() : 0;
 }
+
+public record PurchaseInboundItemPayload(
+    long MesPurchaseItemId,
+    long? PlmProductId,
+    string? ProductName,
+    string? Spec,
+    string? Unit,
+    decimal Quantity,
+    decimal UnitPrice);

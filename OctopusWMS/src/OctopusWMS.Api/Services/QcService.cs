@@ -51,6 +51,7 @@ public class QcService(WmsDbContext db, StockLedgerService ledger, SerialLabelSe
     {
         var qc = await db.QcOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.QcOrderId == qcOrderId);
         if (qc is null) return (null, "质检单不存在");
+        if (qc.SourceType != "return") return (null, "该质检单不是退货来源，不能按退货分级处理");
         if (qc.Status != "pending") return (null, "质检单已分级");
         grade = grade?.Trim().ToLowerInvariant() ?? "";
         if (!Grades.Contains(grade)) return (null, $"分级必须是 {string.Join("/", Grades)}");
@@ -87,11 +88,65 @@ public class QcService(WmsDbContext db, StockLedgerService ledger, SerialLabelSe
         return (qc, null);
     }
 
+    /// <summary>
+    /// 采购来料质检：从待检库存扣减，把合格数量转入采购原库存属性、不合格数量转入不良品。
+    /// 支持一次检验部分合格、部分拒收。
+    /// </summary>
+    public async Task<(WmsQcOrder? Order, string? Error)> CompleteIncomingAsync(
+        long qcOrderId, decimal acceptedQty, decimal rejectedQty, string? note, long userId = 1)
+    {
+        var qc = await db.QcOrders.FirstOrDefaultAsync(x => x.QcOrderId == qcOrderId);
+        if (qc is null) return (null, "质检单不存在");
+        if (qc.SourceType != "incoming") return (null, "该质检单不是采购来料质检");
+        if (qc.Status != "pending") return (null, "质检单已完成");
+        if (acceptedQty < 0 || rejectedQty < 0 || acceptedQty + rejectedQty != qc.Quantity)
+            return (null, $"合格数量 + 不合格数量必须等于送检数量 {qc.Quantity}");
+
+        var inspectInv = await ledger.FindAsync(qc.WarehouseId, qc.PlmProductId, qc.ProductName,
+            StockTypes.Inspect, qc.LocationId, productCode: qc.ProductCode);
+        if (inspectInv is null || inspectInv.Quantity < qc.Quantity)
+            return (null, $"待检库存不足（需要 {qc.Quantity}，当前 {inspectInv?.Quantity ?? 0}）");
+        var (_, outError) = await ledger.AdjustAsync(inspectInv, -qc.Quantity,
+            "INCOMING_QC", qc.QcNo, "out", userId, "采购来料质检扣减待检库存");
+        if (outError is not null) return (null, outError);
+
+        if (acceptedQty > 0)
+        {
+            var targetType = StockTypes.Normalize(qc.TargetStockType ?? StockTypes.DutyPaid);
+            var target = await ledger.FindAsync(qc.WarehouseId, qc.PlmProductId, qc.ProductName,
+                targetType, qc.LocationId, createIfMissing: true, productCode: qc.ProductCode);
+            if (target is null) return (null, $"目标库存属性 {targetType} 无效");
+            var (_, error) = await ledger.AdjustAsync(target, acceptedQty,
+                "INCOMING_QC", qc.QcNo, "in", userId, "来料质检合格转可售",
+                unitCost: inspectInv.AverageCost);
+            if (error is not null) return (null, error);
+        }
+        if (rejectedQty > 0)
+        {
+            var defect = await ledger.FindAsync(qc.WarehouseId, qc.PlmProductId, qc.ProductName,
+                StockTypes.Defect, qc.LocationId, createIfMissing: true, productCode: qc.ProductCode);
+            if (defect is null) return (null, "无法建立不良品库存");
+            var (_, error) = await ledger.AdjustAsync(defect, rejectedQty,
+                "INCOMING_QC", qc.QcNo, "in", userId, "来料质检不合格转不良品",
+                unitCost: inspectInv.AverageCost);
+            if (error is not null) return (null, error);
+        }
+
+        qc.AcceptedQty = acceptedQty;
+        qc.RejectedQty = rejectedQty;
+        qc.CompletedAt = DateTime.UtcNow;
+        qc.Status = acceptedQty == 0 ? "rejected" : rejectedQty == 0 ? "passed" : "partially_passed";
+        qc.DefectJson = string.IsNullOrWhiteSpace(note) ? null : JsonSerializer.Serialize(new { note });
+        await db.SaveChangesAsync();
+        return (qc, null);
+    }
+
     /// <summary>二次上架：把待检/inspect 库存转为完税可售（duty_paid）。</summary>
     public async Task<(WmsQcOrder? Order, string? Error)> RelistAsync(long qcOrderId, long userId = 1)
     {
         var qc = await db.QcOrders.FirstOrDefaultAsync(x => x.QcOrderId == qcOrderId);
         if (qc is null) return (null, "质检单不存在");
+        if (qc.SourceType != "return") return (null, "该质检单不是退货来源");
         if (qc.Status != "graded") return (null, "质检单尚未分级");
         if (qc.Grade is not ("relabel" or "repair"))
             return (null, "仅换标/维修分级需要二次上架，可再售已直接可售，报废不可上架");

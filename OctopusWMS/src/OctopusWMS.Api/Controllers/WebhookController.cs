@@ -80,6 +80,11 @@ public class WebhookController(
             }
         }
 
+        if (req.CrmContractId > 0)
+            db.StockReservations.Add(new WmsStockReservation
+            {
+                CrmContractId = req.CrmContractId, ReservedAt = DateTime.UtcNow,
+            });
         await db.SaveChangesAsync();
         return Ok(new { code = 200, msg = "ok", data = (object?)null });
     }
@@ -89,6 +94,9 @@ public class WebhookController(
     {
         if (!VerifySignature(config["WmsSync:SharedSecret"] ?? "wms-shared-secret-dev", out var err))
             return Unauthorized(new { code = 401, msg = err });
+        if (req.MesWorkOrderId > 0 && await db.InboundOrders.AnyAsync(
+                x => x.MesWorkOrderId == req.MesWorkOrderId && x.InboundType == "production"))
+            return Ok(new { code = 200, msg = "该工单生产入库已处理（重复回调已忽略）", data = (object?)null });
 
         var warehouse = await db.Warehouses.OrderBy(x => x.WarehouseId).FirstOrDefaultAsync();
         if (warehouse is null)

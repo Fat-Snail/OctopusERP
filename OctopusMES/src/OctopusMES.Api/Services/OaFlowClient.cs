@@ -57,6 +57,9 @@ public class HttpOaFlowClient(IHttpClientFactory factory, IConfiguration config,
         var first = po.Items.FirstOrDefault();
         var data = new Dictionary<string, object?>
         {
+            ["purchaseId"] = po.PurchaseId,
+            ["purchaseCode"] = po.PurchaseCode,
+            ["supplierId"] = po.SupplierId,
             ["supplierName"] = po.Supplier?.SupplierName,
             ["productName"] = first?.ProductName,
             ["plmProductId"] = first?.PlmProductId,
@@ -65,6 +68,17 @@ public class HttpOaFlowClient(IHttpClientFactory factory, IConfiguration config,
             ["quantity"] = first?.Quantity,
             ["amount"] = po.TotalAmount,
             ["remark"] = po.Remark,
+            // 采购单是多行单据，审批通过后的 WMS 收货必须拿齐全部行，不能只复制首行。
+            ["items"] = po.Items.Select(i => new
+            {
+                mesPurchaseItemId = i.ItemId,
+                plmProductId = i.PlmProductId,
+                productName = i.ProductName,
+                spec = i.Spec,
+                unit = i.Unit,
+                quantity = i.Quantity,
+                unitPrice = i.UnitPrice,
+            }).ToList(),
         };
         return JsonSerializer.Serialize(data);
     }

@@ -332,6 +332,10 @@ public class WmsInboundOrder : IOperatorStamped
     public string InboundType { get; set; } = "purchase";
     public long WarehouseId { get; set; }
     public long? MesPurchaseOrderId { get; set; }
+    /// <summary>采购审批来源：MES 采购单号/供应商/金额，用于收货完成后生成财务应付。</summary>
+    public string? MesPurchaseCode { get; set; }
+    public long? MesSupplierId { get; set; }
+    public decimal? PurchaseAmount { get; set; }
     public long? MesWorkOrderId { get; set; }
     public long? AsnId { get; set; }              // CB-10：由 ASN 差异收货生成
     public string StockType { get; set; } = StockTypes.DutyPaid; // CB-11：过账到哪一类库存
@@ -354,6 +358,10 @@ public class WmsInboundItem
     public long ItemId { get; set; }
     public long InboundId { get; set; }
     public long? PlmProductId { get; set; }
+    /// <summary>采购单行 ID，与 MES 采购明细逐行对账。</summary>
+    public long? MesPurchaseItemId { get; set; }
+    /// <summary>采购订单单价快照，供 FIN 三单匹配复核。</summary>
+    public decimal? PurchaseUnitPrice { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? Spec { get; set; }
     public string? Unit { get; set; }
@@ -1072,11 +1080,20 @@ public class WmsQcOrder
     public string QcNo { get; set; } = string.Empty;
     /// <summary>关联 RMA 单号（CB-29）或退货入库单号</summary>
     public string? RmaNo { get; set; }
+    /// <summary>return（退货质检）/ incoming（采购来料质检）</summary>
+    public string SourceType { get; set; } = "return";
+    public long? SourceInboundId { get; set; }
+    public long? SourceInboundItemId { get; set; }
+    /// <summary>来料合格后转入的库存属性快照</summary>
+    public string? TargetStockType { get; set; }
     public long WarehouseId { get; set; }
+    public long? LocationId { get; set; }
     public long? PlmProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? ProductCode { get; set; }
     public decimal Quantity { get; set; }
+    public decimal AcceptedQty { get; set; }
+    public decimal RejectedQty { get; set; }
     /// <summary>resalable / relabel / repair / scrap</summary>
     public string? Grade { get; set; }
     public string? DefectJson { get; set; }
@@ -1087,6 +1104,7 @@ public class WmsQcOrder
     public DateTime CreatedAt { get; set; }
     public DateTime? GradedAt { get; set; }
     public DateTime? RelistedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
     public List<WmsQcOrderItem> Items { get; set; } = new();
 }
 

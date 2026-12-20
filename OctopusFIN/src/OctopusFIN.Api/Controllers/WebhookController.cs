@@ -12,6 +12,10 @@ namespace OctopusFIN.Api.Controllers;
 public class WebhookController(
     ArService arSvc,
     ApService apSvc,
+    PurchaseMatchingService purchaseMatching,
+    InventoryPostingService inventoryPosting,
+    SalesRefundService salesRefund,
+    VoucherService voucherSvc,
     IConfiguration config) : ControllerBase
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
@@ -41,6 +45,18 @@ public class WebhookController(
 
         var req = JsonSerializer.Deserialize<MesPurchaseRequest>(body, JsonOpts);
         if (req == null) return BadRequest(new { code = 400, msg = "请求体格式错误" });
+
+        // WMS 新版事件包含逐行采购/收货快照：先登记 GR，等待供应商发票再做三单匹配。
+        // 无 items 的历史调用保留旧的“收货即暂估应付”行为，避免破坏已接入方。
+        if (req.Items is { Count: > 0 })
+        {
+            var (receipt, receiptError) = await purchaseMatching.RecordReceiptAsync(new(
+                req.MesPurchaseOrderId, req.SupplierId, req.SupplierName, req.Amount, null,
+                req.Items.Select(x => new GoodsReceiptLine(
+                    x.MesPurchaseItemId, x.ProductName, x.OrderedQty, x.ReceivedQty, x.UnitPrice)).ToList()));
+            if (receiptError is not null) return Ok(new { code = 400, msg = receiptError, data = (object?)null });
+            return Ok(new { code = 200, msg = "收货快照已登记，等待供应商发票匹配", data = receipt });
+        }
 
         var (invoice, err) = await apSvc.CreateFromPurchaseAsync(
             req.MesPurchaseOrderId, req.SupplierId, req.SupplierName ?? "未知供应商", req.Amount, 1);
@@ -123,5 +139,13 @@ public class WebhookController(
 
 public record CrmShipmentRequest(long CrmContractId, long? CustomerId, string? CustomerName, decimal Amount);
 public record CrmPaymentRequest(long CrmContractId, long CrmPaymentId, decimal Amount, string? PaymentMethod, string? BankReference);
-public record MesPurchaseRequest(long MesPurchaseOrderId, long? SupplierId, string? SupplierName, decimal Amount);
+public record MesPurchaseRequest(
+    long MesPurchaseOrderId, long? SupplierId, string? SupplierName, decimal Amount,
+    List<PurchaseReceiptEventLine>? Items = null);
+public record PurchaseReceiptEventLine(
+    long MesPurchaseItemId, string? ProductName, decimal OrderedQty, decimal ReceivedQty, decimal? UnitPrice);
+public record WmsCogsRequest(string OutboundCode, decimal Amount, DateTime? ShippedAt = null);
+public record WmsReturnCogsRequest(string RmaNo, decimal Amount);
+public record OmsRefundRequest(
+    string AfterSaleNo, string? OrderNo, decimal Amount, string? RefundType, long? CrmContractId = null);
 public record OaExpenseRequest(long OaApprovalId, decimal Amount, string? Summary);

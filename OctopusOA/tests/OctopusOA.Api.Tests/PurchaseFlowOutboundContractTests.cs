@@ -22,9 +22,9 @@ public class PurchaseFlowOutboundContractTests : IClassFixture<OATestFactory>
 
     public PurchaseFlowOutboundContractTests(OATestFactory factory) => _factory = factory;
 
-    private HttpClient CreateClient()
+    private (HttpClient Client, WebApplicationFactory<Program> ScopedFactory) CreateClient()
     {
-        return _factory
+        var scopedFactory = _factory
             .WithWebHostBuilder(b =>
             {
                 b.ConfigureAppConfiguration((_, cfg) =>
@@ -42,14 +42,16 @@ public class PurchaseFlowOutboundContractTests : IClassFixture<OATestFactory>
                     s.RemoveAll<IHttpClientFactory>();
                     s.AddSingleton<IHttpClientFactory>(_capture);
                 });
-            })
-            .CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            });
+        return (scopedFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }), scopedFactory);
     }
 
     [Fact]
     public async Task PurchaseApproval_EmitsWmsAndMesContractPayloads()
     {
-        var client = CreateClient();
+        var (client, scopedFactory) = CreateClient();
+        using var _ = scopedFactory;
+        using var __ = client;
 
         // 张三发起采购（金额 5 万，< 10 万，跳过总经理）
         var submitReq = new HttpRequestMessage(HttpMethod.Post, "/api/flow/submit")
@@ -59,7 +61,13 @@ public class PurchaseFlowOutboundContractTests : IClassFixture<OATestFactory>
                 definitionCode = "purchase_order",
                 businessKey = "purchase_order:1",
                 title = "采购面料 5 万",
-                formData = """{"supplierName":"供应商A","productName":"FabricX","plmProductId":1,"quantity":100,"unit":"米","amount":50000}""",
+                formData = """
+                    {"purchaseId":1,"purchaseCode":"PO-TEST-001","supplierId":9,
+                     "supplierName":"供应商A","productName":"FabricX","plmProductId":1,
+                     "quantity":100,"unit":"米","amount":50000,
+                     "items":[{"mesPurchaseItemId":11,"plmProductId":1,"productName":"FabricX",
+                               "spec":"A级","unit":"米","quantity":100,"unitPrice":500}]}
+                    """,
             }),
         };
         submitReq.Headers.Add("X-Test-UserId", "2");
@@ -82,14 +90,23 @@ public class PurchaseFlowOutboundContractTests : IClassFixture<OATestFactory>
             approveDoc.RootElement.GetProperty("code").GetInt32().Should().Be(200);
         }
 
+        // 采购审批的关键回调先落 OA 持久发件箱；测试禁用后台轮询后显式触发一次投递。
+        using (var scope = scopedFactory.Services.CreateScope())
+        {
+            var outbox = scope.ServiceProvider.GetRequiredService<OctopusOA.Api.Services.OaOutboxService>();
+            (await outbox.DispatchDueAsync()).Should().BeGreaterThanOrEqualTo(2);
+        }
         await _capture.WaitForAsync(2, TimeSpan.FromSeconds(5));
 
-        // WMS 契约：ReceiveGoodsRequest（PascalCase）
-        var wms = _capture.Requests.Single(r => r.Url.Contains("/api/webhook/receive-goods"));
+        // WMS 契约：采购审批只能预约待收货单，并带上完整采购单/全部行。
+        var wms = _capture.Requests.Single(r => r.Url.Contains("/api/webhook/purchase-order-approved"));
         wms.SignatureHeader.Should().Be("X-Wms-Signature");
-        wms.Body.Should().Contain("\"InboundType\":\"purchase\"");
-        wms.Body.Should().Contain("\"ProductName\":\"FabricX\"");
-        wms.Body.Should().Contain("\"Quantity\":100");
+        using var wmsBody = JsonDocument.Parse(wms.Body);
+        wmsBody.RootElement.GetProperty("MesPurchaseOrderId").GetInt64().Should().Be(1);
+        wmsBody.RootElement.GetProperty("PurchaseCode").GetString().Should().Be("PO-TEST-001");
+        wmsBody.RootElement.GetProperty("MesSupplierId").GetInt64().Should().Be(9);
+        wmsBody.RootElement.GetProperty("Items").GetArrayLength().Should().Be(1);
+        wmsBody.RootElement.GetProperty("Items")[0].GetProperty("MesPurchaseItemId").GetInt64().Should().Be(11);
 
         // MES 契约：ApprovalCallbackRequest（PascalCase）
         var mes = _capture.Requests.Single(r => r.Url.Contains("/api/webhook/approval-callback"));
@@ -137,7 +154,10 @@ public sealed class CapturingHttpClientFactory : IHttpClientFactory
             else if (request.Headers.TryGetValues("X-Mes-Signature", out var m)) { header = "X-Mes-Signature"; sig = m.First(); }
 
             owner.Add(new CapturedRequest(request.RequestUri!.ToString(), body, header, sig));
-            return new HttpResponseMessage(HttpStatusCode.OK);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"code":200,"msg":"ok","data":{}}""", System.Text.Encoding.UTF8, "application/json"),
+            };
         }
     }
 }

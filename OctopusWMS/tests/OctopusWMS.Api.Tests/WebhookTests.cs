@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OctopusWMS.Api.Persistence;
 using System.Net.Http.Json;
@@ -80,6 +81,36 @@ public class WebhookTests : IClassFixture<WmsTestFactory>
     }
 
     [Fact]
+    public async Task ReserveStock_DuplicateCrmCallback_LocksInventoryOnlyOnce()
+    {
+        long contractId;
+        string productName;
+        decimal baseline;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+            var inv = await db.Inventories.OrderBy(x => x.InventoryId).FirstAsync(x => x.Quantity > 4);
+            contractId = Random.Shared.NextInt64(3_000_000, 3_999_999);
+            productName = inv.ProductName;
+            baseline = inv.LockedQuantity;
+        }
+        var body = new
+        {
+            CrmContractId = contractId,
+            Items = new[] { new { ProductName = productName, PlmProductId = (long?)null, Quantity = 4m } }
+        };
+        var first = await PostWithSignature("/api/webhook/reserve-stock", body);
+        first.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        var second = await PostWithSignature("/api/webhook/reserve-stock", body);
+        second.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        using var verify = _factory.Services.CreateScope();
+        var verifyDb = verify.ServiceProvider.GetRequiredService<WmsDbContext>();
+        var after = await verifyDb.Inventories.FirstAsync(x => x.ProductName == productName);
+        after.LockedQuantity.Should().Be(baseline + 4m);
+        (await verifyDb.StockReservations.AnyAsync(x => x.CrmContractId == contractId)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ReserveStock_WithInvalidSignature_Returns401()
     {
         var body = JsonSerializer.Serialize(new { CrmContractId = 1L, Items = Array.Empty<object>() });
@@ -135,6 +166,24 @@ public class WebhookTests : IClassFixture<WmsTestFactory>
         var inv = db.Inventories.FirstOrDefault(x => x.ProductName == productName);
         inv.Should().NotBeNull();
         inv!.Quantity.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task ReceiveGoods_DuplicateMesWorkOrder_DoesNotReceiveTwice()
+    {
+        var woId = Random.Shared.NextInt64(7_000_000, 7_999_999);
+        var productName = $"WH-IDEMP-{Guid.NewGuid().ToString("N")[..8]}";
+        var body = new
+        {
+            MesWorkOrderId = woId, PlmProductId = (long?)null, ProductName = productName,
+            Spec = "幂等", Unit = "件", Quantity = 6m,
+        };
+        (await PostWithSignature("/api/webhook/receive-goods", body)).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        (await PostWithSignature("/api/webhook/receive-goods", body)).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+        (await db.InboundOrders.CountAsync(x => x.MesWorkOrderId == woId)).Should().Be(1);
+        (await db.Inventories.SingleAsync(x => x.ProductName == productName)).Quantity.Should().Be(6m);
     }
 
     [Fact]

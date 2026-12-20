@@ -518,7 +518,13 @@ public static class FinDbSeeder
         if (!wasOpen) conn.Open();
         try
         {
-            var required = new[] { "fin_cost_object", "fin_product_cost", "fin_cost_component", "fin_user_role" };
+            var required = new[]
+            {
+                "fin_cost_object", "fin_product_cost", "fin_cost_component", "fin_user_role",
+                "fin_goods_receipt", "fin_goods_receipt_item", "fin_supplier_invoice", "fin_supplier_invoice_item",
+                "fin_sales_refund", "fin_fixed_asset", "fin_fixed_asset_depreciation", "fin_budget_item",
+                "fin_consolidation_elimination", "fin_ar_credit_note",
+            };
             if (!required.Any(t => !TableExists(conn, t))) return;
 
             var creator = (IRelationalDatabaseCreator)db.GetService<IDatabaseCreator>();
@@ -564,6 +570,14 @@ public static class FinDbSeeder
                 ("fin_voucher_entry", "ChannelId",  "INTEGER NULL"),
                 ("fin_voucher_entry", "ContractId", "INTEGER NULL"),
                 ("fin_ar_receipt", "PaymentType", "TEXT NOT NULL DEFAULT 'full'"),
+                ("fin_supplier_invoice", "ExceptionReason", "TEXT NULL"),
+                ("fin_supplier_invoice", "ExceptionApprovedBy", "INTEGER NULL"),
+                ("fin_supplier_invoice", "ExceptionApprovedAt", "TEXT NULL"),
+                ("fin_ar_invoice", "CreditedAmount", "TEXT NOT NULL DEFAULT 0"),
+                ("fin_ar_credit_note", "AfterSaleNo", "TEXT NULL"),
+                ("fin_fixed_asset", "DisposedAt", "TEXT NULL"),
+                ("fin_fixed_asset", "DisposalProceeds", "TEXT NOT NULL DEFAULT 0"),
+                ("fin_fixed_asset", "DisposalVoucherId", "INTEGER NULL"),
             };
 
             foreach (var (table, col, def) in expected)

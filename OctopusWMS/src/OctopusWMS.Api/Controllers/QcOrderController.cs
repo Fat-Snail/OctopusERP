@@ -35,6 +35,13 @@ public class QcOrderController(QcService svc) : ControllerBase
     public async Task<IActionResult> Relist(long id)
         => Result(await svc.RelistAsync(id), "二次上架完成");
 
+    /// <summary>采购来料质检结果：传入合格/不合格数量，联动待检→可售/不良品库存。</summary>
+    [HttpPut("{id:long}/incoming-result")]
+    [RequirePermission(WmsPermissions.QcManage)]
+    public async Task<IActionResult> IncomingResult(long id, [FromBody] IncomingResultRequest req)
+        => Result(await svc.CompleteIncomingAsync(id, req.AcceptedQty, req.RejectedQty, req.Note),
+            "来料质检完成，库存已按结果处置");
+
     private IActionResult Result((WmsQcOrder? Order, string? Error) r, string okMsg)
         => r.Error is not null
             ? Ok(new { code = 400, msg = r.Error, data = (object?)null })
@@ -42,3 +49,4 @@ public class QcOrderController(QcService svc) : ControllerBase
 }
 
 public record GradeRequest(string Grade, string? Note);
+public record IncomingResultRequest(decimal AcceptedQty, decimal RejectedQty, string? Note);
