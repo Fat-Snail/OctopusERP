@@ -245,7 +245,7 @@ const routes: RouteRecordRaw[] = [
     ]
   },
   {
-    path: '403',
+    path: '/403',
     name: 'NoPermission',
     component: () => import('@/views/NoPermissionView.vue'),
     meta: { title: '无权限访问', requiresAuth: true }
