@@ -94,11 +94,11 @@ public class PaymentMovementService(FinDbContext db)
 
         // ── 未收余额 ───────────────────────────────────────────
         var outstanding = invoices
-            .Where(i => i.Amount > i.ReceivedAmount)
+            .Where(i => i.Amount > i.ReceivedAmount + i.CreditedAmount)
             .OrderBy(i => i.DueDate ?? i.InvoiceDate)
             .Select(i => new PaymentMovementOutstanding(
                 i.InvoiceNo, i.CustomerName, Round(i.Amount), Round(i.ReceivedAmount),
-                Round(i.Amount - i.ReceivedAmount), i.DueDate ?? i.InvoiceDate, i.Status))
+                Round(i.Amount - i.ReceivedAmount - i.CreditedAmount), i.DueDate ?? i.InvoiceDate, i.Status))
             .ToList();
 
         // ── 四窗口成交量 / 回款 ────────────────────────────────

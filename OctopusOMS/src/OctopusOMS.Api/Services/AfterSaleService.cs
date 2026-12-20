@@ -50,6 +50,15 @@ public class AfterSaleService(OmsDbContext db, UmcUserService umc)
         await db.AfterSaleAudits.Where(x => x.AfterSaleId == id)
             .OrderByDescending(x => x.AuditId).Take(100).ToListAsync();
 
+    public async Task<(OmsAfterSale? Row, string? Error)> SetFinanceVoucherAsync(long id, string voucherNo)
+    {
+        var row = await db.AfterSales.FindAsync(id);
+        if (row is null) return (null, "售后单不存在");
+        row.FinanceVoucherNo = voucherNo;
+        await db.SaveChangesAsync();
+        return (row, null);
+    }
+
     public async Task<(OmsAfterSale? row, string? error)> CreateAsync(
         long orderId, string type, decimal amount, string reason, string? note, long createdBy,
         List<AfterSaleItemInput>? items = null)

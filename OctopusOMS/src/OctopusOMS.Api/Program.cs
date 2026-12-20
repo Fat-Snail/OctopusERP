@@ -115,6 +115,7 @@ builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<AfterSaleService>();
 builder.Services.AddScoped<AfterSaleWebhookService>();
+builder.Services.AddScoped<AfterSaleFinanceClient>();
 
 // ── P2 渠道适配层：Mock 沙箱先行，真实平台凭证到位后按 IChannelAdapter 契约注册 ──
 builder.Services.AddSingleton<MockChannelAdapter>();

@@ -16,6 +16,10 @@ public class ArService(FinDbContext db, VoucherService voucherSvc)
     public async Task<FinArInvoice?> GetByIdAsync(long id) =>
         await db.ArInvoices.FirstOrDefaultAsync(x => x.InvoiceId == id);
 
+    public async Task<List<FinArCreditNote>> GetCreditNotesAsync(long invoiceId) =>
+        await db.ArCreditNotes.AsNoTracking().Where(x => x.InvoiceId == invoiceId)
+            .OrderByDescending(x => x.CreditNoteId).ToListAsync();
+
     /// <summary>按 CRM 合同 ID 定位应收发票（一条合同一张 AR）</summary>
     public async Task<FinArInvoice?> GetByContractIdAsync(long crmContractId) =>
         await db.ArInvoices.FirstOrDefaultAsync(x => x.CrmContractId == crmContractId);
@@ -79,6 +83,58 @@ public class ArService(FinDbContext db, VoucherService voucherSvc)
     }
 
     /// <summary>登记收款</summary>
+    public async Task<(FinArCreditNote? Note, string? Error)> CreateCreditNoteAsync(
+        long invoiceId, decimal amount, string reason, long createdBy, string? afterSaleNo = null)
+    {
+        if (!string.IsNullOrWhiteSpace(afterSaleNo))
+        {
+            var existing = await db.ArCreditNotes.FirstOrDefaultAsync(x => x.AfterSaleNo == afterSaleNo);
+            if (existing is not null) return (existing, null);
+        }
+        var invoice = await db.ArInvoices.FirstOrDefaultAsync(x => x.InvoiceId == invoiceId);
+        if (invoice is null) return (null, "应收发票不存在");
+        if (invoice.Status == "void") return (null, "发票已作废");
+        if (amount <= 0) return (null, "贷项金额必须大于 0");
+        var outstanding = invoice.Amount - invoice.ReceivedAmount - invoice.CreditedAmount;
+        if (amount > outstanding) return (null, $"贷项金额超过未收余额（剩余 {outstanding}）");
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var arAcct = await db.Accounts.FirstAsync(a => a.AccountCode == "1122");
+        var revenue = await db.Accounts.FirstAsync(a => a.AccountCode == "6001");
+        var number = $"CN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}";
+        var (voucher, createError) = await voucherSvc.CreateAsync(new VoucherInput(
+            null, DateTime.UtcNow, "normal",
+            $"应收贷项通知：{invoice.CustomerName} - 发票 {invoice.InvoiceNo}；{reason}",
+            "crm-credit-note", number,
+            new List<VoucherEntryInput>
+            {
+                new(revenue.AccountId, "销售退回/折让冲减收入", amount, 0, "CNY"),
+                new(arAcct.AccountId, "贷项冲减应收账款", 0, amount, "CNY"),
+            }), createdBy);
+        if (voucher is null) { await tx.RollbackAsync(); return (null, createError); }
+        var (posted, postError) = await voucherSvc.PostAsync(voucher.VoucherId);
+        if (posted is null) { await tx.RollbackAsync(); return (null, postError); }
+
+        var note = new FinArCreditNote
+        {
+            CreditNoteNo = number, InvoiceId = invoiceId, Amount = amount,
+            Reason = string.IsNullOrWhiteSpace(reason) ? "销售折让" : reason.Trim(),
+            AfterSaleNo = string.IsNullOrWhiteSpace(afterSaleNo) ? null : afterSaleNo,
+            VoucherId = posted.VoucherId, CreatedBy = createdBy, CreatedAt = DateTime.UtcNow,
+        };
+        db.ArCreditNotes.Add(note);
+        invoice.CreditedAmount += amount;
+        invoice.Status = SettledStatus(invoice);
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return (note, null);
+    }
+
+    private static string SettledStatus(FinArInvoice invoice) =>
+        invoice.ReceivedAmount + invoice.CreditedAmount >= invoice.Amount ? "closed"
+        : invoice.ReceivedAmount + invoice.CreditedAmount > 0 ? "partial" : "open";
+
+    /// <summary>登记收款</summary>
     public async Task<(FinArReceipt? receipt, string? error)> RegisterReceiptAsync(
         long invoiceId, decimal amount, string? paymentMethod, string? bankReference, long createdBy)
     {
@@ -86,8 +142,9 @@ public class ArService(FinDbContext db, VoucherService voucherSvc)
         if (invoice == null) return (null, "应收发票不存在");
         if (invoice.Status == "void") return (null, "发票已作废");
         if (amount <= 0) return (null, "金额必须 > 0");
-        if (invoice.ReceivedAmount + amount > invoice.Amount)
-            return (null, $"收款超过应收余额（剩余 {invoice.Amount - invoice.ReceivedAmount}）");
+        var outstanding = invoice.Amount - invoice.ReceivedAmount - invoice.CreditedAmount;
+        if (amount > outstanding)
+            return (null, $"收款超过应收余额（剩余 {outstanding}）");
 
         var receipt = new FinArReceipt
         {
@@ -103,7 +160,7 @@ public class ArService(FinDbContext db, VoucherService voucherSvc)
         db.ArReceipts.Add(receipt);
 
         invoice.ReceivedAmount += amount;
-        invoice.Status = invoice.ReceivedAmount >= invoice.Amount ? "closed" : "partial";
+        invoice.Status = SettledStatus(invoice);
 
         await db.SaveChangesAsync();
 

@@ -48,7 +48,7 @@ public sealed class AgingService(FinDbContext db)
             .Select(i => new
             {
                 i.InvoiceId, i.InvoiceNo, i.CustomerName, i.InvoiceDate, i.DueDate,
-                Outstanding = Math.Round(i.Amount - i.ReceivedAmount, 2),
+                Outstanding = Math.Round(i.Amount - i.ReceivedAmount - i.CreditedAmount, 2),
             })
             .Where(x => x.Outstanding > 0)
             .Select(x =>

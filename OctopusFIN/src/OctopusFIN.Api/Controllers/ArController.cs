@@ -39,6 +39,21 @@ public class ArController(ArService svc, AgingService agingSvc) : ControllerBase
         return Ok(new { code = 200, msg = "ok", data });
     }
 
+    [HttpGet("{id:long}/credit-notes")]
+    [RequirePermission(FinPermissions.ArRead)]
+    public async Task<IActionResult> CreditNotes(long id)
+        => Ok(new { code = 200, msg = "ok", data = await svc.GetCreditNotesAsync(id) });
+
+    [HttpPost("{id:long}/credit-notes")]
+    [RequirePermission(FinPermissions.ArReceipt)]
+    [OperationLog("登记应收贷项")]
+    public async Task<IActionResult> CreateCreditNote(long id, [FromBody] CreateCreditNoteRequest req)
+    {
+        var (data, error) = await svc.CreateCreditNoteAsync(id, req.Amount, req.Reason ?? "", UserId);
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "贷项通知单已登记", data });
+    }
+
     [HttpPost("{id:long}/receipt")]
     [RequirePermission(FinPermissions.ArReceipt)]
     [OperationLog("登记收款")]
@@ -51,3 +66,4 @@ public class ArController(ArService svc, AgingService agingSvc) : ControllerBase
 }
 
 public record RegisterReceiptRequest(decimal Amount, string? PaymentMethod, string? BankReference);
+public record CreateCreditNoteRequest(decimal Amount, string? Reason);

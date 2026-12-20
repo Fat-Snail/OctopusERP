@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace OctopusOMS.Api.Tests;
 
-/// <summary>CB-32：售后完成后落 webhook 事件（测试环境未配置 WMS 地址 → skipped），并暴露查询端点。</summary>
+/// <summary>CB-32：售后完成后落 webhook 事件并暴露查询端点；测试用 WMS 契约桩。</summary>
 public class AfterSaleWebhookTests : IClassFixture<OmsTestFactory>
 {
     private readonly HttpClient _client;
@@ -39,7 +39,7 @@ public class AfterSaleWebhookTests : IClassFixture<OmsTestFactory>
 
         var hooks = await _client.GetFromJsonAsync<JsonDocument>("/api/after-sale/webhooks");
         hooks!.RootElement.GetProperty("data").EnumerateArray()
-            .Should().Contain(x => x.GetProperty("status").GetString() == "skipped"
+            .Should().Contain(x => x.GetProperty("status").GetString() == "success"
                 && x.GetProperty("afterSaleNo").GetString() == created.GetProperty("afterSaleNo").GetString());
     }
 }

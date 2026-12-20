@@ -46,7 +46,8 @@ public class CatalogController(CatalogService svc) : ControllerBase
 [Authorize]
 [ApiController]
 [Route("api/after-sale")]
-public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService webhook) : ControllerBase
+public class AfterSaleController(
+    AfterSaleService svc, AfterSaleWebhookService webhook, AfterSaleFinanceClient finance) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -155,7 +156,35 @@ public class AfterSaleController(AfterSaleService svc, AfterSaleWebhookService w
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         // CB-32：售后完成事件推送 WMS 联动库存（未配置地址时落 skipped 事件，不阻断主流程）
         if (data != null) await webhook.PushAsync(data);
+        if (data != null && string.IsNullOrWhiteSpace(data.FinanceVoucherNo)
+            && data.AfterSaleType is "refund" or "return" && data.Amount > 0)
+        {
+            var (voucherNo, _) = await finance.PostRefundAsync(data);
+            if (voucherNo is not null)
+            {
+                await svc.SetFinanceVoucherAsync(data.AfterSaleId, voucherNo);
+                data.FinanceVoucherNo = voucherNo;
+            }
+            // 财务失败不回滚已完成的实物售后；可稍后调用 sync-finance 重试财务入账。
+        }
         return Ok(new { code = 200, msg = "已完成", data });
+    }
+
+    /// <summary>售后完成后财务凭证未生成的补偿入口；按售后单号幂等。</summary>
+    [HttpPost("{id:long}/sync-finance")]
+    [RequirePermission(OmsPermissions.AfterSaleManage)]
+    public async Task<IActionResult> SyncFinance(long id)
+    {
+        var data = await svc.GetAsync(id);
+        if (data is null) return Ok(new { code = 404, msg = "售后单不存在", data = (object?)null });
+        if (data.Status != "completed") return Ok(new { code = 400, msg = "仅已完成售后可同步财务", data = (object?)null });
+        if (!string.IsNullOrWhiteSpace(data.FinanceVoucherNo))
+            return Ok(new { code = 200, msg = "财务凭证已同步", data });
+        var (voucherNo, error) = await finance.PostRefundAsync(data);
+        if (voucherNo is null) return Ok(new { code = 400, msg = error ?? "无需生成退款凭证", data = (object?)null });
+        await svc.SetFinanceVoucherAsync(id, voucherNo);
+        data.FinanceVoucherNo = voucherNo;
+        return Ok(new { code = 200, msg = "财务凭证已回写", data });
     }
 
     /// <summary>CB-32 售后联动回执列表。</summary>

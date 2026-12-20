@@ -135,11 +135,11 @@ public class BiService(FinDbContext db)
         var revenue = RevenueOf(rows);
         var cogs = CogsOf(rows);
 
-        var arOpen = await db.ArInvoices.SumAsync(i => i.Amount - i.ReceivedAmount);
+        var arOpen = await db.ArInvoices.SumAsync(i => i.Amount - i.ReceivedAmount - i.CreditedAmount);
         var apOpen = await db.ApInvoices.SumAsync(i => i.Amount - i.PaidAmount);
         var today = DateTime.UtcNow.Date;
         var arOverdue = await db.ArInvoices
-            .CountAsync(i => i.Amount > i.ReceivedAmount && i.DueDate < today);
+            .CountAsync(i => i.Amount > i.ReceivedAmount + i.CreditedAmount && i.DueDate < today);
 
         // 趋势：按期间聚合（不受 periodId 限制，看全期走势）
         var allRows = periodId.HasValue ? await PostedEntriesAsync(null, organizationId) : rows;
@@ -219,7 +219,7 @@ public class BiService(FinDbContext db)
             CustomerCount = myCustomerIds.Count,
             Customers = customers,
             ByProduct = RankBy(rows, r => r.ProductId, ProductLabel),
-            ArInvoiceCount = myInvoices.Count(i => i.Amount > i.ReceivedAmount),
+            ArInvoiceCount = myInvoices.Count(i => i.Amount > i.ReceivedAmount + i.CreditedAmount),
         };
     }
 
@@ -237,7 +237,7 @@ public class BiService(FinDbContext db)
             ? await db.Periods.FirstOrDefaultAsync(p => p.PeriodId == periodId.Value)
             : await db.Periods.Where(p => p.Status == "open").OrderBy(p => p.Year).ThenBy(p => p.Month).FirstOrDefaultAsync();
 
-        var arOpenList = await db.ArInvoices.Where(i => i.Amount > i.ReceivedAmount).ToListAsync();
+        var arOpenList = await db.ArInvoices.Where(i => i.Amount > i.ReceivedAmount + i.CreditedAmount).ToListAsync();
         var apOpenList = await db.ApInvoices.Where(i => i.Amount > i.PaidAmount).ToListAsync();
         var unmatched = await db.BankStatements.CountAsync(s => s.MatchStatus == "unmatched");
 
@@ -266,7 +266,7 @@ public class BiService(FinDbContext db)
             TrialDebit = trialDebit,
             TrialCredit = trialCredit,
             IsBalanced = trialDebit == trialCredit,
-            ArOpen = arOpenList.Sum(i => i.Amount - i.ReceivedAmount),
+            ArOpen = arOpenList.Sum(i => i.Amount - i.ReceivedAmount - i.CreditedAmount),
             ArOpenCount = arOpenList.Count,
             ApOpen = apOpenList.Sum(i => i.Amount - i.PaidAmount),
             ApOpenCount = apOpenList.Count,

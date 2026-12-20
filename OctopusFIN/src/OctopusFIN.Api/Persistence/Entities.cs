@@ -99,6 +99,7 @@ public class FinArInvoice
     public string CustomerName { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public decimal ReceivedAmount { get; set; }
+    public decimal CreditedAmount { get; set; }
     public string Currency { get; set; } = "CNY";
     public DateTime InvoiceDate { get; set; }
     public DateTime? DueDate { get; set; }
@@ -120,6 +121,21 @@ public class FinArReceipt
     /// <summary>收款类型（YE-31）：deposit 定金 / balance 尾款 / full 全款；默认 full 向后兼容</summary>
     public string PaymentType { get; set; } = "full";
     public string? BankReference { get; set; }
+    public long? VoucherId { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>应收贷项通知单：关联原发票，冲减应收并红冲收入；按未收余额限制金额。</summary>
+public class FinArCreditNote
+{
+    public long CreditNoteId { get; set; }
+    public string CreditNoteNo { get; set; } = string.Empty;
+    public long InvoiceId { get; set; }
+    public decimal Amount { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    /// <summary>由 OMS 售后退款自动生成时的售后单号，用于幂等定位</summary>
+    public string? AfterSaleNo { get; set; }
     public long? VoucherId { get; set; }
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }

@@ -97,6 +97,13 @@ public class FinDbContext : DbContext
         b.Entity<FinArInvoice>().Property(x => x.InvoiceId).ValueGeneratedOnAdd();
         b.Entity<FinArInvoice>().Property(x => x.Amount).HasColumnType("decimal(18,4)");
         b.Entity<FinArInvoice>().Property(x => x.ReceivedAmount).HasColumnType("decimal(18,4)");
+        b.Entity<FinArInvoice>().Property(x => x.CreditedAmount).HasColumnType("decimal(18,4)");
+        b.Entity<FinArCreditNote>().ToTable("fin_ar_credit_note");
+        b.Entity<FinArCreditNote>().HasKey(x => x.CreditNoteId);
+        b.Entity<FinArCreditNote>().Property(x => x.CreditNoteId).ValueGeneratedOnAdd();
+        b.Entity<FinArCreditNote>().HasIndex(x => x.InvoiceId);
+        b.Entity<FinArCreditNote>().HasIndex(x => x.AfterSaleNo).IsUnique();
+        b.Entity<FinArCreditNote>().Property(x => x.Amount).HasColumnType("decimal(18,4)");
         b.Entity<FinArInvoice>().HasIndex(x => x.InvoiceNo).IsUnique();
 
         b.Entity<FinArReceipt>().HasKey(x => x.ReceiptId);
