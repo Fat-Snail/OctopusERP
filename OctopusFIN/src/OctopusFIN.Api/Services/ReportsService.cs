@@ -107,7 +107,9 @@ public class ReportsService(FinDbContext db)
             switch (acct.AccountType)
             {
                 case "asset":
-                    assetTotal += balance;
+                    // 累计折旧等资产备抵科目为贷方余额，应冲减资产而非增加资产。
+                    if (acct.Direction == "credit") row.Balance = -balance;
+                    assetTotal += row.Balance;
                     assetRows.Add(row);
                     break;
                 case "liability":

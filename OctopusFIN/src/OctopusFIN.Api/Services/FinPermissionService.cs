@@ -60,11 +60,17 @@ public static class FinPermissions
     public const string BiAccountant = "fin:bi:accountant";
     public const string CostRead = "fin:cost:read";
     public const string CostManage = "fin:cost:manage";
+    public const string FixedAssetRead = "fin:fixed-asset:read";
+    public const string FixedAssetManage = "fin:fixed-asset:manage";
+    public const string BudgetRead = "fin:budget:read";
+    public const string BudgetManage = "fin:budget:manage";
+    public const string ConsolidationRead = "fin:consolidation:read";
+    public const string ConsolidationManage = "fin:consolidation:manage";
 
     /// <summary>集团总裁：经营全貌只读 + 成本查询（不涉及记账与资金动作）</summary>
     private static readonly string[] CeoRole =
     [
-        BiCeo, ReportRead, CostRead, ArRead, ApRead, AccountRead, PeriodRead, ProfitCenterRead,
+        BiCeo, ReportRead, CostRead, ArRead, ApRead, AccountRead, PeriodRead, ProfitCenterRead, FixedAssetRead, BudgetRead, ConsolidationRead,
     ];
 
     /// <summary>业务员：仅本人业绩看板（数据范围由服务端强制，不信任前端传参）</summary>
@@ -76,7 +82,7 @@ public static class FinPermissions
         BiAccountant, CostRead,
         VoucherRead, VoucherWrite, VoucherPost,
         AccountRead, PeriodRead, ReportRead,
-        TaxRead, BankRead, ArRead, ApRead, ProfitCenterRead,
+        TaxRead, BankRead, ArRead, ApRead, ProfitCenterRead, FixedAssetRead, FixedAssetManage, BudgetRead, BudgetManage, ConsolidationRead, ConsolidationManage,
     ];
 
     /// <summary>
@@ -96,7 +102,8 @@ public static class FinPermissions
     [
         VoucherRead, VoucherWrite, VoucherPost,
         AccountRead, PeriodRead, ReportRead,
-        TaxRead, BankRead, ArRead, ApRead, ProfitCenterRead,
+        TaxRead, BankRead, ArRead, ApRead, ProfitCenterRead, FixedAssetRead, FixedAssetManage, BudgetRead, BudgetManage,
+        ConsolidationRead, ConsolidationManage,
     ];
 
     /// <summary>平台角色（UMC JWT role）→ 权限集合</summary>

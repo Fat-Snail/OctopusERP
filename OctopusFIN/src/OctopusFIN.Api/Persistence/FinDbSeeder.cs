@@ -16,6 +16,7 @@ public static class FinDbSeeder
         EnsureCompatibleSchema(db);
 
         SeedBaseIfEmpty(db);
+        EnsureFixedAssetAccounts(db);
         SeedSimulatedBusiness(db); // 幂等：已有 SIM- 凭证则跳过
         SeedLinkedScenarioVouchers(db); // E2E-DEMO：按业务键与 OMS/WMS 串联的跨境凭证
         SeedLiSiFinance(db); // 易潮玩李四销售应收 + 5 张采购应付（幂等）
@@ -378,6 +379,32 @@ public static class FinDbSeeder
         );
 
         db.SaveChanges();
+    }
+
+    /// <summary>固定资产累计折旧和处置损益科目；旧库启动时幂等补齐。</summary>
+    public static void EnsureFixedAssetAccounts(FinDbContext db)
+    {
+        if (!db.Accounts.Any()) return;
+        var changed = false;
+        if (!db.Accounts.Any(a => a.AccountCode == "1602"))
+        {
+            db.Accounts.Add(new FinAccount
+            {
+                AccountCode = "1602", AccountName = "累计折旧", AccountType = "asset",
+                Direction = "credit", Level = 1, IsLeaf = true, Status = "active", CreatedAt = DateTime.UtcNow,
+            });
+            changed = true;
+        }
+        if (!db.Accounts.Any(a => a.AccountCode == "6115"))
+        {
+            db.Accounts.Add(new FinAccount
+            {
+                AccountCode = "6115", AccountName = "资产处置损益", AccountType = "expense",
+                Direction = "debit", Level = 1, IsLeaf = true, Status = "active", CreatedAt = DateTime.UtcNow,
+            });
+            changed = true;
+        }
+        if (changed) db.SaveChanges();
     }
 
     // ============ 模拟业务数据（幂等，供财务报表演示）============

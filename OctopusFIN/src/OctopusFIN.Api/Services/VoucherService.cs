@@ -3,7 +3,7 @@ using OctopusFIN.Api.Persistence;
 
 namespace OctopusFIN.Api.Services;
 
-public class VoucherService(FinDbContext db)
+public class VoucherService(FinDbContext db, BudgetService budgetService)
 {
     /// <summary>录入凭证（自动校验借贷平衡 + 期间是否开放）</summary>
     public async Task<(FinVoucher? voucher, string? error)> CreateAsync(VoucherInput input, long createdBy)
@@ -93,6 +93,8 @@ public class VoucherService(FinDbContext db)
         var period = await db.Periods.FirstOrDefaultAsync(p => p.PeriodId == v.PeriodId);
         if (period == null || period.Status == "closed")
             return (null, "期间已关账或不存在");
+        var budgetError = await budgetService.CheckPostingAsync(v);
+        if (budgetError is not null) return (null, budgetError);
 
         v.Status = "posted";
         v.PostedAt = DateTime.UtcNow;
