@@ -9,13 +9,16 @@ public class ApprovalService
     private readonly OaDbContext _db;
     private readonly IServiceProvider _sp;
     private readonly WebhookSender _webhook;
+    private readonly OaOutboxService _outbox;
     private readonly NotificationService _notif;
 
-    public ApprovalService(OaDbContext db, IServiceProvider sp, WebhookSender webhook, NotificationService notif)
+    public ApprovalService(OaDbContext db, IServiceProvider sp, WebhookSender webhook,
+        OaOutboxService outbox, NotificationService notif)
     {
         _db = db;
         _sp = sp;
         _webhook = webhook;
+        _outbox = outbox;
         _notif = notif;
     }
 
@@ -132,8 +135,9 @@ public class ApprovalService
             }
             // 同时推送 CRM 和 MES：各系统按 OaApprovalId 查找自己关心的单据，无关则忽略（幂等）
             var payload = new { OaApprovalId = approvalId, Approved = true, Comment = comment };
-            _webhook.PostToCrm("/api/approval-callback", payload);
-            _webhook.PostToMes("/api/webhook/approval-callback", payload);
+            _outbox.Add("CRM", "/api/approval-callback", payload);
+            _outbox.Add("MES", "/api/webhook/approval-callback", payload);
+            _db.SaveChanges();
             _ = _notif.NotifyUserAsync(approval.ApplicantId, "approval", $"您的申请「{approval.Title}」已通过审批");
             // P9：同时推送到 UMC 统一通知中心，让申请人在所有子系统的铃铛都能看到
             _webhook.PostToUmcNotify(approval.ApplicantId, "oa", "approval_result",
@@ -173,8 +177,9 @@ public class ApprovalService
         approval.UpdateTime = DateTime.UtcNow;
         _db.SaveChanges();
         var rejectPayload = new { OaApprovalId = approvalId, Approved = false, Comment = comment };
-        _webhook.PostToCrm("/api/approval-callback", rejectPayload);
-        _webhook.PostToMes("/api/webhook/approval-callback", rejectPayload);
+        _outbox.Add("CRM", "/api/approval-callback", rejectPayload);
+        _outbox.Add("MES", "/api/webhook/approval-callback", rejectPayload);
+        _db.SaveChanges();
         _ = _notif.NotifyUserAsync(approval.ApplicantId, "approval", $"您的申请「{approval.Title}」已被驳回");
         // P9：UMC 统一通知中心
         _webhook.PostToUmcNotify(approval.ApplicantId, "oa", "approval_result",

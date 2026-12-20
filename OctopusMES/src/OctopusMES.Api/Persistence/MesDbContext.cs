@@ -303,5 +303,10 @@ public class MesDbContext : DbContext
             .WithOne(x => x.Order)
             .HasForeignKey(x => x.OrderId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        b.Entity<MesOutboxMessage>().ToTable("mes_outbox_message");
+        b.Entity<MesOutboxMessage>().HasKey(x => x.Id);
+        b.Entity<MesOutboxMessage>().Property(x => x.Id).ValueGeneratedOnAdd();
+        b.Entity<MesOutboxMessage>().HasIndex(x => new { x.Status, x.NextAttemptAtUtc });
     }
 }

@@ -26,6 +26,7 @@ public class OATestFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseSetting("Outbox:WorkerEnabled", "false");
         builder.ConfigureServices(services =>
         {
             // 替换 DbContext 为共享内存 SQLite

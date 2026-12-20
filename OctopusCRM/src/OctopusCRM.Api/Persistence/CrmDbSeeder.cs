@@ -8,6 +8,7 @@ public static class CrmDbSeeder
 {
     public static void Seed(CrmDbContext db)
     {
+        EnsureOutboxSchema(db);
         // P16 门户身份绑定：旧库补列（ADR-007 列级自愈），必须在任何查询 UmcUserId 之前
         EnsurePortalSchema(db);
 
@@ -387,6 +388,39 @@ CREATE TABLE IF NOT EXISTS crm_customer_follow_up (
 CREATE INDEX IF NOT EXISTS IX_crm_customer_follow_up_customer ON crm_customer_follow_up(CustomerId);";
                 cmd.ExecuteNonQuery();
             }
+        }
+        finally
+        {
+            if (!wasOpen) conn.Close();
+        }
+    }
+
+    /// <summary>存量 CRM 库补齐持久发件箱表；新库由 EnsureCreated 按模型建表。</summary>
+    public static void EnsureOutboxSchema(CrmDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == ConnectionState.Open;
+        if (!wasOpen) conn.Open();
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS crm_outbox_message (
+    Id INTEGER NOT NULL CONSTRAINT PK_crm_outbox_message PRIMARY KEY AUTOINCREMENT,
+    Target TEXT NOT NULL,
+    Path TEXT NOT NULL,
+    PayloadJson TEXT NOT NULL,
+    Status TEXT NOT NULL,
+    Attempts INTEGER NOT NULL,
+    NextAttemptAtUtc TEXT NOT NULL,
+    LastError TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    DeliveredAt TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_crm_outbox_message_Status_NextAttemptAtUtc
+    ON crm_outbox_message (Status, NextAttemptAtUtc);";
+            cmd.ExecuteNonQuery();
         }
         finally
         {

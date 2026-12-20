@@ -2409,6 +2409,36 @@ CREATE INDEX IF NOT EXISTS IX_wms_domain_event_type_status ON wms_domain_event(E
                 cmd.ExecuteNonQuery();
             }
 
+            // 跨系统回调持久发件箱
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_outbox_message (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    Target TEXT NOT NULL,
+    Path TEXT NOT NULL,
+    PayloadJson TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    Attempts INTEGER NOT NULL DEFAULT 0,
+    NextAttemptAtUtc TEXT NOT NULL,
+    LastError TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    DeliveredAt TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_outbox_status_next ON wms_outbox_message(Status, NextAttemptAtUtc);";
+                cmd.ExecuteNonQuery();
+            }
+
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_stock_reservation (
+    CrmContractId INTEGER NOT NULL CONSTRAINT PK_wms_stock_reservation PRIMARY KEY,
+    ReservedAt TEXT NOT NULL
+);";
+                cmd.ExecuteNonQuery();
+            }
+
             // CB-33：仓储计费引擎（规则/账单/账单行/计费事件）
             using (var cmd = conn.CreateCommand())
             {

@@ -7,14 +7,14 @@ namespace OctopusOA.Api.Services;
 /// Q3-② 报销审批通过 → 推送 FIN 生成费用凭证（事件监听器扩展点，引擎零改动）。
 /// FIN 侧按 OaApprovalId 幂等（Source="oa-expense" + SourceRef），重复推送不会重复记账。
 /// </summary>
-public class ExpenseApprovedListener(WebhookSender webhook) : IProcessEventListener
+public class ExpenseApprovedListener(OaOutboxService outbox) : IProcessEventListener
 {
     public void OnEvent(ProcessEvent evt)
     {
         var payload = TryBuildPayload(evt);
         if (payload == null) return;
 
-        webhook.PostToFin("/api/webhook/oa/expense-approved", payload);
+        outbox.EnqueueAsync("FIN", "/api/webhook/oa/expense-approved", payload).GetAwaiter().GetResult();
     }
 
     /// <summary>public 供单元测试：仅 expense 流程且终审通过、且表单含有效金额时产出 payload</summary>

@@ -959,6 +959,26 @@ public class WmsDomainEvent
     public DateTime? ClosedAt { get; set; }
 }
 
+/// <summary>
+/// 跨系统回调的持久发件箱。业务状态与待发事件同库提交；发送失败由后台任务重试，
+/// 避免“本地已成功、下游没收到”永久丢失。
+/// </summary>
+public class WmsOutboxMessage
+{
+    public long Id { get; set; }
+    /// <summary>OMS / FIN</summary>
+    public string Target { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public string PayloadJson { get; set; } = "{}";
+    /// <summary>pending / delivered / dead</summary>
+    public string Status { get; set; } = "pending";
+    public int Attempts { get; set; }
+    public DateTime NextAttemptAtUtc { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? DeliveredAt { get; set; }
+}
+
 /// <summary>CB-33 仓储计费规则：按货主 + 费用类型 + 计费基准定价，有效期可配置。</summary>
 public class WmsBillingRule
 {

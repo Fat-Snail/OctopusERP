@@ -1,5 +1,8 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using OctopusMES.Api.Persistence;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -8,10 +11,12 @@ namespace OctopusMES.Api.Tests;
 public class WorkOrderTests : IClassFixture<MesTestFactory>
 {
     private readonly HttpClient _client;
+    private readonly MesTestFactory _factory;
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     public WorkOrderTests(MesTestFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
     }
 
@@ -71,6 +76,13 @@ public class WorkOrderTests : IClassFixture<MesTestFactory>
         doc!.RootElement.GetProperty("code").GetInt32().Should().Be(200);
         doc.RootElement.GetProperty("data").GetProperty("status").GetString().Should().Be("completed");
         doc.RootElement.GetProperty("data").GetProperty("completedQty").GetDecimal().Should().Be(850m);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MesDbContext>();
+        var outbox = await db.OutboxMessages.SingleAsync(x => x.Path == "/api/webhook/receive-goods"
+            && x.PayloadJson.Contains("\"MesWorkOrderId\":1"));
+        outbox.Status.Should().Be("pending");
+        outbox.Target.Should().Be("WMS");
+        outbox.PayloadJson.Should().Contain("\"Quantity\":850");
     }
 
     [Fact]

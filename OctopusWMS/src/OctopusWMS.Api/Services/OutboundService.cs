@@ -7,7 +7,8 @@ namespace OctopusWMS.Api.Services;
 
 public class OutboundService(
     WmsDbContext db, WebhookSender webhook, StockLedgerService ledger, UmcUserService umc,
-    ComplianceService compliance, OutboundCustomsInfoService customsInfo)
+    ComplianceService compliance, OutboundCustomsInfoService customsInfo,
+    WmsOutboxService outbox)
 {
     /// <summary>CB-20 申报快照：每个明细对应的 HS Code / 中英文申报名 / 申报价值。</summary>
     public record DeclareLine(long? PlmProductId, string ProductName, decimal Qty, string? HsCode, string? DeclareNameEn, decimal DeclareValue);
@@ -219,6 +220,26 @@ public class OutboundService(
 
         order.Status = "shipped";
         order.ShippedAt = DateTime.UtcNow;
+        WmsOutboxMessage? omsCallback = null;
+        WmsOutboxMessage? cogsCallback = null;
+        if (order.OmsOrderId.HasValue)
+        {
+            omsCallback = outbox.Add("OMS", "/api/webhook/wms/shipped", new
+            {
+                omsOrderId = order.OmsOrderId.Value,
+                wmsOutboundOrderId = order.OutboundId,
+                shippedAt = order.ShippedAt,
+            });
+        }
+        if (cogsAmount > 0)
+        {
+            cogsCallback = outbox.Add("FIN", "/api/webhook/wms-cogs", new
+            {
+                outboundCode = order.OutboundCode,
+                amount = Math.Round(cogsAmount, 4),
+                shippedAt = order.ShippedAt,
+            });
+        }
         await db.SaveChangesAsync();
 
         if (order.CrmContractId.HasValue)
@@ -229,6 +250,10 @@ public class OutboundService(
                 ShippedAt = order.ShippedAt
             });
         }
+        if (omsCallback is not null)
+            await outbox.TryDeliverAsync(omsCallback);
+        if (cogsCallback is not null)
+            await outbox.TryDeliverAsync(cogsCallback);
         return (order, null);
     }
 }

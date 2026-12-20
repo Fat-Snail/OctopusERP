@@ -144,6 +144,8 @@ builder.Services.AddScoped<OctopusOA.Api.Services.AttendanceService>();
 builder.Services.AddScoped<OctopusOA.Api.Services.MeetingService>();
 builder.Services.AddScoped<OctopusOA.Api.Services.DashboardService>();
 builder.Services.AddHostedService<OctopusOA.Api.Services.ApprovalSlaWorker>();
+builder.Services.AddScoped<OctopusOA.Api.Services.OaOutboxService>();
+builder.Services.AddHostedService<OctopusOA.Api.Services.OaOutboxWorker>();
 
 var app = builder.Build();
 

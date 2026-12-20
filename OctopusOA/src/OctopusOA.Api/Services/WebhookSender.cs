@@ -83,6 +83,40 @@ public class WebhookSender(IHttpClientFactory factory, IConfiguration config, IL
         });
     }
 
+    /// <summary>发件箱投递：按目标解析地址和密钥，返回可持久化的失败原因。</summary>
+    public async Task<(bool Ok, string? Error)> DeliverAsync(
+        string target, string path, string body, CancellationToken ct = default)
+    {
+        var (baseUrl, secret, header) = target switch
+        {
+            "WMS" => (config["Webhooks:WmsBaseUrl"], config["Webhooks:WmsSecret"] ?? "", "X-Wms-Signature"),
+            "MES" => (config["Webhooks:MesBaseUrl"], config["Webhooks:MesSecret"] ?? "", "X-Mes-Signature"),
+            "FIN" => (config["Webhooks:FinBaseUrl"], config["Webhooks:FinSecret"] ?? "", "X-Fin-Signature"),
+            "CRM" => (config["Webhooks:CrmBaseUrl"], config["Webhooks:CrmSecret"] ?? "", "X-Crm-Signature"),
+            _ => ("", "", ""),
+        };
+        if (string.IsNullOrWhiteSpace(baseUrl)) return (false, $"未配置 {target} 地址");
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + path)
+                { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            req.Headers.TryAddWithoutValidation(header, ComputeHmac(body, secret));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var resp = await factory.CreateClient().SendAsync(req, timeout.Token);
+            var text = await resp.Content.ReadAsStringAsync(timeout.Token);
+            if (!resp.IsSuccessStatusCode) return (false, $"HTTP {(int)resp.StatusCode}: {text[..Math.Min(text.Length, 200)]}");
+            using var doc = JsonDocument.Parse(text);
+            var ok = doc.RootElement.TryGetProperty("code", out var code) && code.GetInt32() == 200;
+            return ok ? (true, null) : (false, text[..Math.Min(text.Length, 300)]);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "OA outbox delivery to {Target} {Path} failed", target, path);
+            return (false, ex.Message);
+        }
+    }
+
     private static string ComputeHmac(string body, string secret)
     {
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));

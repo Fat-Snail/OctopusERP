@@ -31,6 +31,7 @@ public class CrmDbContext : DbContext
     public DbSet<CrmQuoteApprovalRule> QuoteApprovalRules => Set<CrmQuoteApprovalRule>();
     public DbSet<CrmQuoteApprovalLog> QuoteApprovalLogs => Set<CrmQuoteApprovalLog>();
     public DbSet<CrmPriceUnlockLog> PriceUnlockLogs => Set<CrmPriceUnlockLog>();
+    public DbSet<CrmOutboxMessage> OutboxMessages => Set<CrmOutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -230,5 +231,12 @@ public class CrmDbContext : DbContext
         b.Entity<CrmPriceListItem>().HasIndex(x => x.PriceListId);
         b.Entity<CrmPriceListVersion>().HasIndex(x => x.PriceListId);
         b.Entity<CrmPriceUnlockLog>().HasIndex(x => x.ContractId);
+        b.Entity<CrmOutboxMessage>(e =>
+        {
+            e.ToTable("crm_outbox_message");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.HasIndex(x => new { x.Status, x.NextAttemptAtUtc });
+        });
     }
 }

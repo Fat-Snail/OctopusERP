@@ -4,7 +4,7 @@ using OctopusMES.Api.Persistence;
 
 namespace OctopusMES.Api.Services;
 
-public class WorkOrderService(MesDbContext db, WebhookSender webhook, UmcUserService umc)
+public class WorkOrderService(MesDbContext db, WebhookSender webhook, UmcUserService umc, MesOutboxService outbox)
 {
     public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? keyword = null)
     {
@@ -70,9 +70,7 @@ public class WorkOrderService(MesDbContext db, WebhookSender webhook, UmcUserSer
         if (wo.PlannedEnd.HasValue)
             wo.ScheduleVarianceHr = (wo.ActualEnd!.Value - wo.PlannedEnd.Value).TotalHours;
 
-        await db.SaveChangesAsync();
-
-        webhook.PostToWms("/api/webhook/receive-goods", new
+        outbox.Add("WMS", "/api/webhook/receive-goods", new
         {
             MesWorkOrderId = wo.WorkOrderId,
             PlmProductId = wo.PlmProductId,
@@ -81,6 +79,7 @@ public class WorkOrderService(MesDbContext db, WebhookSender webhook, UmcUserSer
             Unit = wo.Unit,
             Quantity = completedQty
         });
+        await db.SaveChangesAsync();
 
         // P9：推送工单完工通知到 UMC 统一通知中心（创建人在所有子系统的铃铛都能看到）
         if (wo.CreatedBy > 0)

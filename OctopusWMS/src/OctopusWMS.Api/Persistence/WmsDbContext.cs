@@ -63,6 +63,8 @@ public class WmsDbContext : DbContext
     // CB-39 审计与域事件
     public DbSet<WmsAuditEvent> AuditEvents => Set<WmsAuditEvent>();
     public DbSet<WmsDomainEvent> DomainEvents => Set<WmsDomainEvent>();
+    public DbSet<WmsOutboxMessage> OutboxMessages => Set<WmsOutboxMessage>();
+    public DbSet<WmsStockReservation> StockReservations => Set<WmsStockReservation>();
     // CB-33 仓储计费引擎
     public DbSet<WmsBillingRule> BillingRules => Set<WmsBillingRule>();
     public DbSet<WmsBillingBill> BillingBills => Set<WmsBillingBill>();
@@ -192,6 +194,13 @@ public class WmsDbContext : DbContext
         b.Entity<WmsDomainEvent>().HasKey(x => x.EventId);
         b.Entity<WmsDomainEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
         b.Entity<WmsDomainEvent>().HasIndex(x => new { x.EventType, x.Status });
+        b.Entity<WmsOutboxMessage>().ToTable("wms_outbox_message");
+        b.Entity<WmsOutboxMessage>().HasKey(x => x.Id);
+        b.Entity<WmsOutboxMessage>().Property(x => x.Id).ValueGeneratedOnAdd();
+        b.Entity<WmsOutboxMessage>().HasIndex(x => new { x.Status, x.NextAttemptAtUtc });
+        b.Entity<WmsStockReservation>().ToTable("wms_stock_reservation");
+        b.Entity<WmsStockReservation>().HasKey(x => x.CrmContractId);
+        b.Entity<WmsStockReservation>().Property(x => x.CrmContractId).ValueGeneratedNever();
 
         // CB-33 仓储计费引擎
         b.Entity<WmsBillingRule>().ToTable("wms_billing_rule");

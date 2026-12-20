@@ -49,6 +49,7 @@ public class OaDbContext : DbContext
     public DbSet<FlowTask> FlowTasks => Set<FlowTask>();
     public DbSet<FlowExecution> FlowExecutions => Set<FlowExecution>();
     public DbSet<FlowHistory> FlowHistories => Set<FlowHistory>();
+    public DbSet<OaOutboxMessage> OutboxMessages => Set<OaOutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -230,6 +231,14 @@ public class OaDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedOnAdd();
             e.HasIndex(x => x.InstanceId);
+        });
+
+        b.Entity<OaOutboxMessage>(e =>
+        {
+            e.ToTable("oa_outbox_message");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedOnAdd();
+            e.HasIndex(x => new { x.Status, x.NextAttemptAtUtc });
         });
     }
 }

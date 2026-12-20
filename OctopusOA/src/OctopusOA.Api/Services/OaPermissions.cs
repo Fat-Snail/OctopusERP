@@ -48,6 +48,8 @@ public static class OaPermissions
     public const string ApprovalViewAll = "oa:approval:all";
     /// <summary>考勤统计/异常查看（管理视角）</summary>
     public const string AttendanceStats = "oa:attendance:stats";
+    /// <summary>跨系统发件箱管理：查看、人工重发失败/死信消息</summary>
+    public const string OutboxManage = "oa:outbox:manage";
 
     /// <summary>OA 角色 → 权限集合</summary>
     public static readonly IReadOnlyDictionary<string, string[]> RolePermissions =
