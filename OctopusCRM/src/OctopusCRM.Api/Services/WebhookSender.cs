@@ -31,6 +31,36 @@ public class WebhookSender(IHttpClientFactory factory, IConfiguration config, IL
         FireAndForget(baseUrl + path, payload, "X-Fin-Signature", secret);
     }
 
+    /// <summary>需要确认结果的 FIN 回调（例如回款核销）。失败时由业务层保留可补偿信息，不能静默成功。</summary>
+    public async Task<bool> PostToFinAsync(string path, object payload, CancellationToken ct = default)
+    {
+        var baseUrl = config["Webhooks:FinBaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl)) return false;
+        var secret = config["Webhooks:FinSecret"] ?? "";
+        try
+        {
+            var body = JsonSerializer.Serialize(payload);
+            using var req = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + path)
+                { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            req.Headers.TryAddWithoutValidation("X-Fin-Signature", ComputeHmac(body, secret));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var resp = await factory.CreateClient().SendAsync(req, timeout.Token);
+            if (!resp.IsSuccessStatusCode)
+            {
+                logger.LogWarning("FIN callback {Url} returned HTTP {Status}", path, (int)resp.StatusCode);
+                return false;
+            }
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(timeout.Token));
+            return doc.RootElement.TryGetProperty("code", out var code) && code.GetInt32() == 200;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "FIN callback {Url} failed", path);
+            return false;
+        }
+    }
+
     /// <summary>P9 — 推送到 UMC 统一通知中心</summary>
     public void PostToUmcNotify(long userId, string source, string type, string title,
         string? message = null, string? linkUrl = null, string? payloadJson = null)

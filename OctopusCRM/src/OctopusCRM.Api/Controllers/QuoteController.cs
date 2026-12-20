@@ -11,9 +11,7 @@ namespace OctopusCRM.Api.Controllers;
 public class QuoteController(
     QuoteService quoteService,
     PricingService pricingService,
-    IHttpClientFactory httpFactory,
-    IConfiguration config,
-    ILogger<QuoteController> logger) : ControllerBase
+    OaApprovalClient oa) : ControllerBase
 {
     private long GetCurrentUserId() =>
         long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 0;
@@ -155,13 +153,23 @@ public class QuoteController(
         if (pending)
         {
             var evaluation = await quoteService.EvaluateApprovalAsync(id);
-            var oaId = await SubmitToOaAsync(id, evaluation);
-            var quote = await quoteService.GetByIdAsync(id);
+            var (oaId, oaError) = await oa.SubmitAsync("Webhooks:QuoteApprovalTemplateId",
+                $"报价审批 {id}", new
+                {
+                    quoteId = id,
+                    matchedRules = evaluation.MatchedRules,
+                    approverRole = evaluation.ApproverRole,
+                });
+            if (oaId is null)
+            {
+                await quoteService.ResetApprovalSubmitAsync(id);
+                return Ok(new { code = 400, msg = oaError ?? "OA 审批提交失败，报价未进入审批", data = (object?)null });
+            }
             return Ok(new
             {
                 code = 200,
                 msg = "已提交审批，等待审批通过后自动激活",
-                data = new { activated = false, pendingApproval = true, oaApprovalId = oaId, approverRole = evaluation.ApproverRole },
+                data = new { activated = false, pendingApproval = true, oaApprovalId = oaId.Value, approverRole = evaluation.ApproverRole },
             });
         }
         return Ok(new { code = 200, msg = "报价已激活", data = new { activated = true, pendingApproval = false } });
@@ -206,50 +214,6 @@ public class QuoteController(
         return Ok(new { code = 200, msg = "报价已确认", data = (object?)null });
     }
 
-    /// <summary>调用 OA 发起真实审批；OA 不可达时记录警告并降级为本地待审批。</summary>
-    private async Task<long> SubmitToOaAsync(long quoteId, QuoteApprovalEvaluation evaluation)
-    {
-        var baseUrl = config["Webhooks:OaBaseUrl"];
-        var templateId = config["Webhooks:QuoteApprovalTemplateId"];
-        if (string.IsNullOrWhiteSpace(baseUrl) || !long.TryParse(templateId, out var tid))
-        {
-            logger.LogWarning("[quote] OA 审批未配置（OaBaseUrl/QuoteApprovalTemplateId），报价 {QuoteId} 停留在本地待审批", quoteId);
-            return quoteId + 100000L;
-        }
-        try
-        {
-            var client = httpFactory.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(5);
-            var body = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                templateId = tid,
-                title = $"报价审批 R{quoteId}",
-                formData = new { quoteId, matchedRules = evaluation.MatchedRules, approverRole = evaluation.ApproverRole },
-            });
-            var req = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/api/approval/submit")
-            {
-                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
-            };
-            var authHeader = Request.Headers.Authorization.ToString();
-            if (!string.IsNullOrWhiteSpace(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authHeader[7..]);
-            using var resp = await client.SendAsync(req);
-            if (!resp.IsSuccessStatusCode)
-            {
-                logger.LogWarning("[quote] OA 审批提交返回 HTTP {Status}", (int)resp.StatusCode);
-                return quoteId + 100000L;
-            }
-            var json = await resp.Content.ReadAsStringAsync();
-            using var doc = System.Text.Json.JsonDocument.Parse(json);
-            var oaId = doc.RootElement.GetProperty("data").GetProperty("approvalId").GetInt64();
-            return oaId;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "[quote] OA 审批不可达，报价 {QuoteId} 停留在本地待审批", quoteId);
-            return quoteId + 100000L;
-        }
-    }
 }
 
 public record CreateQuoteRequest(

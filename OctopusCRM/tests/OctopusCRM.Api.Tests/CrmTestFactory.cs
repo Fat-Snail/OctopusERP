@@ -7,8 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OctopusCRM.Api.Persistence;
+using System.Net;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace OctopusCRM.Api.Tests;
 
@@ -26,6 +29,9 @@ public class CrmTestFactory : WebApplicationFactory<Program>
     {
         // 测试不真推外部系统：PLM 商品详情链路显式置空，验证降级行为
         builder.UseSetting("Webhooks:PlmBaseUrl", "");
+        // 审批必须走真实 OA 契约；测试用本地桩返回真实格式的 approvalId，不再使用伪 ID。
+        builder.UseSetting("Webhooks:OaBaseUrl", "http://oa.test");
+        builder.UseSetting("Outbox:WorkerEnabled", "false");
         builder.ConfigureServices(services =>
         {
             // 替换 DbContext 为共享内存 SQLite
@@ -38,6 +44,7 @@ public class CrmTestFactory : WebApplicationFactory<Program>
             // 测试环境：无验证的测试 Auth scheme
             services.AddAuthentication("Test")
                 .AddScheme<AuthenticationSchemeOptions, CrmTestAuthHandler>("Test", _ => { });
+            services.AddSingleton<IHttpClientFactory>(new OaStubHttpClientFactory());
 
             services.PostConfigure<AuthenticationOptions>(o =>
             {
@@ -60,6 +67,51 @@ public class CrmTestFactory : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         if (disposing) _connection.Dispose();
+    }
+}
+
+/// <summary>CRM 审批测试的 OA 契约桩；只为 /api/approval/submit 返回合法 approvalId。</summary>
+public sealed class OaStubHttpClientFactory : IHttpClientFactory
+{
+    private int _nextId = 910000;
+    public HttpClient CreateClient(string name) => new(new Handler(this), disposeHandler: false);
+
+    private sealed class Handler(OaStubHttpClientFactory owner) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/approval/submit")
+            {
+                var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+                using var doc = JsonDocument.Parse(body);
+                var title = doc.RootElement.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
+                // 简单按前缀区分，确保合同与回款的请求确实走不同模板（测试另用捕获桩断言模板号）。
+                var templateId = doc.RootElement.TryGetProperty("templateId", out var tb) ? tb.GetInt64() : 0;
+                var id = Interlocked.Increment(ref owner._nextId);
+                var payload = new
+                {
+                    code = 200,
+                    msg = "ok",
+                    data = new { approvalId = id, title, templateId, status = "pending" },
+                };
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"),
+                };
+            }
+            if ((request.RequestUri?.AbsolutePath ?? "").StartsWith("/api/webhook/", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"code":200,"msg":"ok","data":{}}""", Encoding.UTF8, "application/json"),
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+            };
+        }
     }
 }
 

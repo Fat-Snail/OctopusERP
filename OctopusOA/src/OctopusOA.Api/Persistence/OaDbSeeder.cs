@@ -26,6 +26,9 @@ public static class OaDbSeeder
         try { SeedQuoteApprovalTemplate(db); }
         catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedQuoteApprovalTemplate 失败(已跳过): {ex.Message}"); }
 
+        try { SeedContractPaymentApprovalTemplates(db); }
+        catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedContractPaymentApprovalTemplates 失败(已跳过): {ex.Message}"); }
+
         // 审批中心：采购订单审批流程定义（图引擎，幂等）
         try { SeedFlowDefinitions(db); }
         catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedFlowDefinitions 失败(已跳过): {ex.Message}"); }
@@ -361,6 +364,40 @@ public static class OaDbSeeder
             new WorkflowNode { NodeId = 531, TemplateId = 53, NodeName = "管理员审批", NodeOrder = 2, ApproverType = "role", ApproverValue = "admin", SlaHours = 24 });
         db.SaveChanges();
         Console.WriteLine("[OaDbSeeder] 报价审批模板已补齐 (TemplateId=53)");
+    }
+
+    /// <summary>CRM 合同、回款审批模板（54/55）；与报价模板一致，使用模板化审批中心而非 Flow 定义。</summary>
+    private static void SeedContractPaymentApprovalTemplates(OaDbContext db)
+    {
+        if (!db.Templates.Any(t => t.TemplateCode == "contract_approval"))
+        {
+            db.Templates.Add(new WorkflowTemplate
+            {
+                TemplateId = 54, TemplateName = "合同审批", TemplateCode = "contract_approval",
+                Description = "CRM 合同提交审批：业务负责人 → 管理员",
+                Icon = "FileCheck", Status = 1,
+                FormSchema = """{"fields":[{"key":"contractId","label":"合同ID","type":"number","required":true},{"key":"contractCode","label":"合同编号","type":"text"},{"key":"totalAmount","label":"合同金额","type":"number","required":true},{"key":"currency","label":"币种","type":"text"}]}""",
+            });
+            db.Nodes.AddRange(
+                new WorkflowNode { NodeId = 540, TemplateId = 54, NodeName = "业务负责人审批", NodeOrder = 1, ApproverType = "role", ApproverValue = "manager", SlaHours = 24 },
+                new WorkflowNode { NodeId = 541, TemplateId = 54, NodeName = "管理员审批", NodeOrder = 2, ApproverType = "role", ApproverValue = "admin", SlaHours = 24 });
+        }
+
+        if (!db.Templates.Any(t => t.TemplateCode == "payment_approval"))
+        {
+            db.Templates.Add(new WorkflowTemplate
+            {
+                TemplateId = 55, TemplateName = "回款审批", TemplateCode = "payment_approval",
+                Description = "CRM 大额回款（≥10 万元）提交审批：财务负责人 → 管理员",
+                Icon = "Receipt", Status = 1,
+                FormSchema = """{"fields":[{"key":"paymentId","label":"回款ID","type":"number","required":true},{"key":"contractId","label":"合同ID","type":"number","required":true},{"key":"amount","label":"回款金额","type":"number","required":true},{"key":"paymentMethod","label":"收款方式","type":"text"}]}""",
+            });
+            db.Nodes.AddRange(
+                new WorkflowNode { NodeId = 550, TemplateId = 55, NodeName = "财务负责人审批", NodeOrder = 1, ApproverType = "role", ApproverValue = "oa_admin", SlaHours = 24 },
+                new WorkflowNode { NodeId = 551, TemplateId = 55, NodeName = "管理员审批", NodeOrder = 2, ApproverType = "role", ApproverValue = "admin", SlaHours = 24 });
+        }
+
+        db.SaveChanges();
     }
 
     private static void SeedGarmentTemplates(OaDbContext db)

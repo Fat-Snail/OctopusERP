@@ -248,6 +248,8 @@ public static class CrmDbSeeder
                 ("PrivacyLevel", "TEXT NULL DEFAULT 'normal'"),
                 ("ProtectionUntil", "TEXT NULL"),
                 ("LastFollowUpAt", "TEXT NULL"),
+                ("CreditLimit", "DECIMAL(18,4) NULL"),
+                ("CreditStatus", "TEXT NOT NULL DEFAULT 'active'"),
             })
             {
                 if (ColumnExists(conn, "crm_customer", col)) continue;

@@ -80,12 +80,17 @@ builder.Services.AddScoped<QuoteService>();
 builder.Services.AddScoped<PricingService>();
 builder.Services.AddScoped<ContractPricingService>();
 builder.Services.AddScoped<ContractService>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<OaApprovalClient>();
+builder.Services.AddScoped<CustomerCreditService>();
 builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<CustomerScopeService>();
 builder.Services.AddScoped<FollowUpReminderService>();
 builder.Services.AddScoped<ISalesWorkbenchUpstream, HttpSalesWorkbenchUpstream>();
 builder.Services.AddScoped<SalesWorkbenchService>();
 builder.Services.AddScoped<PortalIdentityService>();
+builder.Services.AddScoped<CrmOutboxService>();
+builder.Services.AddHostedService<CrmOutboxWorker>();
 
 builder.Services.AddHttpClient();
 // MENU_UPGRADE_PLAN P2：UMC 下发菜单（失败回退本地，不锁死用户）

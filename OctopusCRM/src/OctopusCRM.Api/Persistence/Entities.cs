@@ -50,6 +50,10 @@ public class CrmCustomer
     public DateTime? ProtectionUntil { get; set; }
     /// <summary>最近一次系统留痕跟进时间（有效跟进）。</summary>
     public DateTime? LastFollowUpAt { get; set; }
+    /// <summary>信用额度；null 表示尚未设置授信（不做额度拦截）。</summary>
+    public decimal? CreditLimit { get; set; }
+    /// <summary>active / hold（冻结后不能新提交合同）</summary>
+    public string CreditStatus { get; set; } = "active";
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

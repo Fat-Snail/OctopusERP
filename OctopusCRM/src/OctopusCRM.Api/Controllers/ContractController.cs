@@ -280,43 +280,31 @@ public class ContractController(ContractService contractService, CrmDbContext db
 [ApiController]
 [Route("api/payment")]
 [Authorize]
-public class PaymentController(CrmDbContext db, Services.WebhookSender webhook) : ControllerBase
+public class PaymentController(PaymentService payments) : ControllerBase
 {
     [HttpPut("{paymentId:long}/submit")]
     [RequirePermission(CrmPermissions.PaymentManage)]
     public async Task<IActionResult> Submit(long paymentId)
     {
-        var payment = await db.Payments.FindAsync(paymentId);
-        if (payment == null) return Ok(new { code = 404, msg = "回款记录不存在", data = (object?)null });
-        if (payment.Status != "pending") return Ok(new { code = 400, msg = "仅待确认状态可提交审批", data = (object?)null });
-
-        payment.Status = "pending_approval";
-        payment.OaApprovalId = 99997L; // mock
-        await db.SaveChangesAsync();
-        return Ok(new { code = 200, msg = "已提交审批", data = new { oaApprovalId = payment.OaApprovalId } });
+        var (oaApprovalId, error) = await payments.SubmitAsync(paymentId);
+        if (error != null)
+        {
+            var code = error == "回款记录不存在" ? 404 : 400;
+            return Ok(new { code, msg = error, data = (object?)null });
+        }
+        return Ok(new { code = 200, msg = "已提交审批", data = new { oaApprovalId } });
     }
 
     [HttpPut("{paymentId:long}/confirm")]
     [RequirePermission(CrmPermissions.PaymentManage)]
     public async Task<IActionResult> Confirm(long paymentId)
     {
-        var payment = await db.Payments.FindAsync(paymentId);
-        if (payment == null) return Ok(new { code = 404, msg = "回款记录不存在", data = (object?)null });
-        if (payment.Status != "pending" && payment.Status != "pending_approval")
-            return Ok(new { code = 400, msg = "无法确认当前状态的回款", data = (object?)null });
-
-        payment.Status = "confirmed";
-        await db.SaveChangesAsync();
-
-        // Q3-① 回款确认 → 通知 FIN 自动核销应收（收款凭证由 FIN 侧生成，AR 收齐后自动结清）
-        webhook.PostToFin("/api/webhook/crm/payment-received", new
+        var error = await payments.ConfirmAsync(paymentId);
+        if (error != null)
         {
-            crmContractId = payment.ContractId,
-            crmPaymentId = payment.PaymentId,
-            amount = payment.Amount,
-            paymentMethod = payment.PaymentMethod,
-            bankReference = payment.BankReference,
-        });
+            var code = error == "回款记录不存在" ? 404 : 400;
+            return Ok(new { code, msg = error, data = (object?)null });
+        }
 
         return Ok(new { code = 200, msg = "回款已确认", data = (object?)null });
     }

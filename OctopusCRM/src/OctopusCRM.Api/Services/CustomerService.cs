@@ -54,6 +54,8 @@ public sealed class CustomerDetailDto
     public string PrivacyLevel { get; set; } = "normal";
     public DateTime? ProtectionUntil { get; set; }
     public DateTime? LastFollowUpAt { get; set; }
+    public decimal? CreditLimit { get; set; }
+    public string CreditStatus { get; set; } = "active";
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -290,6 +292,8 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
             // 保护期/有效跟进时间是业务状态，不是隐私字段；负责人需要看到
             ProtectionUntil = c.ProtectionUntil,
             LastFollowUpAt = c.LastFollowUpAt,
+            CreditLimit = c.CreditLimit,
+            CreditStatus = c.CreditStatus,
             CreatedBy = c.CreatedBy,
             CreatedAt = c.CreatedAt,
             UpdatedAt = c.UpdatedAt,

@@ -28,6 +28,9 @@ public static class CrmPermissions
     public const string QuoteManage = "crm:quote:manage";
     public const string ContractManage = "crm:contract:manage";
     public const string PaymentManage = "crm:payment:manage";
+    public const string CreditManage = "crm:credit:manage";
+    /// <summary>跨系统发件箱管理：查看、人工重发失败/死信消息（当前仅 admin）</summary>
+    public const string OutboxManage = "crm:outbox:manage";
 
     /// <summary>业务岗（UMC editor）：可推进商机与合同，不可确认收款</summary>
     private static readonly string[] Sales =

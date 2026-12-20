@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OctopusCRM.Api\OctopusCRM.Api.csproj" />
+    <ProjectReference Include="..\..\..\OctopusWMS\src\OctopusWMS.Api\OctopusWMS.Api.csproj" Aliases="WmsApi" />
   </ItemGroup>
 
 </Project>

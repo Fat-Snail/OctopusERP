@@ -46,7 +46,7 @@ public record QuotePrecheck(
 public record QuoteApprovalEvaluation(
     bool RequiresApproval, IReadOnlyList<string> MatchedRules, string? ApproverRole);
 
-public class QuoteService(CrmDbContext db, PlmProductService plm, IHttpContextAccessor http)
+public class QuoteService(CrmDbContext db, PlmProductService plm, IHttpContextAccessor http, OaApprovalClient oa)
 {
     private long CurrentUserId =>
         long.TryParse(http.HttpContext?.User?.FindFirst("sub")?.Value, out var id) ? id : 0;
@@ -519,14 +519,34 @@ public class QuoteService(CrmDbContext db, PlmProductService plm, IHttpContextAc
         var quote = await db.Quotes.FindAsync(id);
         if (quote == null) return (0, "报价单不存在");
         if (quote.Status != "draft") return (0, "仅草稿状态可提交审批");
-        var oaId = quote.QuoteId + 100000L;
+        var (oaId, oaError) = await oa.SubmitAsync("Webhooks:QuoteApprovalTemplateId",
+            $"报价审批 {quote.QuoteCode}", new
+            {
+                quoteId = quote.QuoteId,
+                quoteCode = quote.QuoteCode,
+                customerId = quote.CustomerId,
+                totalAmount = quote.TotalAmount,
+                currency = quote.Currency,
+            });
+        if (oaId is null) return (0, oaError ?? "OA 审批提交失败");
+
         quote.Status = "pending_approval";
-        quote.OaApprovalId = oaId;
+        quote.OaApprovalId = oaId.Value;
         quote.ApprovalStatus = "pending";
         quote.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         await WriteStatusLogAsync(id, "draft", "pending_approval", "submit", "提交审批（旧接口）", CurrentUserId);
-        return (oaId, null);
+        return (oaId.Value, null);
+    }
+
+    /// <summary>OA 提交失败时撤销“审批中”的临时子状态，保持可编辑且可重试。</summary>
+    public async Task ResetApprovalSubmitAsync(long id)
+    {
+        var quote = await db.Quotes.FirstOrDefaultAsync(x => x.QuoteId == id);
+        if (quote is null || quote.Status != "draft" || quote.ApprovalStatus != "pending") return;
+        quote.ApprovalStatus = "none";
+        quote.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
     }
 
     public async Task<string?> ApprovalCallbackAsync(long oaApprovalId, bool approved) =>

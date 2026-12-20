@@ -14,7 +14,7 @@ namespace OctopusCRM.Api.Controllers;
 [ApiController]
 [Route("api/customer")]
 [Authorize]
-public class CustomerController(CustomerService customerService) : ControllerBase
+public class CustomerController(CustomerService customerService, CustomerCreditService creditService) : ControllerBase
 {
     private long GetCurrentUserId() =>
         long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 0;
@@ -89,6 +89,28 @@ public class CustomerController(CustomerService customerService) : ControllerBas
         var error = await customerService.DeleteAsync(id);
         if (error != null) return Ok(new { code = 404, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "删除成功", data = (object?)null });
+    }
+
+    /// <summary>客户信用视图：额度、已占用（未收合同余额）、可用额度。</summary>
+    [HttpGet("{id:long}/credit")]
+    public async Task<IActionResult> GetCredit(long id)
+    {
+        if (await customerService.GetByIdAsync(id) is null)
+            return Ok(new { code = 404, msg = "客户不存在或无权访问", data = (object?)null });
+        var data = await creditService.GetAsync(id);
+        return Ok(new { code = 200, msg = "ok", data });
+    }
+
+    /// <summary>设置/冻结客户信用；只允许授信管理员，变更写客户审计日志。</summary>
+    [HttpPut("{id:long}/credit")]
+    [RequirePermission(CrmPermissions.CreditManage)]
+    public async Task<IActionResult> SetCredit(long id, [FromBody] SetCustomerCreditRequest req)
+    {
+        if (await customerService.GetByIdAsync(id) is null)
+            return Ok(new { code = 404, msg = "客户不存在或无权访问", data = (object?)null });
+        var (data, error) = await creditService.SetAsync(id, req.CreditLimit, req.CreditStatus, req.Reason, GetCurrentUserId());
+        if (error is not null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "客户信用已更新", data });
     }
 
     [HttpGet("{id:long}/contacts")]
@@ -235,3 +257,5 @@ public record FollowUpRequest(
     string Content,
     string? NextAction,
     DateTime? ContactedAt);
+
+public record SetCustomerCreditRequest(decimal? CreditLimit, string? CreditStatus, string? Reason);

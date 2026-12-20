@@ -12,6 +12,7 @@ namespace OctopusCRM.Api.Controllers;
 public class ApprovalCallbackController(
     QuoteService quoteService,
     ContractService contractService,
+    PaymentService paymentService,
     IConfiguration configuration) : ControllerBase
 {
     [HttpPost]
@@ -33,6 +34,7 @@ public class ApprovalCallbackController(
 
         await quoteService.ApprovalCallbackAsync(req.OaApprovalId, req.Approved);
         await contractService.ApprovalCallbackAsync(req.OaApprovalId, req.Approved);
+        await paymentService.ApprovalCallbackAsync(req.OaApprovalId, req.Approved);
 
         return Ok(new { code = 200, msg = "ok", data = (object?)null });
     }

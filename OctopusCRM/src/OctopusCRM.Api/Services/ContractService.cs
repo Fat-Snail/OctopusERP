@@ -15,7 +15,8 @@ public record ContractListRow(
     DateTime? DeliveryDate,
     DateTime CreatedAt);
 
-public class ContractService(CrmDbContext db, WebhookSender webhook)
+public class ContractService(
+    CrmDbContext db, CrmOutboxService outbox, OaApprovalClient oa, CustomerCreditService credit)
 {
     public async Task<(List<ContractListRow> Rows, int Total)> GetListAsync(
         long? customerId, string? status, int page = 1, int size = 20)
@@ -137,37 +138,53 @@ public class ContractService(CrmDbContext db, WebhookSender webhook)
         var contract = await db.Contracts.FindAsync(id);
         if (contract == null) return (0, "合同不存在");
         if (contract.Status != "draft") return (0, "仅草稿状态可提交审批");
+        var (creditOk, creditError) = await credit.CheckAsync(contract.CustomerId, contract.TotalAmount, contract.ContractId);
+        if (!creditOk) return (0, creditError ?? "客户信用校验未通过");
 
-        // 用 contractId 生成唯一的 mock 审批ID，实际应调 OA 接口
-        var mockApprovalId = contract.ContractId + 200000L;
+        var (oaId, error) = await oa.SubmitAsync("Webhooks:ContractApprovalTemplateId",
+            $"合同审批 {contract.ContractCode}", new
+            {
+                contractId = contract.ContractId,
+                contractCode = contract.ContractCode,
+                quoteId = contract.QuoteId,
+                customerId = contract.CustomerId,
+                title = contract.Title,
+                totalAmount = contract.TotalAmount,
+                currency = contract.Currency,
+            });
+        if (oaId is null) return (0, error ?? "OA 审批提交失败");
+
         contract.Status = "pending_approval";
-        contract.OaApprovalId = mockApprovalId;
+        contract.OaApprovalId = oaId.Value;
         contract.UpdatedAt = DateTime.UtcNow;
 
         await db.SaveChangesAsync();
-        return (mockApprovalId, null);
+        return (oaId.Value, null);
     }
 
     public async Task<string?> ApprovalCallbackAsync(long oaApprovalId, bool approved)
     {
         var contract = await db.Contracts.FirstOrDefaultAsync(x => x.OaApprovalId == oaApprovalId);
-        if (contract == null) return null;
+        if (contract == null || contract.Status != "pending_approval") return null;
 
         if (approved)
         {
+            var (creditOk, creditError) = await credit.CheckAsync(contract.CustomerId, contract.TotalAmount, contract.ContractId);
+            if (!creditOk)
+            {
+                contract.Status = "draft";
+                contract.OaApprovalId = null;
+                contract.Remark = $"{contract.Remark} | 审批通过但信用复核未通过：{creditError}".Trim();
+                contract.UpdatedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+                return creditError;
+            }
             contract.Status = "active";
             contract.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
 
             var items = await db.ContractItems.Where(x => x.ContractId == contract.ContractId).ToListAsync();
-            webhook.PostToWms("/api/webhook/reserve-stock", new
-            {
-                CrmContractId = contract.ContractId,
-                Items = items.Select(i => new { i.ProductName, i.PlmProductId, i.Quantity }).ToArray()
-            });
-
-            // 服装行业：合同激活 → 通知 MES 创建排程订单池条目
-            await NotifyMesGarmentOrderAsync(contract, items);
+            await QueueActivationEventsAsync(contract, items);
+            await db.SaveChangesAsync();
         }
         else
         {
@@ -187,11 +204,22 @@ public class ContractService(CrmDbContext db, WebhookSender webhook)
 
         contract.Status = "active";
         contract.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync();
 
         var items = await db.ContractItems.Where(x => x.ContractId == contract.ContractId).ToListAsync();
-        await NotifyMesGarmentOrderAsync(contract, items);
+        await QueueActivationEventsAsync(contract, items);
+        await db.SaveChangesAsync();
         return null;
+    }
+
+    /// <summary>合同激活（审批通过或手工执行）统一排队 WMS 预占与服装 MES 排程事件，随合同状态同库提交。</summary>
+    private async Task QueueActivationEventsAsync(CrmContract contract, List<CrmContractItem> items)
+    {
+        outbox.Add("WMS", "/api/webhook/reserve-stock", new
+        {
+            CrmContractId = contract.ContractId,
+            Items = items.Select(i => new { i.ProductName, i.PlmProductId, i.Quantity }).ToArray()
+        });
+        await NotifyMesGarmentOrderAsync(contract, items);
     }
 
     public async Task<string?> ShipAsync(long id, string? trackingNumber, DateTime? actualDeliveryDate)
@@ -250,7 +278,7 @@ public class ContractService(CrmDbContext db, WebhookSender webhook)
         var customerStyle = await db.CustomerStyles.FirstOrDefaultAsync(
             x => x.CustomerId == contract.CustomerId && x.CustomerOrderNo == contract.CustomerOrderNo);
 
-        webhook.PostToMes("/api/webhook/garment-order-created", new
+        outbox.Add("MES", "/api/webhook/garment-order-created", new
         {
             ContractId = contract.ContractId,
             CustomerId = contract.CustomerId,
