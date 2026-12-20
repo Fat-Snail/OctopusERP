@@ -16,6 +16,16 @@ Run against `git diff` for every PR before merge.
 - [ ] All protected endpoints have explicit auth guards
 - [ ] No dangerous CORS combination (`AllowAnyOrigin` + `AllowCredentials`)
 
+### Permission gate (new page/menu/API; any miss is a blocker)
+- [ ] Permission Card from `.claude/rules/permission-gate.md` is filled
+- [ ] New menu has page + button permission registration and an idempotent updater
+- [ ] Existing role grants are explicit allow-lists; no `systemCode == "x"` bulk grants
+- [ ] New route has `meta.perm`; sidebar respects server menu scope; empty menu never falls back to full local menu
+- [ ] New read **and** write endpoints have permission guards, not only `[Authorize]`
+- [ ] Data/tenant filters cover list, detail, stats, export, autocomplete, pre-write ownership
+- [ ] Tenant/row scope comes from server identity, never query/body tenantId/createdBy
+- [ ] Tests: 401 / 403 (incl. read endpoint) / 200; menu difference; cross-tenant same-id isolation
+
 ### Database
 - [ ] New entities/models have a corresponding migration
 - [ ] Queries do not bypass the repository layer

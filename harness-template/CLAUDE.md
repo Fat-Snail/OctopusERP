@@ -116,6 +116,33 @@ cd {{FRONTEND_DIR}} && npx tsc --noEmit
 
 Every new feature requires a test file before the implementation file.
 
+### Permission gate (mandatory for new pages / menus / APIs)
+
+Read `.claude/rules/permission-gate.md` before coding any page, route, menu, list,
+detail, export, dashboard aggregate, write endpoint, background job, AI tool, or role
+grant. Fill its **Permission Card** in the task/PR first. If role matrix or tenant
+source is unclear, ask — never default to all authenticated users or admin only.
+
+A page is not done until all layers are closed:
+
+- **Menu**: page + button permissions registered; idempotent incremental update for
+  existing databases; existing role grants explicitly adjusted (no system-wide bulk
+  grants; stale grants removed).
+- **Frontend**: every route has `meta.perm`; server menu scope is authoritative when
+  present; empty server menu never falls back to the full local menu; local fallback
+  items also carry permission codes.
+- **Backend**: every new read and write endpoint has a permission guard, not just
+  `[Authorize]`.
+- **Data/tenant**: list, detail, count/stats, export, autocomplete, pre-write ownership,
+  jobs and AI tools all filter tenant + row scope derived from server identity only.
+  New tables carry a tenant key; tenant admin != global admin; scope failure fails closed.
+- **Tests**: anonymous 401, unauthorized 403, authorized 200, menu difference, direct
+  URL guard, read-interface 403, cross-tenant same-id list/detail/write isolation.
+
+Any `[Authorize]`-only data endpoint, route without `meta.perm`, local full menu
+fallback, system-wide role grant, or tenant-scope decision from query/body is a
+blocking review finding.
+
 ---
 
 ## API conventions

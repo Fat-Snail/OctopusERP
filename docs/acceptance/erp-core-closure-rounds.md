@@ -325,12 +325,12 @@ WMS 前端 `npx vue-tsc --noEmit` 通过。
 | 子系统 | 通过数 |
 |---|---:|
 | WMS | 525 |
-| MES | 189 |
+| MES | 202 |
 | OA | 163 |
-| OMS | 128 |
-| CRM | 130 |
+| OMS | 130 |
+| CRM | 131 |
 | FIN | 131 |
-| **合计** | **1266** |
+| **合计** | **1282** |
 
 ## 下一阶段未完成
 
@@ -368,3 +368,38 @@ WMS 前端 `npx vue-tsc --noEmit` 通过。
 - `npx vue-tsc --noEmit` 和 `npm run build` 通过。
 - 修复现有 `/403` 路由被 Vue Router 5 拒绝（`path: '403'` 未以 `/` 开头）导致 MES 根页面整体白屏的问题；无头浏览器实测 `/login`、`/mrp` 均可渲染，控制台无运行时异常。
 - 在 `MesDbSeeder.Seed` 增加幂等 `SeedMrpDemo`：写入两条演示运行 `MRP-DEMO-001`（completed，1 条生产 + 3 条采购建议）和 `MRP-DEMO-002`（partial，带未匹配 SKU 预警），引用当前 MES 产品与 BOM 物料，不依赖外部系统实时在线。MES 定向 MRP 测试与全量回归通过（189 项）。
+
+### 补充：菜单权限与租户数据范围加固
+
+- **菜单根因**：MES 前端原先会把本地全量菜单合并进 UMC 下发菜单；`/my-menus` 对没有 MES 页面授权的用户（李四/common）返回空且被误标记为 `local` 后，也触发了本地全量兜底。已改为：UMC 明确返回空菜单即显示空菜单；只有 UMC 真正不可达才使用本地菜单，且本地兜底每项都需要对应权限码。
+- **角色授权纠偏**：`yiyi_buyer` 只保留采购工作台/供应商/采购单/询价/模具/IQC/绩效与工作台入口；`yiyi_mc` 只保留 MC 工作台/MRP/生产排程/工单相关页面；两者不再共享全部 MES 菜单。`yiyi_sales` 没有 MES 页面；`yiyi_admin` 不再显示采购/MC 岗位工作台。新增 UMC MRP 页面菜单并于种子幂等补权。
+- **服务端限制**：`/api/buyer-workbench` 需要新权限 `mes:workbench:buyer`，`/api/mc-workbench` 需要 `mes:workbench:mc`；李四（销售）、普通 common 用户、采购员访问 MC、物控访问采购看板均返回 403，不能只靠隐藏菜单。
+- **租户范围初版**：新增 UMC `POST /api/internal/users/scoped-user-ids` 返回数据范围用户集合；OMS 订单列表/详情/履约/写操作的 `yiyi_admin` 不再全量，改为 UMC 数据范围内的 `CreatedBy`；CRM 客户列表/详情对 `yiyi_admin` 按 UMC 部门树 `OwnerDeptId`/范围内用户过滤，公海和其他集团客户不再可见；全局 `admin` 才保留全量。
+- UMC 新增 `InternalScopedUsersDto`（scope/deptIds/userIds）并测试；CRM 客户范围测试确认易尤管理员只看到 507 部门的 3 个客户，其他客户详情 404。
+
+**仍未覆盖**：平台业务表尚未有统一 `tenant_id` 列；CRM 的合同/报价/统计、MES 其它列表和看板、FIN/WMS 多数读接口仍按“登录即可读”或全局范围返回，未完成全站租户隔离；本次先修复已复现的菜单/岗位工作台/OMS 订单/CRM 客户越权。本轮回归：6 个主相关系统 1282 项、UMC 335 项、PLM 90 项、HRM 48 项全部通过，8 个受影响前端构建通过（含 CRM/FIN/HRM/MES/OA/OMS/PLM/WMS）。
+
+### 补充：菜单与按钮权限口径一致（OMS `oms:rule:manage` 修复）
+
+- **复现**：OMS 的订单规则页被销售角色（`yiyi_sales`）在 UMC 菜单中看到，点进去却被路由守卫拦为“无权限，需要 `oms:rule:manage`”。
+- **根因 1**：UMC 种子把整个 CRM/OMS/OA 系统所有 C 页面与 F 按钮都授予 `yiyi_sales`，其中包含 `oms:rule:manage`、`oms:risk:manage`、`oms:refund:approve` 等管理权限；采购员/MC 也仍保留越界的 MES 按钮授权。
+- **根因 2**：业务系统 `SystemPermissionService` 默认 `PermissionSource=local`，只认本地角色映射，忽略 UMC 写给 access token 的 `permission` claims，导致 UMC 菜单、按钮权限与前后端 `my-perms` 口径不一致。
+- **修复**：UMC 种子将 `yiyi_sales` 收窄为明确白名单的销售页面（CRM 客户/询盘/报价/合同/销售看板，OMS 订单/售后，OA 个人审批/流程/公告/考勤/会议等）及相应非管理按钮；采购员/MC 的 UMC MES 按钮权限全部移除，仅由代码岗位权限表授权；8 个业务系统 `appsettings.json` 启用 `Octopus:PermissionSource=union`，UMC 权限与本地权限取并集。
+- **返回上一页**：8 个系统的 `NoPermissionView.vue` 原先把被拦截的 `from` 地址再次 `router.push()`，二次命中守卫又回到无权限页。改为优先 `router.back()`，无浏览历史时 `router.replace('/')`。
+- **测试**：新增 UMC 销售角色菜单/按钮权限检查、OMS union permission claim 生效检查；本轮回归 UMC 335、OMS 130 项，前端 8 个项目全部重新构建通过。
+
+### 补充：HRM 页面权限与读接口收紧
+
+- **复现**：任意成员直接访问 `http://localhost:5182/home` 仍能进入 HRM，并可通过员工/薪资/假期/KPI 读接口取得数据。
+- **根因 1**：HRM 4 条路由均没有 `meta.perm`，`/home` 没有任何权限码，路由守卫只检查登录状态。
+- **根因 2**：HRM 的 GET 读接口只有 `[Authorize]`（员工列表/详情、薪资批次/详情、假期余额、KPI）；`HrmPermissionService` 只在写操作上生效。
+- **根因 3**：HRM 前端本地兜底菜单项没有权限码；UMC 不可达时会显示全部 HRM 菜单。
+- **修复**：新增 `hrm:home:view`、`hrm:employee:view`、`hrm:payroll:view`、`hrm:leave-kpi:view` 四个页面权限码；为 UMC HRM 的 4 个 C 菜单幂等写入 `Permission`，使 `yiyi_admin` 的 token claims 取得页面权限（admin 仍通配）；HRM 路由加 `meta.perm`；员工/薪资/假期/KPI 的 GET 接口全部加 `[RequirePermission]`；前端本地兜底菜单项补权限码，只允许有页面权限的管理员进入。
+- **结果**：普通成员（common）、editor 直接输入 `/home`、`/employees`、`/payroll`、`/leave-kpi` 会被路由守卫送到 403，直接调用读接口也返回 403；只有拥有 UMC HRM 页面授权的 admin / yiyi_admin 可访问。
+- **测试**：HRM 全量 48 项通过（新增 6 个读接口 × common/editor 拒绝测试及 UMC 页面权限 claim 放行测试）；UMC 全量 335 项通过（新增 HRM 页面权限/角色授权测试）；HRM 前端构建通过。
+
+### Harness：新增页面/菜单的权限门禁
+
+- 新增 `.claude/rules/permission-gate.md`：强制填写“页面权限卡”，并规定 UMC 菜单/按钮授权、前端 `meta.perm` + 本地兜底权限、后端读/写 `RequirePermission`、数据范围与租户过滤、测试与完成定义（DoD）。
+- 在 `CLAUDE.md` 顶部“核心约束”和 TDD 后新增权限门禁硬规则，在 `.claude/commands/review.md` 加权限审查阻断项；`harness-template` 同步一份通用版本（规则、CLAUDE 提示、review 清单、README 索引），避免新项目复用模板时再次遗漏。
+- 明确红线：只有 `[Authorize]` 的业务接口、无 `meta.perm` 的路由、UMC 空菜单回退本地全量、无 perm 的本地兜底菜单、按 systemCode 整系统批量授权、把租户管理员当全局 admin、用请求参数决定租户/数据范围、只过滤列表不做详情/统计/导出。

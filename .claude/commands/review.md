@@ -21,6 +21,18 @@
 - [ ] `[Authorize]` 注解没有遗漏在需要保护的接口上
 - [ ] CORS 没有使用 `AllowAnyOrigin` + `AllowCredentials` 的危险组合
 
+### 权限门禁（新增页面/菜单/API；任一未勾选为阻断项）
+- [ ] 已按 `.claude/rules/permission-gate.md` 填写“页面权限卡”（系统/路由/权限码/逐角色授权/租户字段/数据范围/读接口/写接口/测试）
+- [ ] 新菜单已登记 UMC `BusinessMenuSeeder`（C 页面 + F 按钮，页面 Menu.Permission 有页面查看权限码），且有存量库幂等增量逻辑
+- [ ] 现有角色授权是按路径/权限码白名单调整；没有 `SystemCode == "xxx"` 整系统批量授权，旧越界授权已移除
+- [ ] 新路由有 `meta.perm`；侧边栏尊重 UMC `source=umc`，空菜单不回退本地全量；本地兜底每项都有 `perm`
+- [ ] 新 GET / 写接口都有 `[RequirePermission]`，不是只有 `[Authorize]`
+- [ ] 读接口至少补了无权限 403、有权限 200 测试；直接输 URL 会被路由守卫拦截
+- [ ] 数据/租户范围覆盖列表、详情、统计、导出、自动补全、写前归属校验；新表有租户字段
+- [ ] 租户/范围来自服务端身份上下文，不能由 query/body 的 `tenantId`/`createdBy`/`ownerDeptId` 决定
+- [ ] `yiyi_admin` 没有被当成全局 `admin`；UMC 范围失败按空范围 fail-closed
+- [ ] 已补跨租户同 ID 的列表/详情/写操作隔离测试（不只测列表）
+
 ### 数据库
 - [ ] 新实体已添加 DbSet 并创建对应迁移
 - [ ] 没有在 Controller 或 UseCase 里直接写 LINQ 查询（应在 Repository）
@@ -47,6 +59,7 @@
 ### 安全
 - [ ] access_token 没有存入 `localStorage`（应由 oidc-client-ts 的 UserStore 管理）
 - [ ] 没有将 Token 打印到 console
+- [ ] 所有新页面路由有 `meta.perm`；新菜单项（含本地兜底）都有权限码
 
 ---
 

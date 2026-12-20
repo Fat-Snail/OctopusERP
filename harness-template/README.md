@@ -114,7 +114,8 @@ Skills load additional context when Claude Code detects a trigger condition ("yo
 ├── rules/                      ← Always loaded. Hard constraints.
 │   ├── api-conventions.md      Response envelope, status codes, endpoint catalogue
 │   ├── code-style.md           Architecture layers, TS strict mode, DTO mirroring
-│   └── testing.md              Test structure, naming, forbidden mocks, coverage
+│   ├── testing.md              Test structure, naming, forbidden mocks, coverage
+│   └── permission-gate.md      New page/menu/API permission, data-scope and tenant DoD
 │
 ├── skills/                     ← Loaded conditionally by trigger
 │   ├── deploy/SKILL.md         Pre-deploy verification checklist

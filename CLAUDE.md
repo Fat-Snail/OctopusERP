@@ -18,6 +18,7 @@
 
 **核心约束**：
 - 开发全程采用 **TDD（测试驱动开发）**，先写测试再写实现
+- 新增页面/菜单/API 必须过**权限门禁**：读完 `.claude/rules/permission-gate.md` 并填“页面权限卡”，菜单、路由、接口、数据/租户范围缺一不可
 - OA 用户退出时必须**同步注销 UMC 会话**（Back-Channel Logout）
 - 生产环境标准交付：所有关键路径有集成测试覆盖
 
@@ -219,6 +220,33 @@ dotnet run
 2. 写最小实现让测试通过（Green）
 3. 重构代码，测试保持通过（Refactor）
 ```
+
+### 权限门禁（新增页面 / 菜单 / API 必须执行）
+
+> 完整规则、页面权限卡、审查红线见 `.claude/rules/permission-gate.md`。
+> 适用范围：新增或修改页路由、菜单、列表/详情/统计/导出、写接口、AI 工具调用、角色授权。
+> **漏菜单授权、漏后端权限、漏数据/租户范围 = 任务未完成。** 不能只做前端隐藏。
+
+开工前先在回复/PR 中填“页面权限卡”：系统、路由、UMC 菜单 path、页面查看权限码、
+操作权限码、逐角色授权、租户字段、数据范围、读接口、写接口、必加测试。
+角色/租户不明确时先问用户，**禁止默认全员可见或只给 admin**。
+
+- **UMC**：`BusinessMenuSeeder` 登记 C 菜单 + F 按钮，C 菜单 `Permission` 填页面权限码；
+  存量库必须幂等增量补齐。`DbSeeder` 按角色逐项白名单授权（禁止 `SystemCode == "xxx"` 全量）；
+  旧角色越界授权要一起移除，不能只加不减。
+- **前端**：每条 route 必须有 `meta.perm`；侧边栏以 UMC `source==='umc'` 为准，
+  UMC 空菜单绝不回退全量；`localGroups` 每项都带 `perm` 并 fail-closed。
+- **后端**：新读接口和新写接口都必须 `[RequirePermission]`，不能只靠 `[Authorize]`；
+  `PermissionSource=union`，权限码常量/角色映射与 UMC 菜单保持一致。
+- **数据/租户**：列表、详情、统计、导出、自动补全、写前归属、后台任务都要过滤；
+  租户只能从服务端身份上下文取，不能信 query/body；新表带租户字段；
+  `yiyi_admin` 不是全局 `admin`，UMC 范围失败 fail-closed。
+- **测试**：必须覆盖未登录 401、无权限角色 403、有权限 200、`my-menus` 差集、
+  直接 URL 拦截、**读接口 403**、跨租户同 ID 列表/详情/写操作隔离、参数篡改与范围失败。
+
+出现以下任一情况直接阻断：业务接口只有 `[Authorize]`、路由无 `meta.perm`、
+本地兜底菜单无 perm、按整个 systemCode 批量授权、用 `yiyi_admin` 当全量管理员、
+用前端传的 `tenantId`/`createdBy` 决定范围、只过滤列表不做详情/统计/导出。
 
 ---
 
@@ -707,3 +735,4 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
 - `.claude/rules/code-style.md` — TypeScript + C# 编码风格规范
 - `.claude/rules/testing.md` — 测试规范
 - `.claude/rules/api-conventions.md` — API 约定 + OpenIddict 配置
+- `.claude/rules/permission-gate.md` — 新增页面/菜单/API 的权限门禁、页面权限卡与审查红线
