@@ -44,7 +44,7 @@ var redis = builder.AddRedis("redis")
 
 // ── 小程序平台基础设施：Keycloak + Postgres ─────────────────────────
 // 用途：小程序平台（独立域名 + 独立容器 + 不读 UMC DB）的统一 IdP
-// 详情见根目录 MINIAPP-PLATFORM.md
+// 详情见根目录 docs/architecture/MINIAPP-PLATFORM.md
 //
 // 开发环境一键启动；生产环境用独立 docker-compose / k8s 部署，Aspire 不参与
 // Realm 自动导入：keycloak/realms/octopus-realm.json
@@ -259,7 +259,7 @@ _ = miniappTodo;
 // 端口 5010；前端 5186
 //
 // 与其它子系统不同：零售不使用 UMC/OpenIddict，身份完全来自 Keycloak JWT
-// （MINIAPP-PLATFORM.md 原则 3：不读 UMC 数据库、不调 UMC API）。
+// （docs/architecture/MINIAPP-PLATFORM.md 原则 3：不读 UMC 数据库、不调 UMC API）。
 //
 // WaitFor(keycloak) 是必须的，原因同 miniapp-todo：
 // JwtBearer + OIDC handler 启动时拉 discovery 文档，KC 未就绪会导致首次登录 500（IDX20803）。

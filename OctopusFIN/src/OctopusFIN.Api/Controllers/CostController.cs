@@ -6,7 +6,7 @@ using OctopusFIN.Api.Services;
 
 namespace OctopusFIN.Api.Controllers;
 
-/// <summary>成本核算查询与重算（FIN_SYSTEM_PLAN.md 第 5 节）。</summary>
+/// <summary>成本核算查询与重算（docs/plans/FIN_SYSTEM_PLAN.md 第 5 节）。</summary>
 [Authorize]
 [ApiController]
 [Route("api/cost")]

@@ -6,7 +6,7 @@ namespace OctopusUMC.Api.Services;
 /// <summary>
 /// 部门 → Keycloak Groups 的同步调度器（单例，独立作用域）。
 ///
-/// 背景（M2 欠债）：<c>MINIAPP-PLATFORM.md</c> 写明「Groups 由 UMC 同步」，
+/// 背景（M2 欠债）：<c>docs/architecture/MINIAPP-PLATFORM.md</c> 写明「Groups 由 UMC 同步」，
 /// 但 <see cref="KeycloakGroupService"/> 此前只被零售域调用，UMC 侧新增/删除部门
 /// 从不刷新 Keycloak 组织组，用户的 <c>/depts/*</c> 成员关系也一直为空 ——
 /// 依赖 groups claim 做组织维度鉴权的应用拿不到任何 ERP 组织信息。

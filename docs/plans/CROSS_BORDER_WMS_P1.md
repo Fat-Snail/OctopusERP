@@ -1,6 +1,6 @@
 # 跨境 WMS · P1 执行清单（阶段二，20 项）
 
-> **范围**：从 [CROSS_BORDER_WMS.md](CROSS_BORDER_WMS.md) 执行顺序表抽出 **P1（序号 15–34）**，分 B4（15–23）与 B5（24–34）两批。
+> **范围**：从 [CROSS_BORDER_WMS.md](../requirements/CROSS_BORDER_WMS.md) 执行顺序表抽出 **P1（序号 15–34）**，分 B4（15–23）与 B5（24–34）两批。
 > **前置**：P0 阶段一 14 项已完成并提交（`5cf3dc8`）。P2（8 项）及所有既有 roadmap 仍后置；**P18 / MySQL 迁移排在所有事项最后**。
 > **技术约定**：沿用 ADR-007 列级/建表自愈与 SQLite；平台/物流/清关保持 `simulated` 契约，无凭证可跑通；每个栏目必须有幂等演示数据并进 `SeedDataTests`；提交时排除 8 个历史坏 `package-lock.json`。
 

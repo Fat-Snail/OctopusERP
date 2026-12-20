@@ -268,7 +268,7 @@
 
 ### 8.7 成本核算与角色化 BI（FIN，2026-12-16 补）
 
-原因：FIN 原先只有组织 + 利润中心两个维度，无法回答"哪个业务员/客户/产品赚钱"；成本是拍脑袋填的（契约 `Products.Cost` 28/18/22 与 BOM 卷积严重不符）。本轮补业务维度与真实成本核算，规划见 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)。
+原因：FIN 原先只有组织 + 利润中心两个维度，无法回答"哪个业务员/客户/产品赚钱"；成本是拍脑袋填的（契约 `Products.Cost` 28/18/22 与 BOM 卷积严重不符）。本轮补业务维度与真实成本核算，规划见 [FIN_SYSTEM_PLAN.md](../plans/FIN_SYSTEM_PLAN.md)。
 
 **业务维度**（`fin_voucher_entry` 新增 5 列，均可空，null = 未分配）：
 

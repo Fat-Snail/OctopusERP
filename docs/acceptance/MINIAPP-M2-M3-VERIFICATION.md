@@ -1,7 +1,7 @@
 # M2 + M3 验收清单
 
 > Commit: `f9d563c`
-> 配套架构文档：[MINIAPP-PLATFORM.md](MINIAPP-PLATFORM.md)
+> 配套架构文档：[MINIAPP-PLATFORM.md](../architecture/MINIAPP-PLATFORM.md)
 > Aspire 集成基础：commit `d6cb354` / `66cf344` / `738dc0a`
 
 ---

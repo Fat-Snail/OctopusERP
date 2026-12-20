@@ -475,7 +475,7 @@ public class CrmPortalDocument
     public long? CustomerId { get; set; }
 }
 
-// ── 线索/潜客（DEMO_COMPANY_PROFILE.md 契约）────────────────────────
+// ── 线索/潜客（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）────────────────────────
 
 /// <summary>
 /// 尚未成交的潜客线索。百度/抖音加盟为网络大量潜客，企微私域为小批量定制，1688 为批量采购。
@@ -501,7 +501,7 @@ public class CrmLead
     public DateTime UpdatedAt { get; set; }
 }
 
-// ── 周期性跟进提醒（DEMO_COMPANY_PROFILE.md 契约）──────────────────
+// ── 周期性跟进提醒（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）──────────────────
 
 /// <summary>
 /// 周期性客户跟进提醒（如"每月23日前主动询问缺货"）。

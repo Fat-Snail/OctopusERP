@@ -3,7 +3,7 @@ namespace OctopusWMS.Api.Services;
 /// <summary>
 /// 仓类型常量与校验，对齐 <see cref="StockTypes"/> 的做法。
 /// 新增仓型只需在此加常量 + 白名单，不改业务流程代码。
-/// forward（前置仓）/ line_side（线边仓）为架构方案 WMS_GENERAL_WAREHOUSE_ARCHITECTURE.md
+/// forward（前置仓）/ line_side（线边仓）为架构方案 docs/architecture/WMS_GENERAL_WAREHOUSE_ARCHITECTURE.md
 /// 规划中的仓型，提前登记以便流程侧统一按仓类型识别。
 /// </summary>
 public static class WarehouseTypes

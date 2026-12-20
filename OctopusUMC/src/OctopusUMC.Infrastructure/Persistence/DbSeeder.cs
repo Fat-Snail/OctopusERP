@@ -555,7 +555,7 @@ public static class DbSeeder
     }
 
     /// <summary>
-    /// 易尤集团 → 易潮玩组织架构（DEMO_COMPANY_PROFILE.md 契约）。
+    /// 易尤集团 → 易潮玩组织架构（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）。
     /// 幂等：根节点 DeptId=500 存在即跳过；独立 ID 段 500+ 避开既有 1-11/100-107。
     /// 只加部门，不改既有公司/人员归属，零破坏。
     /// </summary>

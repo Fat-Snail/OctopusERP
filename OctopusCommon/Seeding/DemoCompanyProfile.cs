@@ -2,7 +2,7 @@ namespace OctopusCommon.Seeding;
 
 /// <summary>
 /// 演示公司主数据契约：易尤集团 → 易潮玩。
-/// 对应 DEMO_COMPANY_PROFILE.md，各模块 DbSeeder 从此处按业务键取值，禁止散落硬编码。
+/// 对应 docs/requirements/DEMO_COMPANY_PROFILE.md，各模块 DbSeeder 从此处按业务键取值，禁止散落硬编码。
 /// 约定对齐 .claude/rules/seed-data.md 规则 8（单一契约表）与规则 2（幂等业务键）。
 /// </summary>
 public static class DemoCompanyProfile
@@ -873,7 +873,7 @@ public static class DemoCompanyProfile
     }
 
     // ================================================================
-    // FIN 角色化 BI 与成本核算（FIN_SYSTEM_PLAN.md Phase 1）
+    // FIN 角色化 BI 与成本核算（docs/plans/FIN_SYSTEM_PLAN.md Phase 1）
     // ================================================================
 
     /// <summary>

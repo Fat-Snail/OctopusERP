@@ -1,6 +1,6 @@
 # 易尤销售工作台规划（李四业务员视角）
 
-> **文档性质**：跨模块架构规划与开发规格（不是需求追踪；需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](REQUIREMENTS_YIYOU_SIMULATION.md)，FIN 模块细节见 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)）。
+> **文档性质**：跨模块架构规划与开发规格（不是需求追踪；需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](../requirements/REQUIREMENTS_YIYOU_SIMULATION.md)，FIN 模块细节见 [FIN_SYSTEM_PLAN.md](./FIN_SYSTEM_PLAN.md)）。
 > **创建日期**：2026-12-17
 > **触发来源**：用户以李四（业务员）视角提出三项日常工作诉求——① 登录就看到哪些客户该主动询问缺货/下单；② 订单履约状态（WMS 物料齐套、MRP 何时排产）；③ 货款动向（定金/已结单、本月/季/半年/上年成交量）。
 > **本轮决策**：① 落地形态 = **统一销售工作台**（聚合层一屏看全，不分散到各系统）；② 齐套/MRP 深度 = **只读齐套 + 缺料清单 + 排产时间轴**（不建 MRP 表、不自动下推采购/工单）。

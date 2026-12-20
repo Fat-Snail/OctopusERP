@@ -1,6 +1,6 @@
 # 盲盒采购询价（RFQ）模块规划
 
-> **文档性质**：模块架构规划与开发规格；需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](REQUIREMENTS_YIYOU_SIMULATION.md)（YE-34 / SRC-10）。
+> **文档性质**：模块架构规划与开发规格；需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](../requirements/REQUIREMENTS_YIYOU_SIMULATION.md)（YE-34 / SRC-10）。
 > **创建日期**：2026-12-20
 > **触发来源**：用户以「采购李梅为生肖系列盲盒备货、MC 黄建伟按生产计划算出需采购 PVC 公仔半成品（白模）+ 盲盒包装套件（外盒/内托/角色卡）」为场景，要求把**询价前准备、询价与比价、交期跟催与异常、对账与台账**四段重复工作落到 OctopusERP。
 > **本轮决策**：① 询价不是"一张单一个价"，升级为 `RFQ 单头 → 询价行（规格快照）→ 供应商报价头 → 分项报价行 → 阶梯价`；② 供应商门户的单单价 `MesSupplierQuote` 保留不动（兼容），新增 RFQ 询价层；③ 模具先按"台账 + 报价行"建模（可用 `AmortizeMode` 区分摊入单价/单独报价/一次性），不急着进 FIN 固定资产；④ 李梅、黄建伟加入 UMC，分别登录见「采购工作台」「MC 物控工作台」。

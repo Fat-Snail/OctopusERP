@@ -1,7 +1,7 @@
 // OctopusRetail.Api — 零售域独立服务（design/retail-tenant-workspace.md，路线 B + C）
 //
 // 定位：
-// - 独立容器 + 独立 DB，不读 UMC 数据库、不调 UMC API（MINIAPP-PLATFORM.md 原则 3）
+// - 独立容器 + 独立 DB，不读 UMC 数据库、不调 UMC API（docs/architecture/MINIAPP-PLATFORM.md 原则 3）
 // - 身份来自 Keycloak JWT claims；业务表外键用 Keycloak sub（UUID），不存 UMC UserId
 // - 多租户：tenant_id 只落在本库，**绝不回加到 UMC**（design §3）
 

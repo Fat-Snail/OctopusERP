@@ -11,7 +11,7 @@ public sealed record RelatedLink(
     string Label,
     string? Url);
 
-/// <summary>各系统前端地址的集中声明（与 CROSS_SYSTEM_LINKING.md 端口表一致）。</summary>
+/// <summary>各系统前端地址的集中声明（与 docs/architecture/CROSS_SYSTEM_LINKING.md 端口表一致）。</summary>
 public static class SystemUrls
 {
     public const string Plm = "http://localhost:5175";

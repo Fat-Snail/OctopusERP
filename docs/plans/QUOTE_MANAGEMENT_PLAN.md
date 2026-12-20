@@ -1,6 +1,6 @@
 # CRM 报价管理模块规划
 
-> **文档性质**：模块架构规划与开发规格（不是需求追踪；需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](REQUIREMENTS_YIYOU_SIMULATION.md)，销售视角聚合见 [SALES_WORKBENCH_PLAN.md](SALES_WORKBENCH_PLAN.md)）。
+> **文档性质**：模块架构规划与开发规格（不是需求追踪；需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](../requirements/REQUIREMENTS_YIYOU_SIMULATION.md)，销售视角聚合见 [SALES_WORKBENCH_PLAN.md](./SALES_WORKBENCH_PLAN.md)）。
 > **创建日期**：2026-12-18
 > **触发来源**：用户指出当前 CRM 报价管理只是"展示结果列表"，要求按主流 CRM（Dynamics 365 / HubSpot / 纷享销客）的报价管理范式规划——核心不是打印工具，而是把**产品配置、取价规则、折扣权限、审批留痕**固化进系统，让销售在提交前就知道"能不能报、按什么价报、需要谁批"。
 > **本轮决策**：① 生命周期采用 `草稿 → 激活 → 修订 → 关闭`，审批作为**激活前的门禁子状态**而非主状态；② 修订采用"同编码 + 递增版本号 + 原版 superseded 保留"；③ 价目表与折扣权限**规则前置**，规则内自动通过、规则外才进 OA 审批；④ 报价转订单默认**锁定定价**（可改数量、禁改单价）。

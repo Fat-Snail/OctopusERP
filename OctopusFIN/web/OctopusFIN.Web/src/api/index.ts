@@ -311,7 +311,7 @@ export async function getMyMenus(): Promise<MyMenus> {
   return unwrap(await http.get<ApiResponse<MyMenus>>('/fin/my-menus'))
 }
 
-// ── 角色化 BI（FIN_SYSTEM_PLAN.md 第 3 节）──────────────────────
+// ── 角色化 BI（docs/plans/FIN_SYSTEM_PLAN.md 第 3 节）──────────────────────
 
 export interface DimRankRow {
   dimensionId: number | null
@@ -409,7 +409,7 @@ export async function getAccountantDashboard(params?: { periodId?: number }): Pr
   return unwrap(await http.get<ApiResponse<AccountantDashboard>>('/bi/accountant', { params }))
 }
 
-// ── 成本核算（FIN_SYSTEM_PLAN.md 第 5 节）──────────────────────
+// ── 成本核算（docs/plans/FIN_SYSTEM_PLAN.md 第 5 节）──────────────────────
 
 export interface CostObject {
   objectId: number

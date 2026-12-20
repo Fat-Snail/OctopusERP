@@ -38,7 +38,7 @@ C 方案一旦落地，token 层必须先改成多值。
 grep -rn "groups/|GetGroups|GroupId" KeycloakSyncService.cs   →  无命中
 ```
 
-`MINIAPP-PLATFORM.md` 的 M2 清单里 `[ ] 部门 = Keycloak Groups 同步` 未勾选，且
+`docs/architecture/MINIAPP-PLATFORM.md` 的 M2 清单里 `[ ] 部门 = Keycloak Groups 同步` 未勾选，且
 `octopus-realm.json` **整个文件没有 `groups` 定义段**（只有 clients / users）。
 
 **影响**：Groups 是 B 方案表达"用户在哪些租户"的**唯一原生机制**。这是欠债，不是新增。
@@ -46,7 +46,7 @@ grep -rn "groups/|GetGroups|GroupId" KeycloakSyncService.cs   →  无命中
 
 ### 1.3 现有设计文档明确否决过多租户，你现在要推翻它
 
-`MINIAPP-PLATFORM.md` §3.2「为什么不用多 Realm」原文：
+`docs/architecture/MINIAPP-PLATFORM.md` §3.2「为什么不用多 Realm」原文：
 
 | 多 Realm | 单 Realm |
 |---|---|
@@ -127,7 +127,7 @@ grep -rn "groups/|GetGroups|GroupId" KeycloakSyncService.cs   →  无命中
 
 ### 3.2 为什么不能加到 UMC
 
-1. **违背 B 的根基**。`MINIAPP-PLATFORM.md` 原则 2：「UMC 是用户主数据维护后台」；
+1. **违背 B 的根基**。`docs/architecture/MINIAPP-PLATFORM.md` 原则 2：「UMC 是用户主数据维护后台」；
    原则 3：「小程序不读 UMC」。给 UMC 加租户维度，等于让它同时承担
    "平台主数据"和"租户业务数据"两个矛盾角色。
 2. **会污染 9 个子系统**。`UserSyncService` / `DeptSyncService` 把用户和部门变更
@@ -164,7 +164,7 @@ retail_* 业务表 (tenant_id)               ← 数据隔离
 ```
 
 **关键**：`sub`（UUID）是零售库引用用户的唯一外键。**不要存 UMC `UserId`**——
-这是 `MINIAPP-PLATFORM.md` §4.2 已确立的原则，零售服务必须遵守。
+这是 `docs/architecture/MINIAPP-PLATFORM.md` §4.2 已确立的原则，零售服务必须遵守。
 
 ---
 
@@ -352,7 +352,7 @@ retail_member_profile (
 - 所有业务表第一列之后就是 `tenant_id`，且**必须**进复合索引前缀。
 - `retail_membership` 加 `UNIQUE(kc_sub, tenant_id)`——同一人在同一店只能有一条关系。
 - 用户软删（Keycloak disable），不物理删 `kc_sub`，避免业务数据孤儿
-  （沿用 `MINIAPP-PLATFORM.md` §11 已列的对策）。
+  （沿用 `docs/architecture/MINIAPP-PLATFORM.md` §11 已列的对策）。
 
 ---
 
@@ -418,7 +418,7 @@ if (endpointRequiresTenant && !tenantContext.IsResolved)
 | 业务库与 Keycloak group 双写不一致 | 用户进不去 / 已离职仍可进 | `kc_sync_state` + 后台对账 worker + 幂等重放 |
 | `X-Tenant-Id` 被伪造 | 越权 | 必须校验 `header ∈ token.tenants`，不可只信 header |
 | Keycloak Groups 同步未做就先上 C | 租户成员关系无承载 | M0 列为硬前置，不通过不进 M1 |
-| 推翻 MINIAPP-PLATFORM §3.2 未留记录 | 后续维护者困惑，可能被"纠正"回去 | 在 `DECISIONS.md` 显式登记本次决策与作用域限定 |
+| 推翻 MINIAPP-PLATFORM §3.2 未留记录 | 后续维护者困惑，可能被"纠正"回去 | 在 `docs/architecture/DECISIONS.md` 显式登记本次决策与作用域限定 |
 | realm 里 `directAccessGrantsEnabled: true` | 密码模式开启，暴力破解面扩大 | 生产关闭，或至少加限流（UMC 已有 login 限流可参考） |
 | 一人多租户的租户数膨胀 | token 体积变大 | `tenants[]` 只放 tenant_id，不放名称/角色；必要时超 50 个改走 introspection |
 | 租户删了但 Keycloak group 还在 | 幽灵权限 | 租户生命周期状态机 + 级联清理 group |
@@ -451,7 +451,7 @@ if (endpointRequiresTenant && !tenantContext.IsResolved)
 
 | 现有资产 | 本方案如何处理 |
 |---|---|
-| `MINIAPP-PLATFORM.md` §3.2「不用多 Realm」 | **保留**——本方案仍用单 Realm，租户用 Groups 表达，不引入多 Realm |
+| `docs/architecture/MINIAPP-PLATFORM.md` §3.2「不用多 Realm」 | **保留**——本方案仍用单 Realm，租户用 Groups 表达，不引入多 Realm |
 | `KeycloakSyncService` | **扩展**：补 Groups 同步 + 多值 `tenants`；保留现有单值 attribute 兼容 |
 | `octopus-realm.json` | **扩展**：加 `groups` 段 + Group Membership mapper + `retail-invite-bot` client |
 | UMC `UserController` | **不改**（本方案不动 UMC；仅"创建租户时读取公司信息"这一处被动引用） |

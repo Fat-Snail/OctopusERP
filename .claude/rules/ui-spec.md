@@ -241,7 +241,7 @@ src/components/app/
 | Sheet（抽屉） | **自定义实现**（非 shadcn-vue）| 同上；side 由内部 record 映射到 Tailwind 类 |
 | Select | **自定义实现**（非 shadcn-vue）| `provide/inject` + `position: absolute` dropdown；无 Teleport portal |
 
-> **说明**：Dialog / Sheet / Select 因 reka-ui 模块级单例状态在 SPA 导航中不能可靠清理（约 15 次导航后 UI 冻结），已全部替换为零 reka-ui 依赖的自定义组件。详见 `DECISIONS.md`「OA.Web：Dialog / Sheet / Select 组件替换」。外观和 props 接口与原 shadcn-vue 版本保持兼容，消费代码无需修改。
+> **说明**：Dialog / Sheet / Select 因 reka-ui 模块级单例状态在 SPA 导航中不能可靠清理（约 15 次导航后 UI 冻结），已全部替换为零 reka-ui 依赖的自定义组件。详见 `docs/architecture/DECISIONS.md`「OA.Web：Dialog / Sheet / Select 组件替换」。外观和 props 接口与原 shadcn-vue 版本保持兼容，消费代码无需修改。
 
 ### Badge 扩展 variant（在 `src/components/ui/badge/index.ts` 中扩展）
 

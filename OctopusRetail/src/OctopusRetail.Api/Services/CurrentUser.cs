@@ -4,7 +4,7 @@ namespace OctopusRetail.Api.Services;
 
 /// <summary>
 /// 当前用户上下文：只从 Keycloak JWT claims 提取，**绝不回查 UMC**
-/// （MINIAPP-PLATFORM.md 原则 3；design §3.4）。
+/// （docs/architecture/MINIAPP-PLATFORM.md 原则 3；design §3.4）。
 /// </summary>
 public class CurrentUser(IHttpContextAccessor accessor)
 {

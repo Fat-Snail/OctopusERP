@@ -208,7 +208,7 @@ public static class MesDbSeeder
     }
 
     /// <summary>
-    /// 易潮玩上游供应商（DEMO_COMPANY_PROFILE.md 契约）：包装/半成品/贴纸三类。
+    /// 易潮玩上游供应商（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）：包装/半成品/贴纸三类。
     /// 幂等：以 SupplierCode（SUP-EY-）判定，存在即跳过；独立编号段不碰 SUP-001~004 断言。
     /// </summary>
     public static void SeedCompanyProfileSuppliers(MesDbContext db)
@@ -1249,7 +1249,7 @@ public static class MesDbSeeder
             {
                 // P16 门户身份绑定：供应商档案绑定 UMC 用户 sub
                 ("mes_supplier", "UmcUserId",                "INTEGER NULL"),
-                // 易潮玩演示：供应品类（DEMO_COMPANY_PROFILE.md）
+                // 易潮玩演示：供应品类（docs/requirements/DEMO_COMPANY_PROFILE.md）
                 ("mes_supplier", "Category",                 "TEXT NULL"),
 
                 // mes_garment_team 新增列

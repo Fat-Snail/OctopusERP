@@ -1,7 +1,7 @@
 # 易尤集团 · 易潮玩 — ERP 全流程模拟需求规格文档
 
 > **文档性质**：基于用户口述资料整理的可追踪需求文档（需求来源逐条留痕，状态可持续更新）。
-> **配套文档**：数据契约见 [DEMO_COMPANY_PROFILE.md](DEMO_COMPANY_PROFILE.md)（单一真相源）；既有功能缺口见 [FEATURE_GAPS.md](FEATURE_GAPS.md)。
+> **配套文档**：数据契约见 [DEMO_COMPANY_PROFILE.md](./DEMO_COMPANY_PROFILE.md)（单一真相源）；既有功能缺口见 [FEATURE_GAPS.md](./FEATURE_GAPS.md)。
 > **创建日期**：2026-12-15
 > **状态口径**：✅ 已实现并测试通过 ｜ 🟡 部分实现（表/字段在，但非易潮玩业务数据）｜ ⬜ 待补充资料 / 待实现
 > **工作量口径**：S（半天～1 天）/ M（2～5 天）/ L（1～2 周）/ XL（独立排期），沿用 FEATURE_GAPS.md 的相对规模定义。
@@ -36,7 +36,7 @@
 | SRC-09 | 2026-12-16 | "继续"（在提交 SRC-08 之后）；处理选择：**"按 Mock 补生产（YE-11）"**，并连带完成端到端链路校验（YE-14）。 | YE-11、YE-14 |
 | SRC-10 | 2026-12-20 | "采购李梅，需要为一款'生肖系列盲盒'备货。MC 黄建伟 根据生产计划算出：需要采购 PVC 公仔半成品（白模）和 盲盒包装套件（外盒、内托、角色卡）。... 询价不是群发邮件等回复，而是：拆开问（公仔素体单价/喷漆移印加工费/模具费/包装套件单价）、带条件问（首单 5000 套 + 年度返单 3 万套，按量分档报价）、追着问（含不含模具摊销、含不含税、含不含运费）；模具归属是最大价格变量；交期跟催按工序（开模→泥样→注塑→上色→组装→包装）；异常处理（刮花/色差/烫金偏移→补货/返工/暂扣）；对账做三单匹配 + 台账（金额、交期达成率、异常次数）。日常重复工作：询价与比价、交期跟催与异常协调、对账与单据整理。'OctopusERP怎么对接这个询价的过程？'" | YE-34 |
 
-> 说明：SRC-01 中"产供销一条龙"为**总体目标**。产品、BOM、采购由 SRC-03 + SRC-04 补齐；国内/私域销售订单由 SRC-05 补齐（OMS 订单管理现可见）；财务记账由 SRC-07 补齐（凭证管理/应收应付可见）；角色化 BI 与成本核算由 SRC-08 补齐（见 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)）；生产流程（工单/报工/完工入库）与端到端链路校验由 SRC-09 补齐。**20 项需求已全部收口。**
+> 说明：SRC-01 中"产供销一条龙"为**总体目标**。产品、BOM、采购由 SRC-03 + SRC-04 补齐；国内/私域销售订单由 SRC-05 补齐（OMS 订单管理现可见）；财务记账由 SRC-07 补齐（凭证管理/应收应付可见）；角色化 BI 与成本核算由 SRC-08 补齐（见 [FIN_SYSTEM_PLAN.md](../plans/FIN_SYSTEM_PLAN.md)）；生产流程（工单/报工/完工入库）与端到端链路校验由 SRC-09 补齐。**20 项需求已全部收口。**
 
 ---
 
@@ -108,8 +108,8 @@
 | ⬜ 待补 | 0 项 |
 | 已覆盖模块 | UMC / PLM / MES / WMS / CRM / OMS / FIN |
 | 本轮全量回归 | PLM 78 ｜ MES 180 ｜ WMS 507 ｜ OMS 121 ｜ FIN 112 ｜ CRM 106 ｜ UMC 329 全绿 |
-| 销售工作台 | 方案见 [SALES_WORKBENCH_PLAN.md](SALES_WORKBENCH_PLAN.md)；提醒 / 齐套与排产 / 流程看板 / 货款动向均已落地（YE-24/27/28/29/30/31） |
-| 采购询价 RFQ | 方案见 [PROCUREMENT_RFQ_PLAN.md](PROCUREMENT_RFQ_PLAN.md)；拆项报价 / 阶梯价 / 模具台账 / 里程碑 / IQC / 绩效 / 两个工作台均已落地（YE-34） |
+| 销售工作台 | 方案见 [SALES_WORKBENCH_PLAN.md](../plans/SALES_WORKBENCH_PLAN.md)；提醒 / 齐套与排产 / 流程看板 / 货款动向均已落地（YE-24/27/28/29/30/31） |
+| 采购询价 RFQ | 方案见 [PROCUREMENT_RFQ_PLAN.md](../plans/PROCUREMENT_RFQ_PLAN.md)；拆项报价 / 阶梯价 / 模具台账 / 里程碑 / IQC / 绩效 / 两个工作台均已落地（YE-34） |
 | 数据落地点 | 各模块 `DbSeeder`（服务启动时幂等补种） |
 
 ---
@@ -140,11 +140,11 @@
 | 2026-12-16 | SRC-05 销售订单补齐（YE-12）：契约新增企微私域店 + 3 张 `EY-LS-*` 订单（回链 CRM 合同/PLM 产品）+ WMS `OUT-LS-001` 待出库单；新增 2 个种子测试文件 | `0f31d6c` |
 | 2026-12-16 | SRC-06 订单多条件筛选（YE-18）：后端 7 参数叠加过滤（关键字/渠道/店铺/状态/类型/业务员/日期闭区间）+ 前端渠道-店铺级联与重置；新增 5 个 HTTP 层筛选测试，vue-tsc 通过 | `0f31d6c` |
 | 2026-12-16 | SRC-07 财务记账补齐（YE-13）：契约新增 FinanceDocs/FinancePeriods/金额 helper；FIN 种子补 2026-12+2027-01 期间、2 张应收（郭志业定金3万+应收3.4万、李百诚9,700）+ 收付款、5 张应付（3 closed+2 partial）+ 付款凭证，共 14 张平衡凭证按 SourceRef 幂等；新增 5 个种子测试 | `9402677` |
-| 2026-12-16 | SRC-08 角色化 BI + 成本核算（YE-19/20）：新建 [FIN_SYSTEM_PLAN.md](FIN_SYSTEM_PLAN.md)；分录扩展 5 个业务维度列 + 存量库自愈（补表/补列）；3 张成本表 + 契约卷积口径（¥14.25/21.28/19.92）+ COGS 结转；`fin_user_role` 本地角色镜像 + 三类看板与首页角色分流；新增 13 个测试（成本/维度/COGS/角色/BI 数据隔离/自愈），FIN 全量 93 通过，前端 vue-tsc 与构建通过 | `3110948` |
+| 2026-12-16 | SRC-08 角色化 BI + 成本核算（YE-19/20）：新建 [FIN_SYSTEM_PLAN.md](../plans/FIN_SYSTEM_PLAN.md)；分录扩展 5 个业务维度列 + 存量库自愈（补表/补列）；3 张成本表 + 契约卷积口径（¥14.25/21.28/19.92）+ COGS 结转；`fin_user_role` 本地角色镜像 + 三类看板与首页角色分流；新增 13 个测试（成本/维度/COGS/角色/BI 数据隔离/自愈），FIN 全量 93 通过，前端 vue-tsc 与构建通过 | `3110948` |
 | 2026-12-16 | YE-11 生产流程 + YE-14 端到端校验（用户选择"按 Mock 补生产"）：契约新增 3 张工单 `WO-EY-*` + 12 道工序报工 + 完工入库 `IN-PRD-EY-*`（ID 段 9801+/9901+）+ 李百诚两张出库单 `OUT-LS-002/003` + 物料齐套 helper；采购追加 `PO-EY-006` 贴纸补料（盲盒 500 只需 1,010 张，首批仅 600 张）；MES 新增 `SeedChiChaoWanProduction`、WMS 新增 `SeedChiChaoWanProductionInbound` 并把销售出库改为按契约循环；新增 15 个测试（生产报工/时效指标/幂等/齐套/完工入库/出库覆盖/库存覆盖/端到端链路），MES 169 + WMS 495 + FIN 93 全绿 | `9f6a9b0` |
 | 2026-12-16 | FIN Phase 1 补漏：AR/AP 账龄分析与应付付款计划（`FIN_SYSTEM_PLAN.md` 差距矩阵标"Phase 1 补账龄"但实际漏做）。契约固定 4 档账龄桶与 5 档付款计划桶；新增 `AgingService` + `GET /api/ar/aging`、`GET /api/ap/aging`、`GET /api/ap/payment-plan`（复用 `ar:read`/`ap:read` 权限）；`ArApView.vue` 新增账龄分析页签；新增 5 个口径测试（桶边界/未结余额/逾期判定/closed 排除/付款计划分桶），FIN 全量 98 通过、vue-tsc 与构建通过 | `7619ec7` |
 | 2026-12-16 | 演示账号与权限：新建易尤集团租户管理员 `yiyi_admin`(UserId=510, RoleId=10, DataScope=2 挂 DeptId=500)——功能权限齐全（全菜单）但 RoleKey 非 admin、不拿通配；李四(UserId=3)追加 `yiyi_sales`(RoleId=11) 业务员角色，保留原 common+editor 不破坏既有语义；契约新增账号常量与管理员 FIN `ceo` 镜像；UMC `DbSeeder.SeedYiYouAccounts` 幂等落地；新增 5 个账号测试，UMC 325 + FIN 98 全绿 | `7619ec7` |
-| 2026-12-16 | 跨系统单点登出（见 [CROSS_SYSTEM_LOGOUT.md](CROSS_SYSTEM_LOGOUT.md)）：修复「退出 admin 换李四登录后子系统仍显示 admin」。通道 A 前端会话信号——UMC 读写 `umc_session_signal` cookie（host 共享跨端口），11 个子系统 oidcService 比对 signal 与 token.sub 不符即清本地会话；通道 B 服务端 back-channel——UMC 退出撤销全部 OIDC token + HMAC 签名通知 8 后端写撤销缓存，JWT 校验拒绝旧令牌。新增共享组件 3 个 + 各后端端点/注册 + 2 个测试文件；UMC 329 + FIN 100 + 其余 7 模块全绿，11 前端类型检查通过 | `7619ec7` |
+| 2026-12-16 | 跨系统单点登出（见 [CROSS_SYSTEM_LOGOUT.md](../architecture/CROSS_SYSTEM_LOGOUT.md)）：修复「退出 admin 换李四登录后子系统仍显示 admin」。通道 A 前端会话信号——UMC 读写 `umc_session_signal` cookie（host 共享跨端口），11 个子系统 oidcService 比对 signal 与 token.sub 不符即清本地会话；通道 B 服务端 back-channel——UMC 退出撤销全部 OIDC token + HMAC 签名通知 8 后端写撤销缓存，JWT 校验拒绝旧令牌。新增共享组件 3 个 + 各后端端点/注册 + 2 个测试文件；UMC 329 + FIN 100 + 其余 7 模块全绿，11 前端类型检查通过 | `7619ec7` |
 | 2026-12-17 | OMS 订单数据范围（行级权限）：修复「李四登录 OMS 能看到全公司订单」。`OmsPermissionService.ScopedUserId()` 以 JWT 角色判定范围（admin/yiyi_admin 全量、`yiyi_sales` 仅本人、其余向后兼容），不依赖 UMC effective-policy（李四多角色按 Min() 会合并成"本部门"）；`OrderService.GetListAsync` 增 `scopeCreatedBy` 服务端强制过滤（覆盖前端 createdBy 传参）；`OrderController` 列表/详情/履约聚合/写操作（支付/下推/预售/取消）统一收紧，越权返回 404；测试工厂支持逗号分隔多角色以模拟真实李四(editor+yiyi_sales)；新增 7 个范围测试，OMS 全量 117 通过 | `361a2f0` |
 | 2026-12-17 | PLM 成品/半成品统一产品模型（YE-22，用户选"对齐主流"）：主流 ERP 把成品/半成品统一为物料、靠 ItemType 区分、BOM 自关联；本轮 `Product` 加 `ItemType`(finished/semi_finished，默认 finished 向后兼容)+DbContext 显式映射+存量库列级自愈；契约新增 `SemiFinishedProducts`(3 种白胚，SkuCode=MaterialCode 关联物料，ID 段 9101+)；`SeedSemiFinishedProducts` 幂等播种并回填存量成品 ItemType；产品列表/详情 DTO 带 itemType，`GetListAsync` 支持 itemType 筛选，前端产品列表加类型筛选下拉+名称类型标签；`DEMO_COMPANY_PROFILE.md` 补 8.1.1 节；新增 6 个测试（ItemType/固定 ID/物料关联/幂等/ID 段不重叠/筛选/存量回填），PLM 全量 78 通过、前端 typecheck 通过 | `da49ca3` |
 | 2026-12-17 | FIN 凭证数据范围（YE-23，用户报告"李四在 /vouchers 能看到全公司凭证"）：根因同 OMS——李四本地 sales 视角，但 UMC editor 平台角色带 VoucherRead 权限码，VoucherController.List 只校验权限码无服务端行级过滤。修复：`FinPermissionService.GetScopedSalesRepIdAsync`（本地 sales→仅本人，总裁/会计→全量）；`VoucherService.GetListAsync/GetByIdAsync` 增 scopeSalesRepId，按分录 SalesRepId==本人 OR (Source=manual AND CreatedBy==本人) 过滤；VoucherController 列表/详情/反查/过账/作废统一收紧，越权 404。口径与 BI 销售看板一致，不依赖 CreatedBy（seeder 默认写李四）。新增 `VoucherDataScopeTests` 6 项，FIN 全量 106 通过 | `c351305` |
@@ -211,6 +211,6 @@
 
 ## 附：状态更新约定
 
-每完成一条需求，更新本文件的"状态"列与"变更记录"表（含提交号），并在 `.workbuddy/memory/YYYY-MM-DD.md` 追加工作日志。数据与业务键的变更须同步到 [DEMO_COMPANY_PROFILE.md](DEMO_COMPANY_PROFILE.md) 与 `DemoCompanyProfile.cs`，保持单一真相源。
+每完成一条需求，更新本文件的"状态"列与"变更记录"表（含提交号），并在 `.workbuddy/memory/YYYY-MM-DD.md` 追加工作日志。数据与业务键的变更须同步到 [DEMO_COMPANY_PROFILE.md](./DEMO_COMPANY_PROFILE.md) 与 `DemoCompanyProfile.cs`，保持单一真相源。
 
 **生效方式**：所有演示数据由各模块 `DbSeeder` 在服务启动时幂等落地（业务键判重，重复启动不产生脏数据）；新增种子后需**重启对应服务**才能在页面看到。本次财务批次对应 FIN 服务；此前 OMS/WMS/PLM/MES 批次同理；生产批次对应 **MES + WMS** 两个服务（工单/报工在 MES，完工入库与新增出库单在 WMS）；演示账号批次对应 **UMC + FIN** 两个服务（账号/角色/菜单授权在 UMC，管理员 ceo 视角镜像在 FIN）。

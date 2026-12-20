@@ -84,14 +84,14 @@ public static class OmsDbSeeder
         SeedCrossBorderDemo(db);
         // E2E-DEMO：PLM→OMS→WMS→FIN 端到端场景订单，按 ExternalOrderNo 业务键幂等。
         SeedLinkedScenarioDemo(db);
-        // 易潮玩演示：电商渠道与店铺（DEMO_COMPANY_PROFILE.md 契约，按业务键幂等）。
+        // 易潮玩演示：电商渠道与店铺（docs/requirements/DEMO_COMPANY_PROFILE.md 契约，按业务键幂等）。
         SeedCompanyProfileShops(db);
         // 李四两笔成交业务：3 张订单进 oms_order，订单管理页可见（依赖上一步店铺已落地）。
         SeedLiSiOrders(db);
     }
 
     /// <summary>
-    /// 易潮玩电商渠道与店铺（DEMO_COMPANY_PROFILE.md 契约）。
+    /// 易潮玩电商渠道与店铺（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）。
     /// 幂等：渠道按 ChannelCode、店铺按 ShopCode 判定；独立 EY- 编号段，复用既有 DOUYIN/AMAZON/SHOPIFY。
     /// 存量库也能补种（在 if(!Channels.Any()) 块之外调用）。
     /// </summary>

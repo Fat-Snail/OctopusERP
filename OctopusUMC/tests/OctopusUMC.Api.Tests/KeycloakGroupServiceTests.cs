@@ -13,7 +13,7 @@ using System.Text.Json;
 namespace OctopusUMC.Api.Tests;
 
 /// <summary>
-/// M0 — Keycloak Group 同步（弥补 MINIAPP-PLATFORM.md M2 的欠债）
+/// M0 — Keycloak Group 同步（弥补 docs/architecture/MINIAPP-PLATFORM.md M2 的欠债）
 ///
 /// 用自定义 HttpMessageHandler 截获 Keycloak Admin REST 调用，验证：
 /// - 组树缺失时按层级创建（顶层 POST /groups，子级 POST /groups/{parentId}/children）

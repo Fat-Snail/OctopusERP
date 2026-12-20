@@ -8,7 +8,7 @@ namespace OctopusWMS.Api.Services;
 /// 物料齐套（只读）：按订单行 SKU × 数量，用契约 BOM 卷积算毛需求，
 /// 比对 WMS 可用库存（Quantity − LockedQuantity，仅质量可用 + 完税可售），输出齐套率 + 缺料清单。
 ///
-/// 设计约束（对齐 SALES_WORKBENCH_PLAN.md 4.2 / 7.1）：
+/// 设计约束（对齐 docs/plans/SALES_WORKBENCH_PLAN.md 4.2 / 7.1）：
 /// - 不落中间表，实时计算；不建 MRP、不下推采购/工单；
 /// - 物料编码以 WmsInventory.ProductCode = MAT-EY-xxx 为权威；存量库未回填时兼容 Spec 前缀兜底；
 /// - 齐套口径 = 满足物料项数 / BOM 物料项数（项数口径，简单可解释）；BOM 来自单一真相源 DemoCompanyProfile。

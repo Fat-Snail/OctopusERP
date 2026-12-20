@@ -121,7 +121,7 @@ public static class CrmDbSeeder
     }
 
     /// <summary>
-    /// 易潮玩潜客线索（DEMO_COMPANY_PROFILE.md 契约）：百度/抖音加盟大量潜客、企微定制、1688 批量。
+    /// 易潮玩潜客线索（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）：百度/抖音加盟大量潜客、企微定制、1688 批量。
     /// 幂等：以 LeadCode（LED-EY-）判定；独立编号段不碰既有数据。
     /// </summary>
     public static void SeedCompanyProfileLeads(CrmDbContext db)
@@ -152,7 +152,7 @@ public static class CrmDbSeeder
     }
 
     /// <summary>
-    /// 易潮玩下游客户（DEMO_COMPANY_PROFILE.md 契约）：客户/代理商/加盟商三类。
+    /// 易潮玩下游客户（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）：客户/代理商/加盟商三类。
     /// 幂等：以 CustomerCode（CUS-EY-）判定；独立编号段不碰 CUS-20260101-*/CUS-GARM-* 断言。
     /// </summary>
     public static void SeedCompanyProfileCustomers(CrmDbContext db)
@@ -229,7 +229,7 @@ public static class CrmDbSeeder
                 cmd.ExecuteNonQuery();
                 Console.WriteLine("[CrmDbSeeder] 列级自愈：crm_customer.UmcUserId 已补齐");
             }
-            // 易潮玩演示：客户类型 / 来源渠道 / 业务模式（DEMO_COMPANY_PROFILE.md）
+            // 易潮玩演示：客户类型 / 来源渠道 / 业务模式（docs/requirements/DEMO_COMPANY_PROFILE.md）
             foreach (var col in new[] { "CustomerType", "SourceChannel", "BusinessModel" })
             {
                 if (ColumnExists(conn, "crm_customer", col)) continue;
@@ -1623,7 +1623,7 @@ UPDATE crm_quote_item SET PriceSource='manual' WHERE PriceSource IS NULL OR Pric
 
 
     /// <summary>
-    /// 业务员李四名下三笔真实业务（DEMO_COMPANY_PROFILE.md 契约）。
+    /// 业务员李四名下三笔真实业务（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）。
     /// ①郭志业定制盲盒合同(500只/定金3万/27-01-21出库) ②林美轩儿童玩具定制询盘 ③李百诚月度订购两款童趣SKU+每月23日缺货提醒。
     /// 幂等：客户按 CustomerCode、联系人按 CustomerId+Name、合同按 ContractCode、询盘按 InquiryCode、提醒按 ReminderCode 判定。
     /// 全部归属李四（AssignedTo/CreatedBy=DemoCompanyProfile.SalesRepLiSiUserId=3）。

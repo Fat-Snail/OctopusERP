@@ -6,7 +6,7 @@ using OctopusFIN.Api.Services;
 namespace OctopusFIN.Api.Controllers;
 
 /// <summary>
-/// 角色化 BI 看板（FIN_SYSTEM_PLAN.md 第 3 节）。
+/// 角色化 BI 看板（docs/plans/FIN_SYSTEM_PLAN.md 第 3 节）。
 /// 数据范围在服务端强制：业务员看板只按当前登录用户过滤，不接受前端传 salesRepId。
 /// </summary>
 [Authorize]

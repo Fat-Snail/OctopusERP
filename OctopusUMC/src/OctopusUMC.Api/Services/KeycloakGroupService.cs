@@ -10,7 +10,7 @@ public record GroupSyncResult(bool Success, List<string> Added, List<string> Rem
 /// <summary>
 /// Keycloak Group 同步服务（M0）
 ///
-/// 弥补 MINIAPP-PLATFORM.md M2 未完成的「部门 = Keycloak Groups 同步」欠债，
+/// 弥补 docs/architecture/MINIAPP-PLATFORM.md M2 未完成的「部门 = Keycloak Groups 同步」欠债，
 /// 同时为零售租户（design/retail-tenant-workspace.md §4.1）提供通用组原语：
 ///   - EnsureGroupAsync       确保组路径存在（按层级创建）
 ///   - AddUserToGroupAsync    用户加入组（仅解析已有组，不隐式创建）

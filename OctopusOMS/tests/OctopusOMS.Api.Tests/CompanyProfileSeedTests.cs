@@ -6,7 +6,7 @@ using OctopusOMS.Api.Persistence;
 
 namespace OctopusOMS.Api.Tests;
 
-/// <summary>易潮玩电商渠道与店铺种子（DEMO_COMPANY_PROFILE.md 契约）落地 + 幂等校验。</summary>
+/// <summary>易潮玩电商渠道与店铺种子（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）落地 + 幂等校验。</summary>
 public class CompanyProfileSeedTests
 {
     private static SqliteConnection NewDb(out OmsDbContext db)

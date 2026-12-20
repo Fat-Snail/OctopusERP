@@ -5,7 +5,7 @@ using OctopusFIN.Api.Persistence;
 namespace OctopusFIN.Api.Services;
 
 /// <summary>
-/// 角色化 BI（FIN_SYSTEM_PLAN.md 第 3 节）。
+/// 角色化 BI（docs/plans/FIN_SYSTEM_PLAN.md 第 3 节）。
 /// 口径唯一：所有指标在服务层计算，前端不做二次加工。
 /// 数据范围由服务端强制——业务员看板只按当前用户 SalesRepId 过滤，不接受前端传参。
 /// </summary>

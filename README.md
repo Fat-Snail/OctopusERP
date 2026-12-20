@@ -38,7 +38,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 | **OctopusGateway** | API 网关 — YARP 反向代理、JWT 验签、限流、聚合健康与诊断 | 5100 | ✅ |
 
 平台内部统一走 **OpenIddict OIDC** 单点登录；**零售域例外**，它按设计使用 **Keycloak**
-作为身份源（`https://localhost:8088`，realm `octopus`），见 [ADR-008](DECISIONS.md)。
+作为身份源（`https://localhost:8088`，realm `octopus`），见 [ADR-008](./docs/architecture/DECISIONS.md)。
 
 ---
 
@@ -200,7 +200,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
               Aspire Dashboard :15256（编排 + 监控 + 日志聚合）
 ```
 
-**两条身份链路**（关键设计，见 [ADR-008](DECISIONS.md) / [ADR-010](DECISIONS.md)）：
+**两条身份链路**（关键设计，见 [ADR-008](./docs/architecture/DECISIONS.md) / [ADR-010](./docs/architecture/DECISIONS.md)）：
 
 | 域 | 身份源 | 用户主数据 | 租户隔离 |
 |---|---|---|---|
@@ -224,7 +224,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 
 零售域走独立的 Keycloak 链路，并在 token 的 `groups` 声明里携带
 `/tenants/{tenantId}`；前端切换 workspace 时通过 `X-Tenant-Id` 头传递
-当前租户，服务端用 token 校验（见 [ADR-009](DECISIONS.md)）。
+当前租户，服务端用 token 校验（见 [ADR-009](./docs/architecture/DECISIONS.md)）。
 
 ---
 
@@ -501,12 +501,16 @@ OctopusERP/
 ├── OctopusCommon/       # 共享库：数据迁移执行器、内部接口密钥策略
 ├── aspire/              # .NET Aspire 编排（AppHost + Keycloak realm）
 ├── design/              # 设计文档（零售多租户、排产等）
-├── docs/
+├── docs/                # 全部项目文档（README.md 与 CLAUDE.md 除外）
+│   ├── requirements/    # 需求规格与功能清单
+│   ├── architecture/    # 架构决策与跨系统设计
+│   ├── plans/           # 实施方案与执行清单
+│   ├── progress/        # 路线图、排程、待办与状态索引
 │   ├── acceptance/      # 验收清单
-│   └── superpowers/     # 方案与规格
+│   └── superpowers/     # 阶段性方案与规格
 ├── scripts/             # 运维脚本（Keycloak 密码/脱敏）
 ├── data/                # 本地 SQLite（git 忽略）
-├── DECISIONS.md         # 架构决策记录 ADR-001 ~ ADR-011
+├── CLAUDE.md            # Claude Code 项目指令
 ├── README.md            # 本文件
 └── restart.sh           # 一键重启（清理端口 + 启动 Aspire）
 ```
@@ -590,7 +594,7 @@ MesDataMigrationRunner.Apply(db, logger, throwOnError: false);
 `5173/system/users` 里查不到能登录的人、也无法停用或改密，只能去 Keycloak 控制台。
 现已改为"所有用户统一在 UMC 管理"，同时用 `user_type` 保证**客户不会进入 OA 通讯录**
 等下游系统（`UserSyncService` 只推 `employee`）。详见
-[ADR-010](DECISIONS.md)。
+[ADR-010](./docs/architecture/DECISIONS.md)。
 
 ---
 
@@ -695,7 +699,7 @@ Step 6 功能验收 ← Step 5 SSO打通 ← Step 4 前后端联调
 
 ## 架构决策记录（ADR）
 
-重要设计取舍都记录在 [DECISIONS.md](DECISIONS.md)，按时间编号：
+重要设计取舍都记录在 [DECISIONS.md](./docs/architecture/DECISIONS.md)，按时间编号：
 
 | ADR | 主题 |
 |---|---|
@@ -719,12 +723,14 @@ Step 6 功能验收 ← Step 5 SSO打通 ← Step 4 前后端联调
 | 文档 | 内容 |
 |---|---|
 | [README.md](README.md) | 本文件：快速开始、架构、测试、安全 |
-| [DECISIONS.md](DECISIONS.md) | 架构决策记录 ADR-001 ~ ADR-011 |
+| [CLAUDE.md](CLAUDE.md) | Claude Code 项目指令（开发规范、权限门禁） |
 | [design/](design/) | 设计方案：零售多租户（含实现日志与缺陷记录）、离散制造排产 |
-| [docs/acceptance/](docs/acceptance/) | 验收清单（零售多租户邀请流程） |
+| [docs/requirements/](docs/requirements/) | 需求规格、功能缺口、演示公司主数据契约、跨境 WMS 功能清单 |
+| [docs/architecture/](docs/architecture/) | 架构决策 ADR、跨系统关联/登出、小程序平台、WMS 架构与库存维度策略 |
+| [docs/plans/](docs/plans/) | 盲盒采购询价、报价管理、CRM 客户治理、FIN/MES/OMS/WMS 等实施方案 |
+| [docs/progress/](docs/progress/) | 路线图、排程、待办、任务完成状态索引 |
+| [docs/acceptance/](docs/acceptance/) | 各阶段验收清单 |
 | [docs/superpowers/](docs/superpowers/) | 阶段性方案与规格 |
-| [ROADMAP.md](ROADMAP.md) · [TODO.md](TODO.md) | 路线图与待办 |
-| [MINIAPP-PLATFORM.md](MINIAPP-PLATFORM.md) | 小程序平台设计（多 realm 取舍等） |
 
 ---
 

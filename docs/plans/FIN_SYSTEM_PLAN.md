@@ -1,6 +1,6 @@
 # OctopusFIN 标准财务系统规划
 
-> **文档性质**：FIN 模块的架构规划与开发规格（不是需求追踪，需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](REQUIREMENTS_YIYOU_SIMULATION.md)）。
+> **文档性质**：FIN 模块的架构规划与开发规格（不是需求追踪，需求追踪见 [REQUIREMENTS_YIYOU_SIMULATION.md](../requirements/REQUIREMENTS_YIYOU_SIMULATION.md)）。
 > **创建日期**：2026-12-16
 > **触发来源**：用户反馈"FIN 还是太简单了，没有针对不同用户的 BI，譬如集团总裁的视角、业务员视角、会计人员的视角"。
 > **本轮决策**：① BI 维度底座采用**分录扩展业务维度**；② 交付范围 = **规划文档 + 角色化 BI + 成本核算**。

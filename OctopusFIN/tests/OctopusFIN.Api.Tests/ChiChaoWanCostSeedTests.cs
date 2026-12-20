@@ -45,7 +45,7 @@ public class ChiChaoWanCostSeedTests
             cost.TotalCost.Should().Be(cost.MaterialCost + cost.LaborCost + cost.OverheadCost);
         }
 
-        // 锁定三款卷积结果（FIN_SYSTEM_PLAN.md 5.3 节）
+        // 锁定三款卷积结果（docs/plans/FIN_SYSTEM_PLAN.md 5.3 节）
         DemoCompanyProfile.ProductStandardCost("MC-FRXX-LM-054-A").Total.Should().Be(14.25m);
         DemoCompanyProfile.ProductStandardCost("TQ-ETWJ-QC-044-1").Total.Should().Be(21.28m);
         DemoCompanyProfile.ProductStandardCost("TQ-ETWJ-WO-014-1").Total.Should().Be(19.92m);

@@ -6,7 +6,7 @@ using OctopusMES.Api.Persistence;
 
 namespace OctopusMES.Api.Tests;
 
-/// <summary>易潮玩上游供应商种子（DEMO_COMPANY_PROFILE.md 契约）落地 + 幂等校验。</summary>
+/// <summary>易潮玩上游供应商种子（docs/requirements/DEMO_COMPANY_PROFILE.md 契约）落地 + 幂等校验。</summary>
 public class CompanyProfileSeedTests
 {
     private static SqliteConnection NewDb(out MesDbContext db)

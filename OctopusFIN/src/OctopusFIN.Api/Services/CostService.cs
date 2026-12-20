@@ -5,7 +5,7 @@ using OctopusFIN.Api.Persistence;
 namespace OctopusFIN.Api.Services;
 
 /// <summary>
-/// 成本核算查询与重算（FIN_SYSTEM_PLAN.md 第 5 节）。
+/// 成本核算查询与重算（docs/plans/FIN_SYSTEM_PLAN.md 第 5 节）。
 /// 卷积口径唯一来自契约 ProductStandardCost()，本服务不重复实现算法。
 /// </summary>
 public class CostService(FinDbContext db)

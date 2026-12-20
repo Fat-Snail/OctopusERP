@@ -7,7 +7,7 @@ namespace OctopusMES.Api.Services;
 /// <summary>
 /// YE-28 排产查询（只读）：按 SKU 反查 MES 生产工单的计划开工/完工时间轴，供 OMS 履约 / CRM 工作台展示。
 ///
-/// 设计约束（对齐 SALES_WORKBENCH_PLAN.md 4.3 / 7.2）：
+/// 设计约束（对齐 docs/plans/SALES_WORKBENCH_PLAN.md 4.3 / 7.2）：
 /// - 系统无独立 MRP 运算，本服务回答的是「已排产工单的开工/完工日」，不是 MRP 运算结果；
 /// - 排产权威在 MesWorkOrder.PlannedStart/PlannedEnd（生产工单）；无排产时间的工单不算入时间轴；
 /// - SKU 映射以 PlmProductId = 契约 ProductIdFor(sku) 为权威，Spec 前缀兜底（存量/人工工单）；

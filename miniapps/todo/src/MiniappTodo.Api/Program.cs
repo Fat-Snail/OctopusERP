@@ -1,6 +1,6 @@
 // MiniappTodo.Api — OctopusERP 小程序平台 demo
 //
-// 设计原则（来自 MINIAPP-PLATFORM.md）：
+// 设计原则（来自 docs/architecture/MINIAPP-PLATFORM.md）：
 // - 独立域名 + 独立容器 + 独立 DB
 // - 仅信任 Keycloak JWT claims，绝不读 UMC 数据库或调 UMC API
 // - 业务表用 KcSub (Keycloak sub UUID) 作为用户外键
