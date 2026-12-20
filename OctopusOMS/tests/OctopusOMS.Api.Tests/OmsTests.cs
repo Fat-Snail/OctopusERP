@@ -128,6 +128,7 @@ public class OmsTests : IClassFixture<OmsTestFactory>
         var push = await _client.PutAsync($"/api/order/{orderId}/push-wms", null);
         var pushDoc = await push.Content.ReadFromJsonAsync<JsonDocument>(_json);
         pushDoc!.RootElement.GetProperty("data").GetProperty("status").GetString().Should().Be("processing");
+        pushDoc.RootElement.GetProperty("data").GetProperty("wmsOutboundOrderId").GetInt64().Should().Be(987654L);
 
         // 4. WMS 回调发货
         var ship = await _client.PostAsJsonAsync("/api/webhook/wms/shipped",

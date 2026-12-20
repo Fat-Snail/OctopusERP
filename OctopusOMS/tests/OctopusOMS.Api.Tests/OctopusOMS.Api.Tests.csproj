@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OctopusOMS.Api\OctopusOMS.Api.csproj" />
+    <!-- 隔离程序集别名，避免两个 API 项目各自生成的全局 Program 类型冲突。 -->
+    <ProjectReference Include="..\..\..\OctopusWMS\src\OctopusWMS.Api\OctopusWMS.Api.csproj" Aliases="WmsApi" />
   </ItemGroup>
 
 </Project>

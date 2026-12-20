@@ -107,6 +107,42 @@ public class WebhookSender(IHttpClientFactory factory, IConfiguration config, IL
         FireAndForget(baseUrl.TrimEnd('/') + path, payload, "X-Oms-Signature", secret);
     }
 
+    /// <summary>
+    /// 需要确认结果的 OMS 业务回调（如发货回写）。只有 HTTP 与业务 code 都为 200 才返回 true；
+    /// 与历史通知型回调不同，本方法不会静默吞掉失败，由调用方记录待补偿状态。
+    /// </summary>
+    public async Task<bool> PostToOmsAsync(string path, object payload, CancellationToken ct = default)
+    {
+        var baseUrl = config["Webhooks:OmsBaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl)) return false;
+        var secret = config["Webhooks:OmsSecret"] ?? "";
+        try
+        {
+            var body = JsonSerializer.Serialize(payload);
+            using var req = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + path)
+                { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            req.Headers.TryAddWithoutValidation("X-Oms-Signature", ComputeHmac(body, secret));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var resp = await factory.CreateClient().SendAsync(req, timeout.Token);
+            if (!resp.IsSuccessStatusCode)
+            {
+                logger.LogWarning("OMS callback {Url} returned HTTP {Status}", path, (int)resp.StatusCode);
+                return false;
+            }
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(timeout.Token));
+            var ok = doc.RootElement.TryGetProperty("code", out var code) && code.GetInt32() == 200;
+            if (!ok) logger.LogWarning("OMS callback {Url} returned business failure: {Body}", path, doc.RootElement.ToString());
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "OMS callback {Url} failed", path);
+            return false;
+        }
+    }
+
     /// <summary>P9 — 推送到 UMC 统一通知中心（库存预警/出库完成等业务事件）</summary>
     public void PostToUmcNotify(long userId, string source, string type, string title,
         string? message = null, string? linkUrl = null, string? payloadJson = null)

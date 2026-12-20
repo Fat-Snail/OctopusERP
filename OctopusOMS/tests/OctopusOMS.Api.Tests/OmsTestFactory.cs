@@ -8,7 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OctopusOMS.Api.Persistence;
+using System.Net;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Text.Encodings.Web;
 
 namespace OctopusOMS.Api.Tests;
@@ -30,8 +32,13 @@ public class OmsTestFactory : WebApplicationFactory<Program>
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Inventory:SyncWorkerEnabled"] = "false",
-                // P0 起 appsettings 配了真实 WMS 地址；测试保持隔离，避免真推外部系统
-                ["Webhooks:WmsBaseUrl"] = "",
+                // 跨系统测试使用本地确定性 WMS 契约桩，不访问真实网络。
+                ["Webhooks:WmsBaseUrl"] = "http://wms.test",
+                ["Webhooks:WmsSecret"] = "wms-shared-secret-dev",
+                ["Webhooks:FinBaseUrl"] = "http://fin.test",
+                ["Webhooks:FinSecret"] = "fin-shared-secret-dev",
+                // 单元测试显式关闭验签；真实跨服务测试会重新设置为共享密钥。
+                ["WmsSync:SharedSecret"] = "",
             }));
         builder.ConfigureServices(services =>
         {
@@ -40,6 +47,7 @@ public class OmsTestFactory : WebApplicationFactory<Program>
             services.AddDbContext<OmsDbContext>(opt => opt.UseSqlite(_connection));
             services.AddAuthentication("Test")
                 .AddScheme<AuthenticationSchemeOptions, OmsTestAuthHandler>("Test", _ => { });
+            services.AddSingleton<IHttpClientFactory>(new WmsStubHttpClientFactory());
             services.PostConfigure<AuthenticationOptions>(o =>
             {
                 o.DefaultAuthenticateScheme = "Test";
@@ -58,6 +66,63 @@ public class OmsTestFactory : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         if (disposing) _connection.Dispose();
+    }
+}
+
+/// <summary>
+/// OMS 测试用 WMS 契约桩。返回结构必须与 WMS 的真实响应一致，从而让下推路径
+/// 在单服务测试中也能验证对响应码、出库单 ID 的处理，而不是静默放过网络调用。
+/// </summary>
+public sealed class WmsStubHttpClientFactory : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) => new(new WmsStubHandler(), disposeHandler: false);
+
+    private sealed class WmsStubHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            // 用于验证“WMS 拒绝/不可用时不推进订单状态”的失败契约。
+            if (request.RequestUri?.Host == "wms.fail")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+                });
+            }
+
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            object payload;
+            if (path.EndsWith("/api/webhook/oms-create-outbound", StringComparison.Ordinal))
+            {
+                payload = new
+                {
+                    code = 200,
+                    msg = "出库单已就绪",
+                    data = new { outboundId = 987654L, outboundCode = "OUT-WMS-STUB", status = "pending" },
+                };
+            }
+            else if (path.EndsWith("/api/webhook/aftersale", StringComparison.Ordinal))
+            {
+                payload = new { code = 200, msg = "售后联动已处理", data = new { } };
+            }
+            else if (path.EndsWith("/api/webhook/oms/refund-completed", StringComparison.Ordinal))
+            {
+                payload = new { code = 200, msg = "退款已入账", data = new { voucherNo = "V-OMS-REFUND-STUB" } };
+            }
+            else
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json"),
+            });
+        }
     }
 }
 

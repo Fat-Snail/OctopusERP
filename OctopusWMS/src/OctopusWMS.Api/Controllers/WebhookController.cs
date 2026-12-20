@@ -11,15 +11,61 @@ namespace OctopusWMS.Api.Controllers;
 [ApiController]
 [Route("api/webhook")]
 [AllowAnonymous]
-public class WebhookController(WmsDbContext db, IConfiguration config, AfterSaleSyncService afterSaleSync) : ControllerBase
+public class WebhookController(
+    WmsDbContext db, IConfiguration config, AfterSaleSyncService afterSaleSync,
+    OmsOutboundIntakeService omsOutboundIntake, PurchaseInboundIntakeService purchaseInboundIntake) : ControllerBase
 {
     private const string WmsSignatureHeader = "X-Wms-Signature";
+
+    /// <summary>OA 采购审批通过：按 MES 采购单和明细幂等创建待收货入库单。</summary>
+    [HttpPost("purchase-order-approved")]
+    public async Task<IActionResult> PurchaseOrderApproved([FromBody] PurchaseInboundRequest req)
+    {
+        if (!VerifySignature(config["WmsSync:SharedSecret"] ?? "wms-shared-secret-dev", out var err))
+            return Unauthorized(new { code = 401, msg = err });
+
+        var (inbound, error) = await purchaseInboundIntake.IntakeAsync(req);
+        if (error is not null || inbound is null)
+            return Ok(new { code = 400, msg = error ?? "创建采购入库单失败", data = (object?)null });
+        return Ok(new
+        {
+            code = 200,
+            msg = "采购入库单已预约",
+            data = new { inboundId = inbound.InboundId, inboundCode = inbound.InboundCode, status = inbound.Status },
+        });
+    }
+
+    /// <summary>OMS 支付成功并下推仓储：幂等创建待出库单，供仓库后续拣货/发货。</summary>
+    [HttpPost("oms-create-outbound")]
+    public async Task<IActionResult> OmsCreateOutbound([FromBody] OmsOutboundRequest req)
+    {
+        if (!VerifySignature(config["WmsSync:SharedSecret"] ?? "wms-shared-secret-dev", out var err))
+            return Unauthorized(new { code = 401, msg = err });
+
+        var (order, error) = await omsOutboundIntake.IntakeAsync(req);
+        if (error is not null || order is null)
+            return Ok(new { code = 400, msg = error ?? "创建出库单失败", data = (object?)null });
+
+        return Ok(new
+        {
+            code = 200,
+            msg = "出库单已就绪",
+            data = new
+            {
+                outboundId = order.OutboundId,
+                outboundCode = order.OutboundCode,
+                status = order.Status,
+            },
+        });
+    }
 
     [HttpPost("reserve-stock")]
     public async Task<IActionResult> ReserveStock([FromBody] ReserveStockRequest req)
     {
         if (!VerifySignature(config["WmsSync:SharedSecret"] ?? "wms-shared-secret-dev", out var err))
             return Unauthorized(new { code = 401, msg = err });
+        if (req.CrmContractId > 0 && await db.StockReservations.AnyAsync(x => x.CrmContractId == req.CrmContractId))
+            return Ok(new { code = 200, msg = "该合同库存已预占（重复回调已忽略）", data = (object?)null });
 
         foreach (var item in req.Items)
         {

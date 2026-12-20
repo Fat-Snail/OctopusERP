@@ -229,56 +229,82 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         return (order, null);
     }
 
-    /// <summary>下推 WMS 出库 — 改为 processing 状态</summary>
+    /// <summary>
+    /// 下推 WMS 出库。只有 WMS 已幂等创建出库单并返回 outboundId 后才推进为 processing；
+    /// 这样 WMS 超时或拒绝时订单仍为 paid，可由用户安全重试。
+    /// </summary>
     public async Task<(OmsOrder? order, string? error)> PushToWmsAsync(long orderId)
     {
         var order = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.OrderId == orderId);
         if (order == null) return (null, "订单不存在");
+        if (order.Status == "processing" && order.WmsOutboundOrderId.HasValue) return (order, null);
         if (order.Status != "paid") return (null, $"订单状态 {order.Status} 不能下推 WMS");
 
-        order.Status = "processing";
-        order.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync();
+        var baseUrl = config["Webhooks:WmsBaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            return (null, "未配置 WMS 地址，无法下推出库");
 
-        // Fire-and-forget WMS webhook
-        _ = Task.Run(async () =>
+        try
         {
-            try
+            var secret = config["Webhooks:WmsSecret"] ?? "";
+            var payload = new
             {
-                var baseUrl = config["Webhooks:WmsBaseUrl"];
-                if (string.IsNullOrEmpty(baseUrl)) return;
-                var secret = config["Webhooks:WmsSecret"] ?? "";
-
-                var payload = new
+                omsOrderId = order.OrderId,
+                orderNo = order.OrderNo,
+                warehouseCode = order.WarehouseCode,
+                recipient = order.CustomerName,
+                shipAddress = order.ShipAddress,
+                destinationCountry = order.DestinationCountry,
+                currencyCode = order.CurrencyCode ?? order.Currency,
+                createdBy = order.CreatedBy,
+                remark = order.Remark,
+                items = order.Items.Select(it => new
                 {
-                    OmsOrderId = order.OrderId,
-                    OrderNo = order.OrderNo,
-                    Recipient = order.CustomerName,
-                    ShipAddress = order.ShipAddress,
-                    Items = order.Items.Select(it => new
-                    {
-                        it.PlmProductId,
-                        it.ProductName,
-                        it.Spec,
-                        Quantity = it.Quantity,
-                    }),
-                };
-                var json = JsonSerializer.Serialize(payload);
-                using var client = httpFactory.CreateClient();
-                client.Timeout = TimeSpan.FromSeconds(5);
-                using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/webhook/oms-create-outbound")
+                    plmProductId = it.PlmProductId ?? 0,
+                    productName = it.ProductName,
+                    spec = it.Spec,
+                    quantity = it.Quantity,
+                }).ToList(),
+            };
+            var json = JsonSerializer.Serialize(payload);
+            using var client = httpFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(10);
+            using var req = new HttpRequestMessage(HttpMethod.Post,
+                    $"{baseUrl.TrimEnd('/')}/api/webhook/oms-create-outbound")
                 { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-                if (!string.IsNullOrEmpty(secret))
-                {
-                    var sig = ComputeHmac(json, secret);
-                    req.Headers.Add("X-Wms-Signature", $"sha256={sig}");
-                }
-                await client.SendAsync(req);
-            }
-            catch (Exception ex) { logger.LogWarning(ex, "OMS → WMS webhook 失败"); }
-        });
+            req.Headers.TryAddWithoutValidation("X-Wms-Signature", $"sha256={ComputeHmac(json, secret)}");
 
-        return (order, null);
+            using var resp = await client.SendAsync(req);
+            if (!resp.IsSuccessStatusCode)
+            {
+                logger.LogWarning("OMS → WMS 创建出库单失败 HTTP {Status}, order={OrderId}",
+                    (int)resp.StatusCode, order.OrderId);
+                return (null, $"WMS 创建出库单失败（HTTP {(int)resp.StatusCode}）");
+            }
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("code", out var code) || code.GetInt32() != 200)
+            {
+                var msg = root.TryGetProperty("msg", out var m) ? m.GetString() : "WMS 返回异常";
+                return (null, $"WMS 未创建出库单：{msg}");
+            }
+            if (!root.TryGetProperty("data", out var data)
+                || !data.TryGetProperty("outboundId", out var idEl)
+                || !idEl.TryGetInt64(out var outboundId) || outboundId <= 0)
+                return (null, "WMS 响应缺少出库单 ID");
+
+            order.Status = "processing";
+            order.WmsOutboundOrderId = outboundId;
+            order.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+            return (order, null);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "OMS → WMS 创建出库单失败, order={OrderId}", order.OrderId);
+            return (null, "WMS 暂不可用，订单仍保持待下推，可稍后重试");
+        }
     }
 
     /// <summary>WMS 发货回调 → 标记 shipped</summary>
