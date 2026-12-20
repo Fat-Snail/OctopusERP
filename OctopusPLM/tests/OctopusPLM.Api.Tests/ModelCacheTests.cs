@@ -5,7 +5,17 @@ using System.Net.Http;
 
 namespace OctopusPLM.Api.Tests;
 
+/// <summary>
+/// ModelCacheTests 会改写 VectorService 的全局静态缓存目录，并在 bin/Models 下
+/// 生成稀疏「假模型」文件。若与其它测试类并行，其它 Factory 构造 VectorService 时
+/// 可能命中这个假文件并尝试加载，导致商品等接口 500（CI 上曾确定性复现）。
+/// 用 DisableParallelization 的 Collection 把这些用例与其它测试类隔离开。
+/// </summary>
+[CollectionDefinition("VectorStaticState", DisableParallelization = true)]
+public class VectorStaticStateCollection;
+
 /// <summary>CLIP 模型缓存：下载一次后长期复用，重启/重新编译不丢失。</summary>
+[Collection("VectorStaticState")]
 public class ModelCacheTests : IDisposable
 {
     private readonly string _tempDir;

@@ -90,13 +90,27 @@ public class VectorService : IDisposable
             host: config["Vector:QdrantHost"] ?? "localhost",
             port: int.Parse(config["Vector:QdrantPort"] ?? "6334"));
 
-        if (MigrateLegacyModel())
-            _log.LogInformation("CLIP 模型已从旧目录迁移到缓存：{Path}", ModelPath);
+        // 图搜是可选能力：模型初始化（迁移/加载）的任何异常都不能让构造失败，
+        // 否则所有注入本服务的 Controller（商品创建/列表/审核等）都会 500。
+        // 典型触发：模型文件损坏/稀疏、下载残缺，或测试并发迁移时目标目录被清理。
+        // 降级为「未加载」状态即可——图搜接口会据此返回空结果，核心业务不受影响。
+        try
+        {
+            if (MigrateLegacyModel())
+                _log.LogInformation("CLIP 模型已从旧目录迁移到缓存：{Path}", ModelPath);
 
-        if (FindUsableModel() is not null)
-            LoadModel();
-        else
-            _log.LogWarning("CLIP 模型文件不存在或不完整，图搜功能不可用。请在管理页面下载模型（下载后会缓存在 {Path}）。", ModelPath);
+            if (FindUsableModel() is not null)
+            {
+                LoadModel();
+            }
+            else
+                _log.LogWarning("CLIP 模型文件不存在或不完整，图搜功能不可用。请在管理页面下载模型（下载后会缓存在 {Path}）。", ModelPath);
+        }
+        catch (Exception ex)
+        {
+            // 关键：吞掉所有模型初始化异常，保证 VectorService 永远可构造。
+            _log.LogWarning(ex, "CLIP 模型初始化失败，图搜功能将不可用（不影响商品等核心功能）：{Path}", ModelPath);
+        }
     }
 
     /// <summary>下载完成后由 ModelDownloadService 调用，热加载模型无需重启</summary>
