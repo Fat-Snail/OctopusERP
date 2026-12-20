@@ -685,3 +685,168 @@ public class MesSupplierQualification
     public DateTime UploadedAt { get; set; }
     public DateTime? ValidUntil { get; set; }
 }
+
+// ── YE-34：盲盒采购询价（RFQ）／模具台账／交期里程碑／来料检验 ─────────────
+
+/// <summary>RFQ 询价单头：把采购需求拆到供应商可报价的颗粒度并分发给多家比价。</summary>
+public class MesRfq
+{
+    public long RfqId { get; set; }
+    public string RfqCode { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public long? SourceRequisitionId { get; set; }
+    /// <summary>采购员 UMC UserId（李梅=511）。</summary>
+    public long BuyerId { get; set; }
+    public DateTime? RequiredDate { get; set; }
+    /// <summary>首单预估量（如 5000 套）。</summary>
+    public decimal EstFirstBatchQty { get; set; }
+    /// <summary>年度返单预估（如 30000 套）。</summary>
+    public decimal EstAnnualQty { get; set; }
+    /// <summary>draft / sent / quoted / awarded / converted / cancelled</summary>
+    public string Status { get; set; } = "draft";
+    public long? AwardQuoteId { get; set; }
+    public long? AwardSupplierId { get; set; }
+    public DateTime? AwardedAt { get; set; }
+    public long? ConvertedPurchaseOrderId { get; set; }
+    public string? Remark { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public List<MesRfqItem> Items { get; set; } = new();
+    public List<MesRfqQuote> Quotes { get; set; } = new();
+}
+
+/// <summary>RFQ 询价行：一条可报价颗粒度（规格快照来自 PLM 属性）。</summary>
+public class MesRfqItem
+{
+    public long RfqItemId { get; set; }
+    public long RfqId { get; set; }
+    public int LineNo { get; set; }
+    public string MaterialCode { get; set; } = string.Empty;
+    public string MaterialName { get; set; } = string.Empty;
+    public string? Unit { get; set; }
+    public decimal Quantity { get; set; }
+    /// <summary>规格快照 JSON：材质、尺寸、上色要求、磁吸配件、克重、工艺、防伪等。</summary>
+    public string SpecJson { get; set; } = "{}";
+    public DateTime? RequiredDate { get; set; }
+    public string? Remark { get; set; }
+    public MesRfq? Rfq { get; set; }
+}
+
+/// <summary>供应商报价头：一家供应商对一张 RFQ 的响应。</summary>
+public class MesRfqQuote
+{
+    public long QuoteId { get; set; }
+    public long RfqId { get; set; }
+    public long SupplierId { get; set; }
+    /// <summary>invited 已邀价 / submitted 已报价 / selected 已中标 / rejected 未中标</summary>
+    public string Status { get; set; } = "invited";
+    public bool TaxIncluded { get; set; } = true;
+    public bool FreightIncluded { get; set; } = true;
+    public string? QuoteRemark { get; set; }
+    public DateTime? InvitedAt { get; set; }
+    public DateTime? QuotedAt { get; set; }
+    public DateTime? ValidUntil { get; set; }
+    public int? DeliveryDays { get; set; }
+    /// <summary>按首单量核算的合计（含所填分项行）。</summary>
+    public decimal TotalAmount { get; set; }
+    public MesRfq? Rfq { get; set; }
+    public List<MesRfqQuoteLine> Lines { get; set; } = new();
+}
+
+/// <summary>分项报价行：素体 / 喷漆移印 / 模具 / 包装 分行报价，能看出贵在哪。</summary>
+public class MesRfqQuoteLine
+{
+    public long QuoteLineId { get; set; }
+    public long QuoteId { get; set; }
+    public long RfqItemId { get; set; }
+    /// <summary>material 素体·白模 / process 喷漆·移印 / tooling 模具 / packaging 包装套件 / other</summary>
+    public string CostType { get; set; } = "material";
+    public string ItemName { get; set; } = string.Empty;
+    public string? SpecText { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal Quantity { get; set; } = 1m;
+    public string? Unit { get; set; }
+    public bool TaxIncluded { get; set; } = true;
+    public bool FreightIncluded { get; set; } = true;
+    public string? Note { get; set; }
+    public decimal Amount { get; set; }
+    public MesRfqQuote? Quote { get; set; }
+    public List<MesRfqQuoteTier> Tiers { get; set; } = new();
+}
+
+/// <summary>阶梯价：按数量分档（≤500 / 501-2000 / 2001-5000 / &gt;5000）。</summary>
+public class MesRfqQuoteTier
+{
+    public long TierId { get; set; }
+    public long QuoteLineId { get; set; }
+    public decimal MinQty { get; set; }
+    public decimal? MaxQty { get; set; }
+    public decimal UnitPrice { get; set; }
+    public MesRfqQuoteLine? QuoteLine { get; set; }
+}
+
+/// <summary>模具台账：归属、寿命模次、摊销方式（含隐藏款独立模具）。</summary>
+public class MesTooling
+{
+    public long ToolingId { get; set; }
+    public string ToolingCode { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    /// <summary>injection 注塑模 / hidden_variant 隐藏款独立模 / blister 吸塑模</summary>
+    public string ToolingType { get; set; } = "injection";
+    public string? MaterialCode { get; set; }
+    public long? SupplierId { get; set; }
+    /// <summary>company 甲方出模 / supplier 供应商承担 / shared 共担</summary>
+    public string Ownership { get; set; } = "company";
+    /// <summary>unit_price 摊入单价 / separate 单独报价 / one_time 一次性费用</summary>
+    public string AmortizeMode { get; set; } = "unit_price";
+    public decimal Cost { get; set; }
+    public decimal AmortizedQty { get; set; }
+    public int? LifeShots { get; set; }
+    public int UsedShots { get; set; }
+    /// <summary>pending / in_progress / trial / mass_production / retired</summary>
+    public string Status { get; set; } = "pending";
+    public string? Remark { get; set; }
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>采购单交期里程碑：开模→泥样确认→注塑→上色→组装→包装 分段跟催。</summary>
+public class MesPurchaseMilestone
+{
+    public long MilestoneId { get; set; }
+    public long PurchaseId { get; set; }
+    public int Sequence { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public DateTime? PlannedDate { get; set; }
+    public DateTime? ActualDate { get; set; }
+    /// <summary>pending / in_progress / done / delayed</summary>
+    public string Status { get; set; } = "pending";
+    public string? Note { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>来料检验（IQC）：抽检、不良类型与处置（接收/返工/退货/补货/让步）。</summary>
+public class MesIqcInspection
+{
+    public long InspectionId { get; set; }
+    public string InspectionCode { get; set; } = string.Empty;
+    public long PurchaseId { get; set; }
+    public long? SupplierId { get; set; }
+    public long? InboundId { get; set; }
+    public DateTime InspectedAt { get; set; }
+    public decimal InspectedQty { get; set; }
+    public decimal QualifiedQty { get; set; }
+    public decimal DefectQty { get; set; }
+    /// <summary>scratch 刮花 / color 色差 / hot_stamp_offset 烫金偏移 / damage 破损 / other</summary>
+    public string DefectType { get; set; } = "other";
+    /// <summary>accept 接收 / rework 返工 / return 退货 / replace 补货 / concession 让步接收</summary>
+    public string Disposition { get; set; } = "accept";
+    public DateTime? ReplacementDueDate { get; set; }
+    public string? PhotoUrl { get; set; }
+    public string? Remark { get; set; }
+    public long InspectedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

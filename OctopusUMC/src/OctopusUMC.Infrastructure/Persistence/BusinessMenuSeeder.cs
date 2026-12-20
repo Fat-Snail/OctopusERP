@@ -250,6 +250,13 @@ public static class BusinessMenuSeeder
             ("crm", 80000, 81007, "分析", "销售流程看板", "/sales-workbench"),
             ("crm", 80000, 81008, "销售", "跟进日志", "/follow-up-log"),
             ("crm", 80000, 81009, "销售", "定价规则", "/pricing/rules"),
+            // YE-34 盲盒采购询价：工作台 + 询价 / 模具 / 来料检验 / 供应商绩效
+            ("mes", 40000, 41010, "工作", "采购工作台", "/buyer-workbench"),
+            ("mes", 40000, 41011, "工作", "MC 物控工作台", "/mc-workbench"),
+            ("mes", 40000, 41012, "采购", "询价管理", "/rfq"),
+            ("mes", 40000, 41013, "采购", "模具台账", "/tooling"),
+            ("mes", 40000, 41014, "采购", "来料检验", "/iqc"),
+            ("mes", 40000, 41015, "采购", "供应商绩效", "/supplier-scorecard"),
         };
         var admin = context.Roles.FirstOrDefault(r => r.RoleKey == "admin");
         foreach (var item in incremental)

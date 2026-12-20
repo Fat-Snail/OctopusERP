@@ -48,6 +48,8 @@ public static class MesDbSeeder
         SeedCompanyProfileSuppliers(db);
         // 易潮玩采购链：采购单(关联供应商) + 镜像 BOM 快照（幂等）
         SeedChiChaoWanPurchases(db);
+        // YE-34：盲盒采购询价（RFQ 分项阶梯报价）+ 模具台账 + 交期里程碑 + IQC（幂等）
+        SeedChiChaoWanRfq(db);
         // 易潮玩生产链：生产工单 + 工序报工（幂等，完工后由 WMS 完工入库回链）
         SeedChiChaoWanProduction(db);
         // YE-28 补齐：易潮玩通用排程（资源/日历/生产订单/工序任务/已发布排程计划/时段），供 /scheduling 看板展示
@@ -331,6 +333,193 @@ public static class MesDbSeeder
         }
         db.SaveChanges();
         Console.WriteLine($"[MesDbSeeder] 易潮玩采购种子完成：{DemoCompanyProfile.Purchases.Length} 张 PO + {DemoCompanyProfile.Manufacturing.Length} 份 BOM 快照（幂等）");
+    }
+
+    /// <summary>
+    /// YE-34 盲盒采购询价演示种子（契约 RfqDemo）：
+    /// RFQ 单头 + 2 条询价行（公仔白模 / 包装套件）→ A/B/C 三家盲盒综合厂分项报价（每家 3 行 × 4 档阶梯价）
+    /// → 模具台账 3 条（含隐藏款独立模）→ PO-EY-003/002 交期里程碑 → IQC 检验 2 条（含刮花补货异常）。
+    /// 幂等：RFQ 按 RfqCode、报价按 (RfqId, SupplierId)、模具按 ToolingCode、里程碑按 (PurchaseId, Sequence)、
+    /// IQC 按 InspectionCode 判重。
+    /// </summary>
+    public static void SeedChiChaoWanRfq(MesDbContext db)
+    {
+        var now = DateTime.UtcNow;
+
+        // 1) RFQ 单头 + 询价行
+        var rfq = db.Rfqs.Include(x => x.Items).FirstOrDefault(x => x.RfqCode == DemoCompanyProfile.RfqDemo.RfqCode);
+        if (rfq == null)
+        {
+            var required = DateTime.Parse(DemoCompanyProfile.RfqDemo.RequiredDate, CultureInfo.InvariantCulture);
+            rfq = new MesRfq
+            {
+                RfqCode = DemoCompanyProfile.RfqDemo.RfqCode,
+                Title = DemoCompanyProfile.RfqDemo.Title,
+                BuyerId = DemoCompanyProfile.BuyerLiMeiUserId,
+                RequiredDate = required,
+                EstFirstBatchQty = DemoCompanyProfile.RfqDemo.EstFirstBatchQty,
+                EstAnnualQty = DemoCompanyProfile.RfqDemo.EstAnnualQty,
+                Status = DemoCompanyProfile.RfqDemo.Status,
+                Remark = DemoCompanyProfile.RfqDemo.Remark,
+                CreatedBy = DemoCompanyProfile.BuyerLiMeiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            var lineNo = 1;
+            foreach (var item in DemoCompanyProfile.RfqDemo.Items)
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(item.MaterialCode);
+                rfq.Items.Add(new MesRfqItem
+                {
+                    LineNo = lineNo++,
+                    MaterialCode = item.MaterialCode,
+                    MaterialName = mat.Name,
+                    Unit = item.Unit,
+                    Quantity = item.Quantity,
+                    SpecJson = item.SpecJson,
+                    RequiredDate = required,
+                    Remark = item.Remark,
+                });
+            }
+            db.Rfqs.Add(rfq);
+            db.SaveChanges();
+        }
+
+        // 2) 供应商分项报价（含 4 档阶梯价）
+        var itemByMaterial = rfq.Items.ToDictionary(i => i.MaterialCode, i => i.RfqItemId);
+        foreach (var sq in DemoCompanyProfile.RfqDemo.Quotes)
+        {
+            var supplier = db.Suppliers.FirstOrDefault(s => s.SupplierCode == sq.SupplierCode);
+            if (supplier == null) continue; // 供应商种子未落地，跳过（下次启动补种）
+            if (db.RfqQuotes.Any(q => q.RfqId == rfq.RfqId && q.SupplierId == supplier.SupplierId)) continue;
+
+            var quote = new MesRfqQuote
+            {
+                RfqId = rfq.RfqId,
+                SupplierId = supplier.SupplierId,
+                Status = "submitted",
+                TaxIncluded = sq.TaxIncluded,
+                FreightIncluded = sq.FreightIncluded,
+                QuoteRemark = sq.QuoteRemark,
+                InvitedAt = now.AddDays(-3),
+                QuotedAt = now.AddDays(-2),
+                ValidUntil = DateTime.Parse(sq.ValidUntil, CultureInfo.InvariantCulture),
+                DeliveryDays = sq.DeliveryDays,
+            };
+            foreach (var line in sq.Lines)
+            {
+                if (!itemByMaterial.TryGetValue(line.MaterialCode, out var itemId)) continue;
+                // 基准单价取首单量（5000 套）命中的档位，作为无阶梯命中时的回退
+                var basePrice = line.Tiers
+                    .FirstOrDefault(t => t.MinQty <= DemoCompanyProfile.RfqDemo.EstFirstBatchQty && (t.MaxQty == null || DemoCompanyProfile.RfqDemo.EstFirstBatchQty <= t.MaxQty))?.UnitPrice
+                    ?? line.Tiers[^1].UnitPrice;
+                quote.Lines.Add(new MesRfqQuoteLine
+                {
+                    RfqItemId = itemId,
+                    CostType = line.CostType,
+                    ItemName = line.ItemName,
+                    SpecText = line.SpecText,
+                    UnitPrice = basePrice,
+                    Quantity = 1m, // 报价行数量为单套用量
+                    Unit = "套",
+                    TaxIncluded = line.TaxIncluded,
+                    FreightIncluded = line.FreightIncluded,
+                    Note = line.Note,
+                    Amount = basePrice,
+                    Tiers = line.Tiers.Select(t => new MesRfqQuoteTier
+                    {
+                        MinQty = t.MinQty,
+                        MaxQty = t.MaxQty,
+                        UnitPrice = t.UnitPrice,
+                    }).ToList(),
+                });
+            }
+            var perSet = quote.Lines.Sum(l =>
+                RfqService.ResolveUnitPrice(l.Tiers, l.UnitPrice, DemoCompanyProfile.RfqDemo.EstFirstBatchQty) * Math.Max(0.0001m, l.Quantity));
+            quote.TotalAmount = Math.Round(perSet * DemoCompanyProfile.RfqDemo.EstFirstBatchQty, 4, MidpointRounding.AwayFromZero);
+            db.RfqQuotes.Add(quote);
+        }
+        db.SaveChanges();
+
+        // 3) 模具台账（含隐藏款独立模）
+        foreach (var t in DemoCompanyProfile.RfqDemo.Toolings)
+        {
+            if (db.Toolings.Any(x => x.ToolingCode == t.Code)) continue;
+            var supplierId = t.SupplierCode == null
+                ? (long?)null
+                : db.Suppliers.Where(s => s.SupplierCode == t.SupplierCode).Select(s => (long?)s.SupplierId).FirstOrDefault();
+            db.Toolings.Add(new MesTooling
+            {
+                ToolingCode = t.Code,
+                Name = t.Name,
+                ToolingType = t.ToolingType,
+                MaterialCode = t.MaterialCode,
+                SupplierId = supplierId,
+                Ownership = t.Ownership,
+                AmortizeMode = t.AmortizeMode,
+                Cost = t.Cost,
+                AmortizedQty = t.AmortizedQty,
+                LifeShots = t.LifeShots,
+                UsedShots = t.UsedShots,
+                Status = t.Status,
+                Remark = t.Remark,
+                CreatedBy = DemoCompanyProfile.BuyerLiMeiUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
+        db.SaveChanges();
+
+        // 4) 采购单交期里程碑（按 PurchaseCode 挂 PO）
+        foreach (var m in DemoCompanyProfile.RfqDemo.Milestones)
+        {
+            var purchase = db.PurchaseOrders.FirstOrDefault(p => p.PurchaseCode == m.PurchaseCode);
+            if (purchase == null) continue;
+            if (db.PurchaseMilestones.Any(x => x.PurchaseId == purchase.PurchaseId && x.Sequence == m.Sequence)) continue;
+            db.PurchaseMilestones.Add(new MesPurchaseMilestone
+            {
+                PurchaseId = purchase.PurchaseId,
+                Sequence = m.Sequence,
+                Name = m.Name,
+                PlannedDate = DateTime.Parse(m.PlannedDate, CultureInfo.InvariantCulture),
+                ActualDate = m.ActualDate == null ? null : DateTime.Parse(m.ActualDate, CultureInfo.InvariantCulture),
+                Status = m.Status,
+                Note = m.Note,
+                UpdatedAt = now,
+            });
+        }
+        db.SaveChanges();
+
+        // 5) IQC 来料检验（含刮花→补货异常）
+        foreach (var i in DemoCompanyProfile.RfqDemo.Inspections)
+        {
+            if (db.IqcInspections.Any(x => x.InspectionCode == i.Code)) continue;
+            var purchase = db.PurchaseOrders.FirstOrDefault(p => p.PurchaseCode == i.PurchaseCode);
+            var supplier = db.Suppliers.FirstOrDefault(s => s.SupplierCode == i.SupplierCode);
+            if (purchase == null || supplier == null) continue;
+            db.IqcInspections.Add(new MesIqcInspection
+            {
+                InspectionCode = i.Code,
+                PurchaseId = purchase.PurchaseId,
+                SupplierId = supplier.SupplierId,
+                InboundId = purchase.WmsInboundOrderId,
+                InspectedAt = DateTime.Parse(i.InspectedAt, CultureInfo.InvariantCulture),
+                InspectedQty = i.InspectedQty,
+                QualifiedQty = i.QualifiedQty,
+                DefectQty = i.DefectQty,
+                DefectType = i.DefectType,
+                Disposition = i.Disposition,
+                ReplacementDueDate = i.ReplacementDueDate == null
+                    ? null
+                    : DateTime.Parse(i.ReplacementDueDate, CultureInfo.InvariantCulture),
+                PhotoUrl = null,
+                Remark = i.Remark,
+                InspectedBy = DemoCompanyProfile.BuyerLiMeiUserId,
+                CreatedAt = now,
+            });
+        }
+        db.SaveChanges();
+        Console.WriteLine($"[MesDbSeeder] YE-34 盲盒询价种子完成：{DemoCompanyProfile.RfqDemo.Quotes.Length} 家分项报价 / {DemoCompanyProfile.RfqDemo.Toolings.Length} 条模具 / {DemoCompanyProfile.RfqDemo.Milestones.Length} 道里程碑 / {DemoCompanyProfile.RfqDemo.Inspections.Length} 条 IQC（幂等）");
     }
 
     /// <summary>
@@ -989,7 +1178,10 @@ public static class MesDbSeeder
                 "mes_bom_item", "mes_routing", "mes_routing_operation", "mes_work_center",
                 "mes_resource", "mes_shift", "mes_resource_calendar", "mes_production_order",
                 "mes_operation_task", "mes_schedule_plan", "mes_schedule_slot", "mes_plm_product_sync_record", "mes_plm_sync_event",
-                "mes_outbox_message"
+                "mes_outbox_message",
+                // YE-34：盲盒采购询价 / 模具台账 / 交期里程碑 / 来料检验（存量库自愈建表）
+                "mes_rfq", "mes_rfq_item", "mes_rfq_quote", "mes_rfq_quote_line", "mes_rfq_quote_tier",
+                "mes_tooling", "mes_purchase_milestone", "mes_iqc_inspection"
             };
             if (requiredTables.Any(table => !TableExists(conn, table)))
             {

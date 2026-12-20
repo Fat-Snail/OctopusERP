@@ -136,6 +136,13 @@ builder.Services.AddScoped<OctopusMES.Api.Services.PlmSync.PlmManufacturingSyncS
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<OctopusMES.Api.Services.PlmSync.PlmSyncRetryCoordinator>();
 builder.Services.AddHostedService<OctopusMES.Api.Services.PlmSync.PlmSyncRetryWorker>();
+// YE-34：盲盒采购询价 / 模具 / 里程碑 / IQC / 绩效 / 工作台
+builder.Services.AddScoped<RfqService>();
+builder.Services.AddScoped<ToolingService>();
+builder.Services.AddScoped<MilestoneService>();
+builder.Services.AddScoped<IqcService>();
+builder.Services.AddScoped<SupplierScorecardService>();
+builder.Services.AddScoped<WorkbenchService>();
 
 var app = builder.Build();
 

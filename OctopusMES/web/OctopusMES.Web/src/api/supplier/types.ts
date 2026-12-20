@@ -44,3 +44,29 @@ export interface SupplierQuery {
   level?: SupplierLevel
   status?: SupplierStatus
 }
+
+/** YE-34 供应商绩效台账（交期达成率 / 质量合格率 / 异常次数 / 采购金额） */
+export interface SupplierScorecardRow {
+  supplierId: number
+  supplierCode: string
+  supplierName: string
+  category: string | null
+  level: number
+  poCount: number
+  totalAmount: number
+  deliveredCount: number
+  onTimeCount: number
+  onTimeRate: number | null
+  inspectionCount: number
+  inspectedQty: number
+  qualifiedQty: number
+  defectQty: number
+  defectRate: number | null
+  qualityRate: number | null
+  exceptionCount: number
+}
+
+export interface SupplierScorecardResult {
+  generatedAt: string
+  rows: SupplierScorecardRow[]
+}

@@ -80,6 +80,49 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/stats/OeeView.vue'),
         meta: { title: '设备 OEE 看板' }
       },
+      // ── YE-34 盲盒采购询价：工作台 / 询价 / 模具 / 来料检验 / 供应商绩效 ──
+      {
+        path: 'buyer-workbench',
+        name: 'BuyerWorkbench',
+        component: () => import('@/views/workbench/BuyerWorkbenchView.vue'),
+        meta: { title: '采购工作台' }
+      },
+      {
+        path: 'mc-workbench',
+        name: 'McWorkbench',
+        component: () => import('@/views/workbench/McWorkbenchView.vue'),
+        meta: { title: 'MC 物控工作台' }
+      },
+      {
+        path: 'rfq',
+        name: 'RfqList',
+        component: () => import('@/views/rfq/RfqListView.vue'),
+        meta: { title: '询价管理' }
+      },
+      {
+        path: 'rfq/:id(\\d+)',
+        name: 'RfqDetail',
+        component: () => import('@/views/rfq/RfqDetailView.vue'),
+        meta: { title: '询价单 · 比价定标' }
+      },
+      {
+        path: 'tooling',
+        name: 'ToolingList',
+        component: () => import('@/views/tooling/ToolingListView.vue'),
+        meta: { title: '模具台账' }
+      },
+      {
+        path: 'iqc',
+        name: 'IqcList',
+        component: () => import('@/views/iqc/IqcListView.vue'),
+        meta: { title: '来料检验' }
+      },
+      {
+        path: 'supplier-scorecard',
+        name: 'SupplierScorecard',
+        component: () => import('@/views/supplier/SupplierScorecardView.vue'),
+        meta: { title: '供应商绩效' }
+      },
     ]
   },
   {

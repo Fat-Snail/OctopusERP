@@ -9,8 +9,13 @@ namespace OctopusMES.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/supplier")]
-public class SupplierController(SupplierService svc) : ControllerBase
+public class SupplierController(SupplierService svc, SupplierScorecardService scorecard) : ControllerBase
 {
+    /// <summary>YE-34 供应商绩效台账：交期达成率 / 质量合格率 / 异常次数 / 采购金额。</summary>
+    [HttpGet("scorecard")]
+    public async Task<IActionResult> Scorecard([FromQuery] string? category, CancellationToken ct)
+        => Ok(new { code = 200, msg = "ok", data = await scorecard.GetAsync(category, ct) });
+
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? keyword, [FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
     {

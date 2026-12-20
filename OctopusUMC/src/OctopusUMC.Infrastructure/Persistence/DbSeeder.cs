@@ -102,7 +102,61 @@ public static class DbSeeder
                 EnsureRoleMenu(context, salesRole.RoleId, menuId);
         }
 
+        // ── YE-34：采购员李梅(511) + 物控 MC 黄建伟(512)，各自登录见自己的工作台 ──
+        var buyerRole = EnsureDemoRole(context, DemoCompanyProfile.YiYouBuyerRoleId,
+            DemoCompanyProfile.YiYouBuyerRoleKey, "易尤采购员", "4", now);
+        var mcRole = EnsureDemoRole(context, DemoCompanyProfile.YiYouMcRoleId,
+            DemoCompanyProfile.YiYouMcRoleKey, "易尤物控 MC", "4", now);
+
+        var buyerUser = EnsureDemoUser(context, DemoCompanyProfile.BuyerLiMeiUserId,
+            DemoCompanyProfile.BuyerLiMeiUserName, DemoCompanyProfile.BuyerLiMeiDisplayName,
+            "limei@octopus.com", "13800000511", "易尤集团采购员（演示，采购工作台）", now);
+        var mcUser = EnsureDemoUser(context, DemoCompanyProfile.McHuangJianweiUserId,
+            DemoCompanyProfile.McHuangJianweiUserName, DemoCompanyProfile.McHuangJianweiDisplayName,
+            "huangjianwei@octopus.com", "13800000512", "易尤物控 MC（演示，MC 物控工作台）", now);
+
+        EnsureUserDept(context, buyerUser.UserId, DemoCompanyProfile.SupplyChainDeptId, null, isPrimary: true);
+        EnsureUserDept(context, mcUser.UserId, DemoCompanyProfile.SupplyChainDeptId, null, isPrimary: true);
+        EnsureUserRole(context, buyerUser.UserId, buyerRole.RoleId);
+        EnsureUserRole(context, mcUser.UserId, mcRole.RoleId);
+
+        // 菜单：工作台 + 个人中心 + 全部 MES 菜单（工作台入口 / 询价 / 采购 / MRP 等）
+        var mesMenuIds = context.Menus
+            .Where(m => m.MenuId == 1 || m.MenuId == 10 ||
+                        (m.SystemCode != null && m.SystemCode == "mes"))
+            .Select(m => m.MenuId).ToList();
+        foreach (var menuId in mesMenuIds)
+        {
+            EnsureRoleMenu(context, buyerRole.RoleId, menuId);
+            EnsureRoleMenu(context, mcRole.RoleId, menuId);
+        }
+
         context.SaveChanges();
+    }
+
+    private static User EnsureDemoUser(ApplicationDbContext context, long preferredId,
+        string userName, string nickName, string email, string phone, string remark, DateTime now)
+    {
+        var user = context.Users.FirstOrDefault(u => u.UserName == userName);
+        if (user != null) return user;
+
+        var id = context.Users.Any(u => u.UserId == preferredId) ? 0 : preferredId; // 固定 ID 被占用 → 回退自增
+        user = new User
+        {
+            UserId = id,
+            UserName = userName,
+            NickName = nickName,
+            Email = email,
+            PhoneNumber = phone,
+            Sex = "1",
+            Status = 1,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(DemoAccountPassword),
+            Remark = remark,
+            CreateTime = now,
+        };
+        context.Users.Add(user);
+        context.SaveChanges();
+        return user;
     }
 
     private const string DemoAccountPassword = "Admin@123";

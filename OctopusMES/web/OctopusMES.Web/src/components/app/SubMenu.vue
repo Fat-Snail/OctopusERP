@@ -50,10 +50,20 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
 }
 
 function visibleGroups(): NavGroup[] {
-  const raw = remoteNodes.value.length ? [...groupsFromRemote(remoteNodes.value)] : [...localGroups]
-  // MRP 是本轮新增的本地模块；即使 UMC 下发菜单尚未配置，也保证入口可见。
-  if (remoteNodes.value.length && !raw.some(g => g.items.some(i => i.path === '/mrp'))) {
-    raw.push(...localGroups.filter(g => g.items.some(i => i.path === '/mrp')))
+  const raw: NavGroup[] = remoteNodes.value.length
+    ? [...groupsFromRemote(remoteNodes.value)]
+    : localGroups.map(g => ({ ...g, items: [...g.items] }))
+  if (remoteNodes.value.length) {
+    // MES 菜单不按权限隐藏（读端点对全员开放）：若 UMC 下发菜单滞后（未含新增 MES 菜单），
+    // 用本地清单补齐缺失入口（含 /mrp 与 YE-34 工作台/询价/模具/IQC/绩效）。
+    for (const lg of localGroups) {
+      for (const item of lg.items) {
+        if (raw.some(g => g.items.some(i => i.path === item.path))) continue
+        let grp = raw.find(g => g.group === lg.group)
+        if (!grp) { grp = { group: lg.group, items: [] }; raw.push(grp) }
+        grp.items.push(item)
+      }
+    }
   }
   return raw
     .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
@@ -67,6 +77,8 @@ const localGroups: NavGroup[] = [
     group: '工作',
     items: [
       { label: '生产看板', path: '/home' },
+      { label: '采购工作台', path: '/buyer-workbench' },
+      { label: 'MC 物控工作台', path: '/mc-workbench' },
     ],
   },
   {
@@ -80,6 +92,10 @@ const localGroups: NavGroup[] = [
     items: [
       { label: '供应商管理', path: '/supplier' },
       { label: '采购订单', path: '/purchase' },
+      { label: '询价管理', path: '/rfq' },
+      { label: '模具台账', path: '/tooling' },
+      { label: '来料检验', path: '/iqc' },
+      { label: '供应商绩效', path: '/supplier-scorecard' },
     ],
   },
   {

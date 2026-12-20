@@ -1,5 +1,5 @@
 import type { ApiResponse, PagedResult, PageQuery } from '../types'
-import type { SupplierListRow, SupplierDetail, CreateSupplierRequest, UpdateSupplierRequest, SupplierQuery } from './types'
+import type { SupplierListRow, SupplierDetail, CreateSupplierRequest, UpdateSupplierRequest, SupplierQuery, SupplierScorecardResult } from './types'
 import { createAuthedHttp } from '@/utils/http'
 
 const http = createAuthedHttp('/api/supplier')
@@ -27,4 +27,9 @@ export async function updateSupplier(data: UpdateSupplierRequest): Promise<Suppl
 
 export async function deleteSupplier(id: number): Promise<void> {
   return unwrap(await http.delete<ApiResponse<void>>(`/${id}`))
+}
+
+/** YE-34 供应商绩效台账（可由 category 过滤供应品类） */
+export async function getSupplierScorecard(category?: string): Promise<SupplierScorecardResult> {
+  return unwrap(await http.get<ApiResponse<SupplierScorecardResult>>('/scorecard', { params: { category } }))
 }

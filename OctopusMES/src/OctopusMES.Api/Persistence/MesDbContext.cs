@@ -44,6 +44,15 @@ public class MesDbContext : DbContext
     public DbSet<MesGarmentTeam> GarmentTeams => Set<MesGarmentTeam>();
     public DbSet<MesGarmentSchedule> GarmentSchedules => Set<MesGarmentSchedule>();
     public DbSet<MesGarmentOrder> GarmentOrders => Set<MesGarmentOrder>();
+    // YE-34：盲盒采购询价 / 模具台账 / 交期里程碑 / 来料检验
+    public DbSet<MesRfq> Rfqs => Set<MesRfq>();
+    public DbSet<MesRfqItem> RfqItems => Set<MesRfqItem>();
+    public DbSet<MesRfqQuote> RfqQuotes => Set<MesRfqQuote>();
+    public DbSet<MesRfqQuoteLine> RfqQuoteLines => Set<MesRfqQuoteLine>();
+    public DbSet<MesRfqQuoteTier> RfqQuoteTiers => Set<MesRfqQuoteTier>();
+    public DbSet<MesTooling> Toolings => Set<MesTooling>();
+    public DbSet<MesPurchaseMilestone> PurchaseMilestones => Set<MesPurchaseMilestone>();
+    public DbSet<MesIqcInspection> IqcInspections => Set<MesIqcInspection>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -336,5 +345,63 @@ public class MesDbContext : DbContext
         b.Entity<MesOutboxMessage>().HasKey(x => x.Id);
         b.Entity<MesOutboxMessage>().Property(x => x.Id).ValueGeneratedOnAdd();
         b.Entity<MesOutboxMessage>().HasIndex(x => new { x.Status, x.NextAttemptAtUtc });
+
+        // ── YE-34：盲盒采购询价 / 模具台账 / 交期里程碑 / 来料检验 ──────────────
+        b.Entity<MesRfq>().ToTable("mes_rfq");
+        b.Entity<MesRfq>().HasKey(x => x.RfqId);
+        b.Entity<MesRfq>().Property(x => x.RfqId).ValueGeneratedOnAdd();
+        b.Entity<MesRfq>().HasIndex(x => x.RfqCode).IsUnique();
+        b.Entity<MesRfq>().HasIndex(x => new { x.Status, x.BuyerId });
+        b.Entity<MesRfq>().Property(x => x.EstFirstBatchQty).HasColumnType("decimal(18,4)");
+        b.Entity<MesRfq>().Property(x => x.EstAnnualQty).HasColumnType("decimal(18,4)");
+        b.Entity<MesRfq>().HasMany(x => x.Items).WithOne(x => x.Rfq)
+            .HasForeignKey(x => x.RfqId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<MesRfq>().HasMany(x => x.Quotes).WithOne(x => x.Rfq)
+            .HasForeignKey(x => x.RfqId).OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<MesRfqItem>().ToTable("mes_rfq_item");
+        b.Entity<MesRfqItem>().HasKey(x => x.RfqItemId);
+        b.Entity<MesRfqItem>().Property(x => x.RfqItemId).ValueGeneratedOnAdd();
+        b.Entity<MesRfqItem>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+
+        b.Entity<MesRfqQuote>().ToTable("mes_rfq_quote");
+        b.Entity<MesRfqQuote>().HasKey(x => x.QuoteId);
+        b.Entity<MesRfqQuote>().Property(x => x.QuoteId).ValueGeneratedOnAdd();
+        b.Entity<MesRfqQuote>().Property(x => x.TotalAmount).HasColumnType("decimal(18,4)");
+        b.Entity<MesRfqQuote>().HasIndex(x => new { x.RfqId, x.SupplierId }).IsUnique();
+
+        b.Entity<MesRfqQuoteLine>().ToTable("mes_rfq_quote_line");
+        b.Entity<MesRfqQuoteLine>().HasKey(x => x.QuoteLineId);
+        b.Entity<MesRfqQuoteLine>().Property(x => x.QuoteLineId).ValueGeneratedOnAdd();
+        b.Entity<MesRfqQuoteLine>().Property(x => x.UnitPrice).HasColumnType("decimal(18,4)");
+        b.Entity<MesRfqQuoteLine>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+        b.Entity<MesRfqQuoteLine>().Property(x => x.Amount).HasColumnType("decimal(18,4)");
+
+        b.Entity<MesRfqQuoteTier>().ToTable("mes_rfq_quote_tier");
+        b.Entity<MesRfqQuoteTier>().HasKey(x => x.TierId);
+        b.Entity<MesRfqQuoteTier>().Property(x => x.TierId).ValueGeneratedOnAdd();
+        b.Entity<MesRfqQuoteTier>().Property(x => x.MinQty).HasColumnType("decimal(18,4)");
+        b.Entity<MesRfqQuoteTier>().Property(x => x.MaxQty).HasColumnType("decimal(18,4)");
+        b.Entity<MesRfqQuoteTier>().Property(x => x.UnitPrice).HasColumnType("decimal(18,4)");
+
+        b.Entity<MesTooling>().ToTable("mes_tooling");
+        b.Entity<MesTooling>().HasKey(x => x.ToolingId);
+        b.Entity<MesTooling>().Property(x => x.ToolingId).ValueGeneratedOnAdd();
+        b.Entity<MesTooling>().HasIndex(x => x.ToolingCode).IsUnique();
+        b.Entity<MesTooling>().Property(x => x.Cost).HasColumnType("decimal(18,4)");
+        b.Entity<MesTooling>().Property(x => x.AmortizedQty).HasColumnType("decimal(18,4)");
+
+        b.Entity<MesPurchaseMilestone>().ToTable("mes_purchase_milestone");
+        b.Entity<MesPurchaseMilestone>().HasKey(x => x.MilestoneId);
+        b.Entity<MesPurchaseMilestone>().Property(x => x.MilestoneId).ValueGeneratedOnAdd();
+        b.Entity<MesPurchaseMilestone>().HasIndex(x => new { x.PurchaseId, x.Sequence }).IsUnique();
+
+        b.Entity<MesIqcInspection>().ToTable("mes_iqc_inspection");
+        b.Entity<MesIqcInspection>().HasKey(x => x.InspectionId);
+        b.Entity<MesIqcInspection>().Property(x => x.InspectionId).ValueGeneratedOnAdd();
+        b.Entity<MesIqcInspection>().HasIndex(x => x.InspectionCode).IsUnique();
+        b.Entity<MesIqcInspection>().Property(x => x.InspectedQty).HasColumnType("decimal(18,4)");
+        b.Entity<MesIqcInspection>().Property(x => x.QualifiedQty).HasColumnType("decimal(18,4)");
+        b.Entity<MesIqcInspection>().Property(x => x.DefectQty).HasColumnType("decimal(18,4)");
     }
 }

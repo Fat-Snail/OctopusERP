@@ -148,6 +148,10 @@ public static class DemoCompanyProfile
         ("SUP-EY-003", "深圳潮玩半成品", SupplierCategories.SemiFinished),
         ("SUP-EY-004", "义乌潮玩配件",   SupplierCategories.SemiFinished),
         ("SUP-EY-005", "中山贴纸工艺",   SupplierCategories.Sticker),
+        // YE-34：盲盒综合厂（生肖系列盲盒询价对象 A/B/C 三厂）
+        ("SUP-EY-006", "东莞潮玩一厂",   SupplierCategories.SemiFinished),
+        ("SUP-EY-007", "汕头澄海玩具二厂", SupplierCategories.SemiFinished),
+        ("SUP-EY-008", "揭阳榕城盲盒三厂", SupplierCategories.SemiFinished),
     ];
 
     // ============ 下游客户（CRM）============
@@ -204,6 +208,29 @@ public static class DemoCompanyProfile
     /// </summary>
     public const long YiYouSalesRoleId = 11;
     public const string YiYouSalesRoleKey = "yiyi_sales";
+
+    /// <summary>
+    /// 采购员李梅（YE-34）：UserId=511 / RoleId=12，归属易潮玩·供应链部(506)。
+    /// 登录 MES 见「采购工作台」；询价/模具/来料检验等写权限由 MES 平台角色映射授予。
+    /// </summary>
+    public const long BuyerLiMeiUserId = 511;
+    public const string BuyerLiMeiUserName = "limei";
+    public const string BuyerLiMeiDisplayName = "李梅";
+    public const long YiYouBuyerRoleId = 12;
+    public const string YiYouBuyerRoleKey = "yiyi_buyer";
+
+    /// <summary>
+    /// 物控 MC 黄建伟（YE-34）：UserId=512 / RoleId=13，归属易潮玩·供应链部(506)。
+    /// 登录 MES 见「MC 物控工作台」；MRP/生产订单/工单/排程写权限由 MES 平台角色映射授予。
+    /// </summary>
+    public const long McHuangJianweiUserId = 512;
+    public const string McHuangJianweiUserName = "huangjianwei";
+    public const string McHuangJianweiDisplayName = "黄建伟";
+    public const long YiYouMcRoleId = 13;
+    public const string YiYouMcRoleKey = "yiyi_mc";
+
+    /// <summary>采购员/物控归属部门：易潮玩→供应链部。</summary>
+    public const long SupplyChainDeptId = 506;
 
     /// <summary>统一种子密码（与既有 SeedPasswordPolicyTests 约定一致）。</summary>
     public const string DemoAccountPassword = "Admin@123";
@@ -391,6 +418,9 @@ public static class DemoCompanyProfile
         ("MAT-EY-006", "童趣系列贴纸",       SupplierCategories.Sticker,      "张", "铜版纸不干胶 30×30mm",  "SUP-EY-005"),
         ("MAT-EY-007", "艾莎公主玩偶白胚",   SupplierCategories.SemiFinished, "只", "毛绒填充 25cm 未着装",  "SUP-EY-003"),
         ("MAT-EY-008", "玩偶开窗礼品盒",     SupplierCategories.Packaging,    "个", "220×160×80mm 开窗",     "SUP-EY-002"),
+        // YE-34：生肖系列盲盒备货（公仔白模 + 包装套件）
+        ("MAT-EY-009", "生肖盲盒·公仔白模",   SupplierCategories.SemiFinished, "只", "PVC 素体 6cm 含磁吸",             "SUP-EY-006"),
+        ("MAT-EY-010", "生肖盲盒·包装套件",   SupplierCategories.Packaging,    "套", "350g 白卡覆哑膜烫金+吸塑内托+角色卡", "SUP-EY-008"),
     ];
 
     /// <summary>物料固定 MaterialId（9301+ 段）。PLM 内部稳定 ID，避免跨重启漂移。</summary>
@@ -986,4 +1016,158 @@ public static class DemoCompanyProfile
     /// <summary>按到期剩余天数取付款计划桶标签。</summary>
     public static string PaymentPlanBucketFor(int daysUntilDue) =>
         Array.Find(PaymentPlanBuckets, b => daysUntilDue >= b.MinDays && daysUntilDue <= b.MaxDays).Label ?? PaymentPlanBuckets[^1].Label;
+
+    // ================================================================
+    // YE-34 盲盒采购询价（RFQ）：生肖系列盲盒 · 3 家工厂分项阶梯报价
+    // ================================================================
+    /// <summary>
+    /// 生肖系列盲盒备货询价演示契约：RFQ 单头/询价行/3 家供应商分项报价（每家 3 行 × 4 档阶梯价）
+    /// + 模具台账 + 交期里程碑 + IQC 来料检验。由 MesDbSeeder 幂等落地（单号/编码为业务键）。
+    /// 报价口径：首单 5000 套时 A 14.2 / B 14.0 / C 15.0 元/套；年度 3 万套时 C 12.4 元反超（长期成本）。
+    /// </summary>
+    public static class RfqDemo
+    {
+        public const string RfqCode = "RFQ-20261220-001";
+        public const string Title = "生肖系列盲盒备货询价";
+        public const string RequiredDate = "2027-02-10";
+        public const decimal EstFirstBatchQty = 5000m;
+        public const decimal EstAnnualQty = 30000m;
+        public const string Status = "quoted";
+        public const string Remark =
+            "MC 黄建伟按生产计划核算：采购 PVC 公仔半成品（白模）5000 只 + 盲盒包装套件（外盒/内托/角色卡）5000 套；" +
+            "首单 5000 套、年度返单预期 3 万套。三家盲盒综合厂分项报价（素体含喷漆 / 模具摊销 / 包装套件），" +
+            "每项按 ≤500、501-2000、2001-5000、>5000 四档阶梯价。";
+
+        /// <summary>发布给 A/B/C 三家盲盒综合厂（SupplierCode 引用 <see cref="Suppliers"/>）。</summary>
+        public static readonly string[] InvitedSupplierCodes = ["SUP-EY-006", "SUP-EY-007", "SUP-EY-008"];
+
+        public sealed record RfqDemoItem(string MaterialCode, string Unit, decimal Quantity, string SpecJson, string Remark);
+
+        public sealed record RfqTier(decimal MinQty, decimal? MaxQty, decimal UnitPrice);
+
+        public sealed record RfqQuoteLine(
+            string MaterialCode, string CostType, string ItemName, string SpecText, string? Note,
+            bool TaxIncluded, bool FreightIncluded, RfqTier[] Tiers);
+
+        public sealed record RfqSupplierQuote(
+            string SupplierCode, string QuoteRemark, int DeliveryDays, string ValidUntil,
+            bool TaxIncluded, bool FreightIncluded, RfqQuoteLine[] Lines);
+
+        public sealed record ToolingSpec(
+            string Code, string Name, string ToolingType, string? MaterialCode, string? SupplierCode,
+            string Ownership, string AmortizeMode, decimal Cost, decimal AmortizedQty,
+            int? LifeShots, int UsedShots, string Status, string Remark);
+
+        public sealed record MilestoneSpec(
+            string PurchaseCode, int Sequence, string Name, string PlannedDate,
+            string? ActualDate, string Status, string? Note);
+
+        public sealed record IqcSpec(
+            string Code, string PurchaseCode, string SupplierCode, string InspectedAt,
+            decimal InspectedQty, decimal QualifiedQty, decimal DefectQty,
+            string DefectType, string Disposition, string? ReplacementDueDate, string Remark);
+
+        /// <summary>四档标准阶梯：≤500 / 501-2000 / 2001-5000 / >5000。</summary>
+        public static RfqTier[] Tiers(decimal p1, decimal p2, decimal p3, decimal p4) =>
+        [
+            new(0m,    500m,  p1),
+            new(501m,  2000m, p2),
+            new(2001m, 5000m, p3),
+            new(5001m, null,  p4),
+        ];
+
+        private const string DollSpecJson =
+            """{"材质":"PVC/ABS","尺寸":"6cm","上色要求":"素体/喷漆/移印","磁吸配件":"含强磁磁吸","隐藏款":"含隐藏款独立模具（单独报价）","组装复杂度":"中等"}""";
+
+        private const string PackSpecJson =
+            """{"外盒":"350g 白卡覆哑膜·局部烫金","内托":"吸塑内托（可选植绒）","角色卡":"300g 铜版纸四色印刷","防伪":"镭射防伪贴","装箱":"7 层瓦楞"}""";
+
+        public static readonly RfqDemoItem[] Items =
+        [
+            new("MAT-EY-009", "只", 5000m, DollSpecJson, "公仔半成品（白模）：按设计部确认的 3D 图拆报价颗粒度"),
+            new("MAT-EY-010", "套", 5000m, PackSpecJson, "包装套件按套报价：外盒+吸塑内托+角色卡+镭射防伪贴"),
+        ];
+
+        public static readonly RfqSupplierQuote[] Quotes =
+        [
+            // A 厂 东莞潮玩一厂：首单 5000 套 = 8.5 + 1.2 + 4.5 = 14.2 元/套
+            new("SUP-EY-006",
+                "A 厂（东莞潮玩一厂）：素体 8.5 元（含喷漆/移印）+ 模具摊销 1.2 元（模具 3.6 万按 3 万套摊）+ 包装 4.5 元 = 14.2 元/套（5000 套）；含税含运费，交期 45 天。",
+                45, "2027-01-05", true, true,
+                [
+                    new("MAT-EY-009", "material",  "PVC 公仔素体（含喷漆）", "PVC 素体 6cm 含磁吸 · 喷漆/移印", "含喷漆、移印加工费", true, true,
+                        Tiers(11.50m, 10.20m, 8.50m, 7.90m)),
+                    new("MAT-EY-009", "tooling",   "注塑模具摊销（6 穴）",   "模具费 3.6 万按 3 万套摊入单价", "模次寿命 3 万次", true, true,
+                        Tiers(4.80m, 3.00m, 1.20m, 0.70m)),
+                    new("MAT-EY-010", "packaging", "盲盒包装套件",           "外盒 350g 白卡覆哑膜局部烫金+吸塑内托+角色卡+镭射防伪贴", "按套报价", true, true,
+                        Tiers(6.50m, 5.50m, 4.50m, 4.00m)),
+                ]),
+
+            // B 厂 汕头澄海玩具二厂：首单 5000 套 = 7.8 + 2.0 + 4.2 = 14.0 元/套（表面最低）
+            new("SUP-EY-007",
+                "B 厂（汕头澄海玩具二厂）：素体 7.8 元（含喷漆）+ 模具摊销 2.0 元（模具 6 万，寿命约 3 万模次、精度更高）+ 包装 4.2 元 = 14.0 元/套（5000 套）；含税含运费，交期 42 天。隐藏款独立模另计 1.8 万。",
+                42, "2027-01-08", true, true,
+                [
+                    new("MAT-EY-009", "material",  "PVC 公仔素体（含喷漆）", "PVC 素体 6cm 含磁吸 · 喷漆/移印", "含喷漆、移印加工费", true, true,
+                        Tiers(10.80m, 9.50m, 7.80m, 7.20m)),
+                    new("MAT-EY-009", "tooling",   "注塑模具摊销（高精密）", "模具费 6 万按 3 万套摊入单价", "寿命约 3 万模次、精度更高", true, true,
+                        Tiers(5.00m, 3.20m, 2.00m, 1.50m)),
+                    new("MAT-EY-010", "packaging", "盲盒包装套件",           "外盒 350g 白卡覆哑膜局部烫金+吸塑内托+角色卡+镭射防伪贴", "按套报价", true, true,
+                        Tiers(6.20m, 5.20m, 4.20m, 3.80m)),
+                ]),
+
+            // C 厂 揭阳榕城盲盒三厂：首单 5000 套 = 9.2 + 0.8 + 5.0 = 15.0 元/套；年返 3 万套 = 12.4 元/套反超
+            new("SUP-EY-008",
+                "C 厂（揭阳榕城盲盒三厂）：素体 9.2 元（含喷漆）+ 模具摊销 0.8 元（模具 2.4 万按 3 万套摊）+ 包装 5.0 元 = 15.0 元/套（5000 套）；含税含运费，交期 38 天。模具摊销低，返单 3 万套以上长期单价 12.4 元/套，可反超。",
+                38, "2027-01-12", true, true,
+                [
+                    new("MAT-EY-009", "material",  "PVC 公仔素体（含喷漆）", "PVC 素体 6cm 含磁吸 · 喷漆/移印", "含喷漆、移印加工费", true, true,
+                        Tiers(12.50m, 11.00m, 9.20m, 7.90m)),
+                    new("MAT-EY-009", "tooling",   "注塑模具摊销（经济模）", "模具费 2.4 万按 3 万套摊入单价", "返单 3 万套以上长期单价可反超", true, true,
+                        Tiers(2.50m, 1.40m, 0.80m, 0.30m)),
+                    new("MAT-EY-010", "packaging", "盲盒包装套件",           "外盒 350g 白卡覆哑膜局部烫金+吸塑内托+角色卡+镭射防伪贴", "按套报价", true, true,
+                        Tiers(7.00m, 6.00m, 5.00m, 4.20m)),
+                ]),
+        ];
+
+        public static readonly ToolingSpec[] Toolings =
+        [
+            new("TL-20261220-001", "生肖系列·公仔注塑模（6 穴）", "injection", "MAT-EY-009", "SUP-EY-006",
+                "company", "unit_price", 36000m, 30000m, 30000, 1200, "in_progress",
+                "按 3 万套摊入单价 1.2 元/套；模次寿命 3 万次，已试模 1200 模次"),
+            new("TL-20261220-002", "生肖隐藏款·独立模具（金龙）", "hidden_variant", "MAT-EY-009", "SUP-EY-007",
+                "company", "separate", 18000m, 0m, 10000, 0, "pending",
+                "隐藏款独立模具，单独报价不摊入常规单价；B 厂另行报价 1.8 万"),
+            new("TL-20261220-003", "生肖系列·吸塑内托模", "blister", "MAT-EY-010", "SUP-EY-008",
+                "supplier", "one_time", 8000m, 0m, 50000, 800, "trial",
+                "供应商承担费用，已进入试模；量产前需确认内托与角色卡配套"),
+        ];
+
+        public static readonly MilestoneSpec[] Milestones =
+        [
+            // PO-EY-003（SUP-EY-003 深圳潮玩半成品）：开模→泥样→注塑→上色→组装→包装
+            new("PO-EY-003", 1, "开模",     "2026-12-10", "2026-12-09", "done",        "6 穴公仔注塑模开模完成"),
+            new("PO-EY-003", 2, "泥样确认", "2026-12-14", "2026-12-14", "done",        "泥样经设计部确认通过"),
+            new("PO-EY-003", 3, "注塑",     "2026-12-18", null,         "in_progress", "注塑车间排产中，待出首批"),
+            new("PO-EY-003", 4, "上色",     "2026-12-20", null,         "pending",     "喷漆/移印上色，隐藏款需人工手涂"),
+            new("PO-EY-003", 5, "组装",     "2026-12-21", null,         "pending",     "磁吸装配 + 组装"),
+            new("PO-EY-003", 6, "包装",     "2026-12-22", null,         "pending",     "包装套件到货后配套装箱"),
+            // PO-EY-002（SUP-EY-002 广州礼盒制品）：外盒/吸塑/验收 全部按期完成
+            new("PO-EY-002", 1, "外盒印刷", "2026-12-16", "2026-12-15", "done",        "哑膜+局部烫金完成，色差复检合格"),
+            new("PO-EY-002", 2, "吸塑内托", "2026-12-18", "2026-12-18", "done",        "PET 吸塑内托到厂"),
+            new("PO-EY-002", 3, "配套验收", "2026-12-20", "2026-12-20", "done",        "外盒+内托配套验收合格"),
+        ];
+
+        public static readonly IqcSpec[] Inspections =
+        [
+            // IQC-20261220-001：公仔白胚刮花 5 只 → 补货（带补货交期）
+            new("IQC-20261220-001", "PO-EY-003", "SUP-EY-003", "2026-12-20",
+                50m, 45m, 5m, "scratch", "replace", "2026-12-24",
+                "公仔白胚表面刮花 5 只，已拍照发供应商，要求补货 5 只并确认补货交期；补货到前通知仓库暂扣该批"),
+            // IQC-20261218-001：礼盒/吸塑抽检合格（正常入库）
+            new("IQC-20261218-001", "PO-EY-002", "SUP-EY-002", "2026-12-18",
+                30m, 30m, 0m, "other", "accept", null,
+                "彩盒/吸塑内托抽检合格，接收"),
+        ];
+    }
 }

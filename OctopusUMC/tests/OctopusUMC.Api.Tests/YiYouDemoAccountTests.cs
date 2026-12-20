@@ -117,6 +117,75 @@ public class YiYouDemoAccountTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task BuyerLiMei_And_McHuangJianwei_Exist_WithRoleDeptAndLogin()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        foreach (var (userName, displayName, roleKey) in new[]
+        {
+            (DemoCompanyProfile.BuyerLiMeiUserName, DemoCompanyProfile.BuyerLiMeiDisplayName, DemoCompanyProfile.YiYouBuyerRoleKey),
+            (DemoCompanyProfile.McHuangJianweiUserName, DemoCompanyProfile.McHuangJianweiDisplayName, DemoCompanyProfile.YiYouMcRoleKey),
+        })
+        {
+            var user = await db.Users.SingleOrDefaultAsync(u => u.UserName == userName);
+            user.Should().NotBeNull($"YE-34 演示账号 {userName} 应已落地 UMC");
+            user!.NickName.Should().Be(displayName);
+            user.Status.Should().Be(1);
+            BCrypt.Net.BCrypt.Verify(DemoCompanyProfile.DemoAccountPassword, user.PasswordHash).Should().BeTrue();
+
+            // 归属易潮玩·供应链部(506)
+            (await db.UserDepts.AnyAsync(ud => ud.UserId == user.UserId &&
+                ud.DeptId == DemoCompanyProfile.SupplyChainDeptId && ud.IsPrimary))
+                .Should().BeTrue($"演示账号 {userName} 应归属供应链部(506)");
+
+            // 角色 yiyi_buyer / yiyi_mc，数据范围仅本人(4)
+            var roleIds = await db.UserRoles.Where(ur => ur.UserId == user.UserId).Select(ur => ur.RoleId).ToListAsync();
+            var role = await db.Roles.SingleAsync(r => r.RoleKey == roleKey);
+            roleIds.Should().Contain(role.RoleId);
+            role.DataScope.Should().Be("4");
+
+            // 可用统一密码登录
+            var resp = await _client.PostAsJsonAsync("/api/account/login", new
+            {
+                userName,
+                password = DemoCompanyProfile.DemoAccountPassword,
+            });
+            var body = (await resp.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>())!;
+            body.Code.Should().Be(200, body.Msg);
+        }
+    }
+
+    [Fact]
+    public async Task BuyerAndMc_Roles_AreGrantedMesMenusIncludingWorkbenches()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        var mesMenuIds = await db.Menus.Where(m => m.SystemCode == "mes").Select(m => m.MenuId).ToListAsync();
+        mesMenuIds.Should().NotBeEmpty();
+
+        var expectedPaths = new[]
+        {
+            "/buyer-workbench", "/mc-workbench", "/rfq", "/tooling", "/iqc", "/supplier-scorecard",
+        };
+        var pathToId = await db.Menus.Where(m => expectedPaths.Contains(m.Path))
+            .ToDictionaryAsync(m => m.Path, m => m.MenuId);
+        pathToId.Keys.Should().Contain(expectedPaths, "6 个 YE-34 菜单应由 BusinessMenuSeeder 登记");
+
+        foreach (var roleKey in new[] { DemoCompanyProfile.YiYouBuyerRoleKey, DemoCompanyProfile.YiYouMcRoleKey })
+        {
+            var role = await db.Roles.SingleAsync(r => r.RoleKey == roleKey);
+            var granted = await db.RoleMenus.Where(rm => rm.RoleId == role.RoleId)
+                .Select(rm => rm.MenuId).ToListAsync();
+            granted.Should().Contain(1, "工作台入口 menuId=1");
+            granted.Should().Contain(10, "个人中心 menuId=10");
+            granted.Should().Contain(mesMenuIds, "应授全部 MES 菜单（含工作台/询价/采购/模具/IQC/绩效）");
+            granted.Should().Contain(pathToId.Values, "应涵盖两个工作台与询价/模具/IQC/绩效页面");
+        }
+    }
+
+    [Fact]
     public async Task Seed_IsIdempotent_NoDuplicateAccountsOrRoles()
     {
         using var scope = _factory.Services.CreateScope();
@@ -128,6 +197,10 @@ public class YiYouDemoAccountTests : IClassFixture<TestWebApplicationFactory>
         (await db.Users.CountAsync(u => u.UserName == DemoCompanyProfile.YiYouAdminUserName)).Should().Be(1);
         (await db.Roles.CountAsync(r => r.RoleKey == DemoCompanyProfile.YiYouAdminRoleKey)).Should().Be(1);
         (await db.Roles.CountAsync(r => r.RoleKey == DemoCompanyProfile.YiYouSalesRoleKey)).Should().Be(1);
+        (await db.Users.CountAsync(u => u.UserName == DemoCompanyProfile.BuyerLiMeiUserName)).Should().Be(1);
+        (await db.Users.CountAsync(u => u.UserName == DemoCompanyProfile.McHuangJianweiUserName)).Should().Be(1);
+        (await db.Roles.CountAsync(r => r.RoleKey == DemoCompanyProfile.YiYouBuyerRoleKey)).Should().Be(1);
+        (await db.Roles.CountAsync(r => r.RoleKey == DemoCompanyProfile.YiYouMcRoleKey)).Should().Be(1);
         var admin = await db.Users.SingleAsync(u => u.UserName == DemoCompanyProfile.YiYouAdminUserName);
         (await db.UserDepts.CountAsync(ud => ud.UserId == admin.UserId && ud.DeptId == 500)).Should().Be(1);
         (await db.UserRoles.CountAsync(ur => ur.UserId == admin.UserId &&

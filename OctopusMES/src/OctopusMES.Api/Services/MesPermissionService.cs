@@ -34,9 +34,27 @@ public static class MesPermissions
     /// <summary>跨系统发件箱管理：查看、人工重发（当前仅 admin）</summary>
     public const string OutboxManage = "mes:outbox:manage";
 
+    // YE-34：盲盒采购询价与来料检验（采购员 / admin）
+    public const string RfqManage = "mes:rfq:manage";
+    public const string ToolingManage = "mes:tooling:manage";
+    public const string IqcManage = "mes:iqc:manage";
+    public const string MilestoneManage = "mes:milestone:manage";
+
     private static readonly string[] ShopFloor =
     [
         WorkOrderManage, ScheduleManage, TeamManage, ProductionOrderManage, MrpManage,
+    ];
+
+    /// <summary>采购员（李梅）：询价/模具/来料/里程碑 + 采购单/供应商主数据。</summary>
+    private static readonly string[] Buyer =
+    [
+        RfqManage, ToolingManage, IqcManage, MilestoneManage, PurchaseManage, SupplierManage,
+    ];
+
+    /// <summary>物控 MC（黄建伟）：MRP / 生产订单 / 工单 / 排程 + 里程碑跟催。</summary>
+    private static readonly string[] MaterialControl =
+    [
+        MrpManage, ProductionOrderManage, WorkOrderManage, ScheduleManage, MilestoneManage,
     ];
 
     public static readonly IReadOnlyDictionary<string, string[]> PlatformRoleMap =
@@ -46,6 +64,8 @@ public static class MesPermissions
             ["common"] = [],
             ["customer"] = [],
             ["supplier"] = [],
+            ["yiyi_buyer"] = Buyer,
+            ["yiyi_mc"] = MaterialControl,
         };
 }
 

@@ -37,6 +37,19 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
+// YE-34：按岗位角色展示专属工作台入口（李梅 yiyi_buyer / 黄建伟 yiyi_mc）
+const workbenches = computed(() => {
+  const roles = userStore.roles
+  const list: Array<{ key: string; label: string; desc: string; path: string }> = []
+  if (roles.includes('yiyi_buyer')) {
+    list.push({ key: 'buyer', label: '采购工作台', desc: '询价 · 比价定标 · 交期跟催 · 来料异常', path: '/buyer-workbench' })
+  }
+  if (roles.includes('yiyi_mc')) {
+    list.push({ key: 'mc', label: 'MC 物控工作台', desc: 'MRP 缺口 · 采购申请 · 缺料预警 · 在途采购', path: '/mc-workbench' })
+  }
+  return list
+})
+
 const statCards = [
   {
     label: '供应商总数',
@@ -81,6 +94,28 @@ const statCards = [
     />
 
     <div class="p-5 space-y-6">
+      <!-- YE-34：岗位专属工作台入口 -->
+      <div
+        v-if="workbenches.length"
+        class="rounded-[var(--radius-lg)] border border-border bg-primary-soft p-4 flex items-center justify-between gap-4 flex-wrap"
+      >
+        <div>
+          <div class="text-[13px] font-semibold text-foreground">进入我的工作台</div>
+          <div class="text-[12px] text-muted-foreground mt-0.5">已按您的岗位匹配专属工作台</div>
+        </div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <button
+            v-for="w in workbenches"
+            :key="w.key"
+            class="flex items-center gap-3 px-4 py-2.5 bg-card border border-border rounded-[var(--radius)] text-left hover:border-primary/50 hover:shadow-sm transition-all cursor-pointer"
+            @click="router.push(w.path)"
+          >
+            <span class="text-[13px] font-semibold text-foreground">{{ w.label }}</span>
+            <span class="text-[11px] text-muted-foreground">{{ w.desc }}</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Stat cards -->
       <div class="grid grid-cols-4 gap-4">
         <div
