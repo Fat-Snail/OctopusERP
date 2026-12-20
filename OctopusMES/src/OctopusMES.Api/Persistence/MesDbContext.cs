@@ -36,6 +36,11 @@ public class MesDbContext : DbContext
     public DbSet<MesOperationTask> OperationTasks => Set<MesOperationTask>();
     public DbSet<MesSchedulePlan> SchedulePlans => Set<MesSchedulePlan>();
     public DbSet<MesScheduleSlot> ScheduleSlots => Set<MesScheduleSlot>();
+    public DbSet<MesMrpRun> MrpRuns => Set<MesMrpRun>();
+    public DbSet<MesMrpRelease> MrpReleases => Set<MesMrpRelease>();
+    public DbSet<MesPurchaseRequisition> PurchaseRequisitions => Set<MesPurchaseRequisition>();
+    public DbSet<MesPurchaseRequisitionItem> PurchaseRequisitionItems => Set<MesPurchaseRequisitionItem>();
+    public DbSet<MesOutboxMessage> OutboxMessages => Set<MesOutboxMessage>();
     public DbSet<MesGarmentTeam> GarmentTeams => Set<MesGarmentTeam>();
     public DbSet<MesGarmentSchedule> GarmentSchedules => Set<MesGarmentSchedule>();
     public DbSet<MesGarmentOrder> GarmentOrders => Set<MesGarmentOrder>();
@@ -235,6 +240,29 @@ public class MesDbContext : DbContext
         b.Entity<MesScheduleSlot>().HasKey(x => x.ScheduleSlotId);
         b.Entity<MesScheduleSlot>().Property(x => x.ScheduleSlotId).ValueGeneratedOnAdd();
         b.Entity<MesScheduleSlot>().HasIndex(x => new { x.SchedulePlanId, x.OperationTaskId }).IsUnique();
+
+        b.Entity<MesMrpRun>().ToTable("mes_mrp_run");
+        b.Entity<MesMrpRun>().HasKey(x => x.RunId);
+        b.Entity<MesMrpRun>().Property(x => x.RunId).ValueGeneratedOnAdd();
+        b.Entity<MesMrpRun>().HasIndex(x => x.RunCode).IsUnique();
+        b.Entity<MesMrpRun>().HasIndex(x => x.CreatedAt);
+        b.Entity<MesMrpRelease>().ToTable("mes_mrp_release");
+        b.Entity<MesMrpRelease>().HasKey(x => x.ReleaseId);
+        b.Entity<MesMrpRelease>().Property(x => x.ReleaseId).ValueGeneratedOnAdd();
+        b.Entity<MesMrpRelease>().HasIndex(x => x.RunId).IsUnique();
+        b.Entity<MesMrpRelease>().HasIndex(x => x.ReleaseCode).IsUnique();
+        b.Entity<MesPurchaseRequisition>().ToTable("mes_purchase_requisition");
+        b.Entity<MesPurchaseRequisition>().HasKey(x => x.RequisitionId);
+        b.Entity<MesPurchaseRequisition>().Property(x => x.RequisitionId).ValueGeneratedOnAdd();
+        b.Entity<MesPurchaseRequisition>().HasIndex(x => x.RequisitionCode).IsUnique();
+        b.Entity<MesPurchaseRequisition>().HasIndex(x => new { x.Status, x.RequestedAt });
+        b.Entity<MesPurchaseRequisition>()
+            .HasMany(x => x.Items).WithOne(x => x.Requisition)
+            .HasForeignKey(x => x.RequisitionId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<MesPurchaseRequisitionItem>().ToTable("mes_purchase_requisition_item");
+        b.Entity<MesPurchaseRequisitionItem>().HasKey(x => x.ItemId);
+        b.Entity<MesPurchaseRequisitionItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<MesPurchaseRequisitionItem>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
 
         b.Entity<MesEquipment>().HasKey(x => x.EquipmentId);
         b.Entity<MesEquipment>().Property(x => x.EquipmentId).ValueGeneratedOnAdd();

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using OctopusCommon.Seeding;
+using OctopusMES.Api.Services;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Globalization;
@@ -53,6 +54,85 @@ public static class MesDbSeeder
         SeedChiChaoWanScheduling(db);
         // 存量库自愈：早期种子把三张 WO-EY 写成「已完成」，按契约纠正为「已排产待开工」
         ReconcileChiChaoWanWorkOrderState(db);
+        // MRP 页面演示快照：引用当前 MES 产品 + BOM 物料，不依赖外部系统即时在线
+        SeedMrpDemo(db);
+    }
+
+    /// <summary>
+    /// MRP 页面可浏览的种子快照。固定 RunCode 幂等；只引用当前 MES 产品/BOM 的物料，
+    /// 不代表 OMS/WMS 实时库存，但结构与真实 MrpRunResult 一致，可查看、可释放。
+    /// </summary>
+    public static void SeedMrpDemo(MesDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        if (!db.MrpRuns.Any(x => x.RunCode == "MRP-DEMO-001"))
+        {
+            var product = db.Products.Include(x => x.Boms).ThenInclude(x => x.Items)
+                .FirstOrDefault(x => x.ProductCode == "MC-FRXX-LM-054-A" && x.Status == "active");
+            var bom = product?.Boms.Where(x => x.Status == "active").OrderByDescending(x => x.BomId).FirstOrDefault();
+            if (product is not null && bom is not null)
+            {
+                var due = now.Date.AddDays(20);
+                var suggestions = DemoMrpSuggestions(product, bom, 2000m, 0m, 500m, 1500m, due,
+                    new Dictionary<string, decimal> { ["MAT-EY-001"] = 600m, ["MAT-EY-002"] = 600m, ["MAT-EY-003"] = 1200m },
+                    "演示：销售需求 2000，可用 0，在制 500");
+                AddMrpDemoRun(db, "MRP-DEMO-001", now.AddDays(-2), "completed", 1, suggestions, [], 1);
+            }
+        }
+        if (!db.MrpRuns.Any(x => x.RunCode == "MRP-DEMO-002"))
+        {
+            var product = db.Products.Include(x => x.Boms).ThenInclude(x => x.Items)
+                .FirstOrDefault(x => x.ProductCode == "TQ-ETWJ-QC-044-1" && x.Status == "active");
+            var bom = product?.Boms.Where(x => x.Status == "active").OrderByDescending(x => x.BomId).FirstOrDefault();
+            if (product is not null && bom is not null)
+            {
+                var due = now.Date.AddDays(12);
+                var suggestions = DemoMrpSuggestions(product, bom, 300m, 50m, 100m, 150m, due,
+                    new Dictionary<string, decimal> { ["MAT-EY-004"] = 40m, ["MAT-EY-005"] = 40m, ["MAT-EY-006"] = 200m },
+                    "演示：销售需求 300，可用 50，在制 100");
+                AddMrpDemoRun(db, "MRP-DEMO-002", now.AddDays(-1), "partial", 2, suggestions,
+                    ["演示：销售需求行 SO-DEMO-UNMAPPED / SKU-NOT-FOUND 未匹配到 MES 产品，未参与净算"], 1);
+            }
+        }
+    }
+
+    private static List<MrpSuggestion> DemoMrpSuggestions(
+        MesProduct product, MesBom bom, decimal demandQty, decimal onHand, decimal openSupply,
+        decimal netMake, DateTime due, Dictionary<string, decimal> materialStock, string reason)
+    {
+        var suggestions = new List<MrpSuggestion>
+        {
+            new("make", product.ProductCode, product.ProductName, "件", demandQty, onHand, openSupply,
+                netMake, due, reason),
+        };
+        foreach (var line in bom.Items.OrderBy(x => x.LineNo))
+        {
+            var required = line.Quantity * (1m + line.LossRate) * netMake;
+            var stock = materialStock.GetValueOrDefault(line.MaterialCode, 0m);
+            var shortage = Math.Ceiling(Math.Max(0m, required - stock));
+            if (shortage > 0)
+                suggestions.Add(new MrpSuggestion("buy", line.MaterialCode, line.MaterialName, null,
+                    required, stock, 0m, shortage, null,
+                    $"演示：BOM 展开需求 {required:0.##}，可用库存 {stock:0.##} 后的采购缺口"));
+        }
+        return suggestions;
+    }
+
+    private static void AddMrpDemoRun(
+        MesDbContext db, string runCode, DateTime asOf, string status, int demandLineCount,
+        List<MrpSuggestion> suggestions, List<string> warnings, long createdBy)
+    {
+        var run = new MesMrpRun
+        {
+            RunCode = runCode, AsOfUtc = asOf, Status = status, DemandLineCount = demandLineCount,
+            SuggestionCount = suggestions.Count, WarningsJson = JsonSerializer.Serialize(warnings),
+            CreatedBy = createdBy, CreatedAt = asOf,
+        };
+        db.MrpRuns.Add(run);
+        db.SaveChanges();
+        run.ResultJson = JsonSerializer.Serialize(new MrpRunResult(run.RunId, run.RunCode, run.AsOfUtc,
+            run.Status, run.DemandLineCount, suggestions, warnings));
+        db.SaveChanges();
     }
 
     /// <summary>
@@ -908,7 +988,8 @@ public static class MesDbSeeder
                 "mes_garment_team", "mes_garment_schedule", "mes_product", "mes_bom",
                 "mes_bom_item", "mes_routing", "mes_routing_operation", "mes_work_center",
                 "mes_resource", "mes_shift", "mes_resource_calendar", "mes_production_order",
-                "mes_operation_task", "mes_schedule_plan", "mes_schedule_slot", "mes_plm_product_sync_record", "mes_plm_sync_event"
+                "mes_operation_task", "mes_schedule_plan", "mes_schedule_slot", "mes_plm_product_sync_record", "mes_plm_sync_event",
+                "mes_outbox_message"
             };
             if (requiredTables.Any(table => !TableExists(conn, table)))
             {
@@ -1001,6 +1082,7 @@ public static class MesDbSeeder
                 ("mes_plm_product_sync_record", "LeaseUntil", "TEXT NULL"),
                 ("mes_plm_product_sync_record", "LastAttemptAt", "TEXT NULL"),
                 ("mes_plm_product_sync_record", "RequiresManualAction", "INTEGER NOT NULL DEFAULT 0"),
+                ("mes_purchase_requisition", "ConvertedPurchaseOrderId", "INTEGER NULL"),
             };
 
             var addedAny = false;
@@ -1185,6 +1267,73 @@ CREATE INDEX IF NOT EXISTS IX_mes_garment_order_Status ON mes_garment_order(Stat
                 {
                     Console.WriteLine($"[MesDbSeeder] CREATE mes_garment_order 失败：{ex.Message}");
                 }
+            }
+
+            if (!TableExists(conn, "mes_mrp_run"))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS mes_mrp_run (
+    RunId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RunCode TEXT NOT NULL,
+    AsOfUtc TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'completed',
+    DemandLineCount INTEGER NOT NULL DEFAULT 0,
+    SuggestionCount INTEGER NOT NULL DEFAULT 0,
+    WarningsJson TEXT NOT NULL DEFAULT '[]',
+    ResultJson TEXT NOT NULL DEFAULT '{}',
+    CreatedBy INTEGER NOT NULL DEFAULT 0,
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_mes_mrp_run_Code ON mes_mrp_run(RunCode);
+CREATE INDEX IF NOT EXISTS IX_mes_mrp_run_CreatedAt ON mes_mrp_run(CreatedAt);";
+                cmd.ExecuteNonQuery();
+                addedAny = true;
+                Console.WriteLine("[MesDbSeeder] 列级自愈：mes_mrp_run 表已补齐");
+            }
+
+            if (!TableExists(conn, "mes_mrp_release"))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS mes_mrp_release (
+    ReleaseId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RunId INTEGER NOT NULL,
+    ReleaseCode TEXT NOT NULL,
+    ResultJson TEXT NOT NULL DEFAULT '{}',
+    ReleasedBy INTEGER NOT NULL DEFAULT 0,
+    ReleasedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_mes_mrp_release_RunId ON mes_mrp_release(RunId);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_mes_mrp_release_Code ON mes_mrp_release(ReleaseCode);
+CREATE TABLE IF NOT EXISTS mes_purchase_requisition (
+    RequisitionId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RequisitionCode TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'draft',
+    SourceType TEXT NOT NULL DEFAULT 'manual',
+    SourceRunId INTEGER NULL,
+    Remark TEXT NULL,
+    RequestedBy INTEGER NOT NULL DEFAULT 0,
+    RequestedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_mes_pr_Code ON mes_purchase_requisition(RequisitionCode);
+CREATE INDEX IF NOT EXISTS IX_mes_pr_Status_RequestedAt ON mes_purchase_requisition(Status, RequestedAt);
+ALTER TABLE mes_purchase_requisition ADD COLUMN ConvertedPurchaseOrderId INTEGER NULL;
+CREATE TABLE IF NOT EXISTS mes_purchase_requisition_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RequisitionId INTEGER NOT NULL,
+    MaterialCode TEXT NOT NULL,
+    MaterialName TEXT NOT NULL,
+    Unit TEXT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    RequiredDate TEXT NULL,
+    Remark TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_mes_pr_item_Requisition ON mes_purchase_requisition_item(RequisitionId);";
+                cmd.ExecuteNonQuery();
+                addedAny = true;
+                Console.WriteLine("[MesDbSeeder] 列级自愈：MRP释放与采购申请表已补齐");
             }
 
             if (addedAny)

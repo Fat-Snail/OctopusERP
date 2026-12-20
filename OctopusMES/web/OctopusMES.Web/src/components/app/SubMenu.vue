@@ -50,7 +50,11 @@ function groupsFromRemote(nodes: MenuNode[]): NavGroup[] {
 }
 
 function visibleGroups(): NavGroup[] {
-  const raw = remoteNodes.value.length ? groupsFromRemote(remoteNodes.value) : localGroups
+  const raw = remoteNodes.value.length ? [...groupsFromRemote(remoteNodes.value)] : [...localGroups]
+  // MRP 是本轮新增的本地模块；即使 UMC 下发菜单尚未配置，也保证入口可见。
+  if (remoteNodes.value.length && !raw.some(g => g.items.some(i => i.path === '/mrp'))) {
+    raw.push(...localGroups.filter(g => g.items.some(i => i.path === '/mrp')))
+  }
   return raw
     .map(g => ({ ...g, items: g.items.filter(i => !i.perm || permsStore.hasPerm(i.perm)) }))
     .filter(g => g.items.length > 0)
@@ -63,6 +67,12 @@ const localGroups: NavGroup[] = [
     group: '工作',
     items: [
       { label: '生产看板', path: '/home' },
+    ],
+  },
+  {
+    group: '计划',
+    items: [
+      { label: 'MRP 供需计划', path: '/mrp' },
     ],
   },
   {

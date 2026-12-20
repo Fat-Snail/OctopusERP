@@ -127,6 +127,12 @@ const statCards = [
             <Users :size="14" class="text-muted-foreground" />
             供应商管理
           </button>
+          <button
+            class="flex items-center gap-2 px-4 py-2 bg-card border border-border rounded-[var(--radius)] text-[13px] text-foreground hover:border-primary/40 hover:bg-[var(--subtle)] transition-colors cursor-pointer"
+            @click="router.push('/mrp')"
+          >
+            MRP 供需计划
+          </button>
         </div>
       </div>
     </div>

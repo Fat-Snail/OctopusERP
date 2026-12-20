@@ -448,6 +448,63 @@ public class MesScheduleSlot
     public MesSchedulePlan? Plan { get; set; }
 }
 
+/// <summary>一次 MRP 运行的输入时点、统计与完整建议快照。</summary>
+public class MesMrpRun
+{
+    public long RunId { get; set; }
+    public string RunCode { get; set; } = string.Empty;
+    public DateTime AsOfUtc { get; set; }
+    /// <summary>completed / partial</summary>
+    public string Status { get; set; } = "completed";
+    public int DemandLineCount { get; set; }
+    public int SuggestionCount { get; set; }
+    public string WarningsJson { get; set; } = "[]";
+    /// <summary>建议明细快照，结构为该次 MrpRunResult 的 JSON。</summary>
+    public string ResultJson { get; set; } = "{}";
+    public long CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>MRP 建议的一次释放结果；RunId 唯一，重复释放返回同一结果。</summary>
+public class MesMrpRelease
+{
+    public long ReleaseId { get; set; }
+    public long RunId { get; set; }
+    public string ReleaseCode { get; set; } = string.Empty;
+    public string ResultJson { get; set; } = "{}";
+    public long ReleasedBy { get; set; }
+    public DateTime ReleasedAt { get; set; }
+}
+
+/// <summary>采购申请（PR）：MRP 采购缺口或人工请购进入审批前的主单据。</summary>
+public class MesPurchaseRequisition
+{
+    public long RequisitionId { get; set; }
+    public string RequisitionCode { get; set; } = string.Empty;
+    public string Status { get; set; } = "draft";
+    public string SourceType { get; set; } = "manual";
+    public long? SourceRunId { get; set; }
+    public long? ConvertedPurchaseOrderId { get; set; }
+    public string? Remark { get; set; }
+    public long RequestedBy { get; set; }
+    public DateTime RequestedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public List<MesPurchaseRequisitionItem> Items { get; set; } = new();
+}
+
+public class MesPurchaseRequisitionItem
+{
+    public long ItemId { get; set; }
+    public long RequisitionId { get; set; }
+    public string MaterialCode { get; set; } = string.Empty;
+    public string MaterialName { get; set; } = string.Empty;
+    public string? Unit { get; set; }
+    public decimal Quantity { get; set; }
+    public DateTime? RequiredDate { get; set; }
+    public string? Remark { get; set; }
+    public MesPurchaseRequisition? Requisition { get; set; }
+}
+
 // P12：设备档案（OEE 计算基础）
 public class MesEquipment
 {

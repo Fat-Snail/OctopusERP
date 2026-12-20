@@ -25,15 +25,18 @@ public static class MesPermissions
     public const string ScheduleManage = "mes:schedule:manage";
     public const string TeamManage = "mes:team:manage";
     public const string ProductionOrderManage = "mes:production-order:manage";
+    public const string MrpManage = "mes:mrp:manage";
 
     // 配置与资金（当前仅 admin）
     public const string ProductManage = "mes:product:manage";
     public const string PurchaseManage = "mes:purchase:manage";
     public const string SupplierManage = "mes:supplier:manage";
+    /// <summary>跨系统发件箱管理：查看、人工重发（当前仅 admin）</summary>
+    public const string OutboxManage = "mes:outbox:manage";
 
     private static readonly string[] ShopFloor =
     [
-        WorkOrderManage, ScheduleManage, TeamManage, ProductionOrderManage,
+        WorkOrderManage, ScheduleManage, TeamManage, ProductionOrderManage, MrpManage,
     ];
 
     public static readonly IReadOnlyDictionary<string, string[]> PlatformRoleMap =

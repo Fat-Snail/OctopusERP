@@ -49,6 +49,7 @@ public class InternalOrderController(
             items = o.Items.Where(i => !i.IsGift).Select(i => new
             {
                 skuCode = i.ChannelSkuCode,
+                plmProductId = i.PlmProductId,
                 productName = i.ProductName,
                 quantity = i.Quantity,
                 unitPrice = i.UnitPrice,

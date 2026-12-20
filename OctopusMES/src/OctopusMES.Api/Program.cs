@@ -114,12 +114,17 @@ builder.Services.AddRateLimiter(o =>
 // Services（Scoped）
 builder.Services.AddScoped<SupplierService>();
 builder.Services.AddScoped<PurchaseOrderService>();
+builder.Services.AddScoped<PurchaseRequisitionService>();
 builder.Services.AddScoped<PortalIdentityService>();
 builder.Services.AddScoped<WorkOrderService>();
+builder.Services.AddScoped<OctopusMES.Api.Services.MesOutboxService>();
+builder.Services.AddHostedService<OctopusMES.Api.Services.MesOutboxWorker>();
 builder.Services.AddScoped<MesStatsService>();
 builder.Services.AddScoped<GarmentScheduleService>();
 builder.Services.AddScoped<GarmentTeamService>();
 builder.Services.AddScoped<ProductionOrderService>();
+builder.Services.AddScoped<IMrpUpstreamClient, HttpMrpUpstreamClient>();
+builder.Services.AddScoped<MesMrpService>();
 builder.Services.AddScoped<ResourceCalendarService>();
 builder.Services.AddSingleton<CapacityCalculator>();
 builder.Services.AddSingleton<ConflictDetector>();

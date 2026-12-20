@@ -57,6 +57,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '通用生产排程' }
       },
       {
+        path: 'mrp',
+        name: 'MrpPlan',
+        component: () => import('@/views/mrp/MrpView.vue'),
+        meta: { title: 'MRP 物料需求计划' }
+      },
+      {
         path: 'plm-sync',
         name: 'PlmSyncManagement',
         component: () => import('@/views/scheduling/PlmSyncManagementView.vue'),
@@ -77,7 +83,7 @@ const routes: RouteRecordRaw[] = [
     ]
   },
   {
-    path: '403',
+    path: '/403',
     name: 'NoPermission',
     component: () => import('@/views/NoPermissionView.vue'),
     meta: { title: '无权限访问', requiresAuth: true }
