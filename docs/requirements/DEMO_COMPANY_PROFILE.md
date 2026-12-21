@@ -315,14 +315,17 @@
 - 角色是数据视角，不是权限放大器；`sales` 只拿到 `fin:bi:sales`，数据范围由服务端按当前登录用户强制过滤，不接受前端传参。
 - 权限接入：覆写 `FinPermissionService.GetLocalRolesAsync` 查镜像表，判定链路沿用 `SystemPermissionService` 不变。
 
-### 8.8 演示账号与权限（UMC，2026-12-16 补）
+### 8.8 演示账号与权限（UMC，2026-12-16 补，2026-12-20/21 增补）
 
-两个可登录账号由 `UMC DbSeeder.SeedYiYouAccounts` 幂等落地（重启 UMC 服务生效），统一密码 `Admin@123`：
+可登录账号由 `UMC DbSeeder.SeedYiYouAccounts` 幂等落地（重启 UMC 服务生效），统一密码 `Admin@123`：
 
 | 账号 | UserId | UMC 角色 | DataScope | 数据范围 | 说明 |
 |---|---|---|---|---|---|
 | `yiyi_admin` | 510 | `yiyi_admin`(RoleId=10) | 2 本部门及子部门 | 易尤集团部门树 500/501-507 | 易尤集团租户管理员；功能权限齐全（授全部 UMC + 业务菜单），但 RoleKey 非 `admin`，不拿 `*:*:*` 通配，看不到章鱼科技(1)/海星科技(9) |
 | `lisi` | 3 | 追加 `yiyi_sales`(RoleId=11) | 4 仅本人 | 业务员菜单（CRM/OMS/OA） | 复用既有账号（全链路数据引用 UserId=3，不可新建替代）；保留原 common+editor 角色不动，既有数据范围/权限测试语义不变 |
+| `limei` | 511 | `yiyi_buyer`(RoleId=12) | 4 仅本人 | MES 采购工作台菜单 | 采购员李梅（YE-34）；`/buyer-workbench` + RFQ/模具/IQC/绩效页 |
+| `huangjianwei` | 512 | `yiyi_mc`(RoleId=13) | 4 仅本人 | MES MC 物控工作台菜单 | 物控黄建伟（YE-34）；`/mc-workbench` + MRP 缺口/在途/预警 |
+| `caiming` | 513 | `yiyi_warehouse`(RoleId=14) | 4 仅本人 | WMS 生产仓菜单（白名单最小授权） | 仓库主管蔡明（YE-35）；`/production-board` + 五作业页 + 只读 `/home`/`/inventory`/`/stock-ledger`；写权限码 `wms:production:manage`；挂供应链部门(506) |
 
 设计要点：
 - **租户管理员不是全局超管**：`RoleKey=yiyi_admin` 使 `DataScopeService`/`UserPermissionResolver` 的 `admin` 分支不触发；归属 DeptId=500 + DataScope=2，展开后恰好覆盖易尤集团整棵树。
@@ -359,6 +362,41 @@
 - 联系方式默认脱敏（`130****9432`），明文必须走 `POST /api/customer/{id}/contact/{contactId}/reveal` 且理由必填，逐次写入审计日志；管理员可用 `/api/customer/{id}/access-logs` 查看。
 - 跟进必须经 `POST /api/customer/{id}/follow-ups` 留痕，才更新 `LastFollowUpAt`；保护期到期且无有效跟进自动回池。保护期按客户类型：customer 30 天 / franchisee 60 天 / agent 90 天。
 
+### 8.11 生产仓五大环节（WMS，2026-12-21 补，YE-35 / SRC-11）
+
+仓库主管**蔡明**（`caiming`/513）一天的五大环节演示数据。契约 `DemoCompanyProfile.ProductionWarehouse`，由 `WmsDbSeeder.SeedCaiMingProductionWarehouse` 幂等落地（重启 WMS 服务生效），业务键判重、重复启动不产生脏数据。**关键不变量：主仓 available 库存只分配库位不减数量，三款工单齐套率恒为 1**；线边/待检/退料分别走 `in_production`/`inspect`/`return` 态（均不计齐套）。
+
+**仓库与库位**：
+
+| 仓库 | 类型 | 库位 | 用途 |
+|---|---|---|---|
+| `WH-003` 生产主仓 | general | RCV-01 / QC-01 / A-01-01(A类) / A-01-02(B类) / A-01-03(C类) / B-01-01(余料专属) / RTN-01(待退料) / DFC-01(不良品) | 收货暂存/质检/ABC 存储/余料/退料/不良 |
+| `WH-EY-LS` 易潮玩线边仓 | line_side | LS-IN(车间接收位) / LS-01(注塑) / LS-02(组装) / LS-03(包装) | 齐套发料所有权转移落点 + 工位拉动补料 |
+
+主仓物料按 ABC 分配库位：A 位 MAT-EY-001/004/007（半成品白胚快动）、B 位 002/005/008（包装中动）、C 位 003/006（贴纸慢动）。
+
+**线边 min/max 规则与初始存量**（in_production）：
+
+| 工位 | 物料 | Min | Max | 触发方式 | 初始存量 |
+|---|---|---|---|---|---|
+| LS-01 注塑 | MAT-EY-001 | 50 | 200 | two_bin 双箱法 | 30（低于 Min，已生成 JIT-CM-001 补 170） |
+| LS-02 组装 | MAT-EY-002 | 40 | 160 | kanban 电子看板 | 120 |
+| LS-03 包装 | MAT-EY-003 | 100 | 400 | two_bin 双箱法 | 350 |
+
+**五大环节单据快照**（CM- 段，独立于既有链路）：
+
+| 环节 | 单据 | 内容 |
+|---|---|---|
+| ①收货上架 | `ASN-CM-001` / `IN-CM-001` / `IN-CM-002` / `IQC-CM-001/002` / `PT-CM-001` | MAT-EY-001 短装 180/200（差异留证索赔）+ MAT-EY-002 全收 150；待检 inspect 库存；退料回库上架任务（MAT-EY-006 10.1 RTN-01→A-01-03，return→available） |
+| ②齐套发料 | `WV-CM-001`（投料单 `TL-CM-001`） | WO-EY-002 波次已交接（handed_over）；LS-IN 在制 MAT-EY-004=5.3（超耗未退） |
+| ③线边补料 | `JIT-CM-001` | LS-01 低于触发线自动生成，pending 待配送 |
+| ④退料余料 | `RT-CM-001` / `RM-EY-000001` | WO-EY-002 完工 90 退料（receiving）：MAT-EY-004 退 5 超耗 −5.3 待车间说明 / MAT-EY-005 退 10.2 其中余料 2 / MAT-EY-006 退 10.1；余料 MAT-EY-005 吸塑裁切余料 2 套赋码入 B-01-01（独立台账不占可用库存，波次优先预占）；RTN-01 return 态 5/8.2/10.1 |
+| ⑤循环盘点 | `CC-CM-000` / `ADJ-CM-000` / `CC-CM-001` | 昨日 A 类已闭环（MAT-EY-004 −1 漏出库关联 OUT-LS-001，调整单 applied 快照）；今日 A 类差异待确认（MAT-EY-004 −2）→ 同物料连续差异预警 |
+
+**权限与菜单**：写端点统一 `[RequirePermission("wms:production:manage")]`，读端点全员开放（仅登录）；`yiyi_warehouse` 角色映射 WMS Operator 权限集。UMC `BusinessMenuSeeder` 生产仓菜单组 20111 + 菜单 21101-21106（/production-board、/putaway、/production-picking、/line-side、/material-return、/cycle-count）+ 按钮 22101（wms:production:manage）；蔡明按岗位白名单最小授权（先清旧 WMS 授权再增量补）。
+
+**库存流水口径**：所有增减经 `StockLedgerService.AdjustAsync` 留痕（wms_bonded_ledger），refType 分别为 `PUTAWAY`/`PROD_ISSUE`/`JIT_REPLEN`/`MAT_RETURN`/`STOCK_ADJUST`。
+
 ---
 
 ## 9. 落地顺序与验收
@@ -380,3 +418,4 @@
 - MES 工单管理（`/workorder`）：3 张 `WO-EY-*` 工单，含 4 道工序报工（合格/不良/返工/停机/操作工）。
 - WMS 完工入库：3 张 `IN-PRD-EY-*`，`MesWorkOrderId` 反查得到对应工单。
 - WMS 销售出库：`OUT-LS-001/002/003` 待出库，`OmsOrderId` 反查到对应订单。
+- WMS 生产仓（YE-35，重启 WMS + UMC 生效）：蔡明(`caiming`/Admin@123)登录 WMS 见「生产仓」菜单组——`/production-board` 看板一屏五步待办/齐套绿灯/线边水位/超耗/盘点差异/连续差异预警；`/putaway` 扫错库位报警拦截、扫对转可用；`/production-picking` 齐套看板 + 波次释放/扫码/交接（漏扫不放行）；`/line-side` JIT-CM-001 配送（主库扣线边增）；`/material-return` RT-CM-001 超耗必填原因闭环 + 余料台账 RM-EY-000001；`/cycle-count` CC-CM-001 差异确认生成调整单过账闭环。

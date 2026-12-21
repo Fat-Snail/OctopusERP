@@ -34,7 +34,8 @@
 | SRC-07 | 2026-12-16 | "FIN 财务管理 没有这块数据"；处理选择："销售+采购全套 + 按真实业务日期补期间"。诊断同 SRC-05：数据从未进 FIN 库。 | YE-13 |
 | SRC-08 | 2026-12-16 | "FIN 还是太简单了，没有针对不同用户的 BI，譬如集团总裁的视角、业务员视角、会计人员的视角；帮我整理一副比较标准的 FIN 系统并列好各种开发细节"；处理选择：BI 维度底座用**分录扩展业务维度**；交付范围 = **规划文档 + 角色化 BI + 成本核算**。 | YE-19、YE-20 |
 | SRC-09 | 2026-12-16 | "继续"（在提交 SRC-08 之后）；处理选择：**"按 Mock 补生产（YE-11）"**，并连带完成端到端链路校验（YE-14）。 | YE-11、YE-14 |
-| SRC-10 | 2026-12-20 | "采购李梅，需要为一款'生肖系列盲盒'备货。MC 黄建伟 根据生产计划算出：需要采购 PVC 公仔半成品（白模）和 盲盒包装套件（外盒、内托、角色卡）。... 询价不是群发邮件等回复，而是：拆开问（公仔素体单价/喷漆移印加工费/模具费/包装套件单价）、带条件问（首单 5000 套 + 年度返单 3 万套，按量分档报价）、追着问（含不含模具摊销、含不含税、含不含运费）；模具归属是最大价格变量；交期跟催按工序（开模→泥样→注塑→上色→组装→包装）；异常处理（刮花/色差/烫金偏移→补货/返工/暂扣）；对账做三单匹配 + 台账（金额、交期达成率、异常次数）。日常重复工作：询价与比价、交期跟催与异常协调、对账与单据整理。'OctopusERP怎么对接这个询价的过程？'" | YE-34 |
+| SRC-10 | 2026-12-20 | "采购李梅，需要为一款'生肖系列盲盒'备货。MC 黄建伟 根据生产计划算出：需要采购 PVC 公仔半成品（白模）和 盲盒包装套件（外盒、内托、角色卡）。... 询价不是群发邮件等回复，而是：拆开问（公仔素体单价/喷漆移印加工费/模具费/包装套件单价）、带条件问（首单 5000 套 + 年度返单 3 万套，按量分档报价）、追着问（含不含模具摊销、含不含税、含不含运费）；模具归属是最大价格变量；交期跟催按工序（开模→泥样→注塑→上色→组装→包装）；异常处理（刮花/色差/烫金偏移→补货/返工/暂扣）；对账做三单匹配 + 台账（金额、交期达成率、异常次数）。日常重复工作：询价与比价、交期跟催与异常协调、对账与单据整理。'OctopusERP怎么对接这个询价的过程？'" | YE-34（业务颗粒度详解见 §3「第三批补充」） |
+| SRC-11 | 2026-12-21 | "仓库主管蔡明，在标准生产仓储系统（WMS/EWM）中执行一天五大环节：①到货收货与上架——PDA 先扫库位码再扫物料码，差异拍照留证，扫错库位报警拦截，'货与位绑定'后才转在库可用；②生产领料与齐套发料——MES 计划→BOM 展开→齐套看板绿色→配套拣选波次'配餐'，交接区扫投料单+逐件确认'单料量'一致，漏扫不放行，所有权仓库→车间；③线边仓补料——min/max 双箱法/电子看板触发 JIT，扫线边位码+料码，主库扣减线边增加；④退料与余料闭环——逐件扫码接收，对比 BOM 理论损耗，偏少预警'超耗'需车间说明，偏多核查漏发错发，边角余料赋码入专属货位，下次同规格工单优先领用余料；⑤循环盘点与差异闭环——ABC 分类每天/每周/每月抽盘，差异必选原因并关联单据/操作人，生成调整单当日闭环，连续差异调取出入库与扫码日志定位。请用当前系统为蔡明执行整个物料生产仓的全过程，并创建生产仓看板以便于仓储人员对现有仓储的每一步都了如指掌。" | YE-35（业务颗粒度详解见 §3「第三批补充：生产仓」） |
 
 > 说明：SRC-01 中"产供销一条龙"为**总体目标**。产品、BOM、采购由 SRC-03 + SRC-04 补齐；国内/私域销售订单由 SRC-05 补齐（OMS 订单管理现可见）；财务记账由 SRC-07 补齐（凭证管理/应收应付可见）；角色化 BI 与成本核算由 SRC-08 补齐（见 [FIN_SYSTEM_PLAN.md](../plans/FIN_SYSTEM_PLAN.md)）；生产流程（工单/报工/完工入库）与端到端链路校验由 SRC-09 补齐。**20 项需求已全部收口。**
 
@@ -98,18 +99,157 @@
 | YE-32 | 集团账号跟进日志 | 销售每天跟进后，集团账号（admin / yiyi_admin）可在 CRM 统一查看跟进日志：跨客户列出手动登记与「跟进提醒标记完成」两类留痕，显示客户、负责人、记录人、渠道、内容、下一步与联系时间，支持负责人/客户/时间/关键字筛选；业务员不可查看全量日志 | ✅ | `CrmCustomerFollowUp` 增 `Source`/`CreatedByName`（存量列自愈）；`FollowUpReminderService.MarkDoneAsync` 首次完成写标准跟进日志 + 审计日志并更新有效跟进时间（同月重复点完成不重复留痕）；`CustomerService.GetFollowUpLogAsync` + `GET /api/customer/follow-up-log`（仅管理员，最多 500 条，日期左闭右开）；CRM `/follow-up-log` 页面与 UMC 菜单 81008；CRM 108 项测试通过、vue-tsc 通过 | M |
   98→| YE-33 | 报价管理 P0~P3：生命周期 / 版本 / 定价 / 审批 / 锁价 | 报价从结果列表升级为完整工作台：生命周期 草稿→激活→修订→关闭（审批作激活前门禁子状态）；修订生成新版本、原版 superseded 保留可查；从商机自动带出明细；价目表按客户维度匹配 + 取价快照（标准价/折扣/成本/毛利）；折扣权限矩阵内自动通过、超限路由 OA 审批；提交前 `precheck` 回答"能不能报/按什么价报/需要谁批"；转合同/订单默认锁价、改价需解锁留痕 | ✅ | `CrmQuote`/`CrmQuoteItem` 增生命周期与价格快照字段 + `EnsureQuoteSchema` 存量库自愈/状态迁移；新增 7 张表（版本日志/价目表/折扣策略/审批规则/审批日志/解锁日志）；`QuoteService` 生命周期 + `PricingService` 取价 + `ContractPricingService` 锁价；OA 报价审批模板 53；OMS 内部下单接口 `POST /api/internal/quote-order`；CRM `/quote/:id` 工作台 + `/pricing/rules` 规则页；CRM 117 / OMS 124 / OA 160 / UMC 329 全绿，vue-tsc 通过；详见 `QUOTE_MANAGEMENT_PLAN.md` | L |
 | YE-34 | 盲盒采购询价（RFQ）P0~P3：拆项报价 / 阶梯价 / 模具台账 / 里程碑 / IQC / 绩效 | 采购员李梅可把「生肖系列盲盒」的 PVC 公仔白模 + 盲盒包装套件拆成供应商可报价的颗粒度发 RFQ：3 家供应商按分项（素体/喷漆移印/模具/包装）报价并带阶梯价（≤500 / 501-2000 / 2001-5000 / >5000）；比价看板横向对比 + 定标转采购单；模具台账记录归属/寿命/摊销方式；交期里程碑逐段跟催（开模→泥样→注塑→上色→组装→包装）；IQC 来料检验记录不良类型与处置；供应商绩效台账（交期达成率/质量合格率/异常次数/采购金额）。李梅、黄建伟加入 UMC，登录可看到各自的工作台（采购工作台 / MC 物控工作台） | ✅ | MES 新增 `mes_rfq`/`mes_rfq_item`/`mes_rfq_quote`/`mes_rfq_quote_line`/`mes_rfq_quote_tier`/`mes_tooling`/`mes_purchase_milestone`/`mes_iqc_inspection` 8 张表 + `RfqService`/`ToolingService`/`MilestoneService`/`IqcService`/`SupplierScorecardService`/`BuyerWorkbenchService`/`McWorkbenchService` + 控制器；UMC 新增 `limei`(511)/`huangjianwei`(512) 账号与 `yiyi_buyer`/`yiyi_mc` 角色 + MES 菜单；MES 前端新增 `/rfq`、`/rfq/:id`、`/buyer-workbench`、`/mc-workbench`、`/tooling`、`/iqc`、`/supplier-scorecard` 页面；方案与验收清单详见 `PROCUREMENT_RFQ_PLAN.md` | L |
+| YE-35 | 生产仓五大环节全过程 + 生产仓看板（仓库主管蔡明） | ①收货上架：PDA 先扫库位码再扫物料码，扫错报警拦截，差异拍照留证，货位绑定后才转可用（退料回库 return→available）；②齐套发料：齐套看板红黄绿灯（BOM 含损耗卷积、项数口径），绿灯才可释放配套拣选波次，余料优先预占，交接区扫投料单逐件确认单料量一致、漏扫不放行，所有权仓库→车间（线边 in_production）；③线边补料：min/max 双箱法/电子看板低于 Min 自动触发 JIT 补到 Max，扫线边位码+料码校验，主库扣减线边增加；④退料余料：按完工数卷积 BOM 应退，逐件扫码接收，超耗必填车间原因否则禁闭环，余料赋码入专属货位独立台账、下次波次优先领用；⑤循环盘点：ABC 每天/每周/每月抽盘，差异必选原因（5 类）关联单据，生成调整单过账当日闭环，同物料连续差异自动预警。看板一屏聚合五步待办/齐套灯/线边水位/JIT/退料超耗/余料/盘点差异/连续差异预警/异常/最近流水。蔡明(caiming/513, yiyi_warehouse)登录即见生产仓菜单，写操作需 wms:production:manage，读全员开放 | ✅ | WMS 新增 12 实体（上架任务/拣选波次+行/线边规则/JIT 补料/退料单+行/余料台账/循环盘点+行/库存调整+行）+ 7 服务（Putaway/ProductionPicking/LineSide/MaterialReturn/Remnant/CycleCount/ProductionBoard）+ 7 控制器 + `wms:production:manage` 权限；契约 `DemoCompanyProfile.ProductionWarehouse`（WH-003 八库位 + WH-EY-LS 线边仓 + CM- 段单据快照）+ `WmsDbSeeder.SeedCaiMingProductionWarehouse` 幂等；UMC `caiming`(513)/`yiyi_warehouse`(RoleId=14) + 生产仓菜单组 20111/菜单 21101-21106/按钮 22101；WMS 前端 `/production-board` + 五个作业页（PDA 扫码模拟对话框）；新增测试 35 项（服务 25 + 端点 10 含蔡明全天五环节 E2E），种子与作业全程守护三款工单齐套 rate=1 | L |
 
-### 当前进度总览（截至 2026-12-20）
+### 第三批补充：盲盒采购与物控业务场景详解（来源 SRC-10 / YE-34）— 已实现
+
+> 本节把采购员**李梅**（UMC `limei`/511，角色 `yiyi_buyer`）与物控 **MC 黄建伟**（UMC `huangjianwei`/512，角色 `yiyi_mc`）围绕「**生肖系列盲盒**」备货的四段重复工作逐条留痕，并映射到已落地能力。功能实现与数据模型见 [PROCUREMENT_RFQ_PLAN.md](../plans/PROCUREMENT_RFQ_PLAN.md)；人物 / 供应商 / 物料主数据见 [DEMO_COMPANY_PROFILE.md](./DEMO_COMPANY_PROFILE.md)。
+> **场景前提**：设计部已确认 3D 图，**模具尚未开**；黄建伟按生产计划（MRP）算出需采购 **PVC 公仔半成品（白模）** 与 **盲盒包装套件（外盒 / 内托 / 角色卡）**，交由李梅询价备货。
+
+#### 询价前准备：先拆 BOM，再分品类（报价颗粒度）
+
+盲盒半成品不能笼统问"多少钱一个"，必须拆成供应商能报价的颗粒度：
+
+| 品类 | 必须问清的报价维度 | 系统落点 |
+|---|---|---|
+| 公仔半成品 | 材质（PVC/ABS）、尺寸、是否含**隐藏款独立模具**、上色要求（素体 / 喷漆 / 移印）、组装复杂度（有无磁吸配件） | RFQ 询价行 `SpecJson` 规格快照（PLM 属性冻结，设计变更不回溯已报价）；模具台账 `ToolingType=hidden_variant` |
+| 包装套件 | 外盒克重与工艺（烫金 / UV / 哑膜）、内托材质（吸塑 / 植绒）、角色卡纸张与印刷、防伪贴 | 同上；演示物料 `MAT-EY-010`（外盒 350g 白卡覆哑膜局部烫金 + 吸塑内托 + 角色卡 + 镭射防伪贴） |
+| **模具归属（最大价格变量）** | 模具费谁出？计入单价摊销 vs 单独报价？后续订单量能否摊薄模具成本？ | 模具台账 `Ownership`(company/supplier/shared) + `AmortizeMode`(unit_price/separate/one_time) + `LifeShots`/`AmortizedQty` |
+
+**招标参考（报价梯度依据）**：南航文创盲盒招标仅"财神速递"一款即明确要求——主体 PVC/ABS、强磁磁吸、滑轮可动、单盒 350g 白卡覆哑膜局部烫金、端盒 400g 白卡、镭射防伪贴、7 层瓦楞装箱。这些细节直接决定供应商报价梯度，已固化进询价行规格快照与演示物料。
+
+#### 日常重复工作一：询价与比价（不是发一次就完）
+
+李梅找 **3 家有盲盒生产经验的工厂**（`SUP-EY-006` 东莞潮玩一厂 / `SUP-EY-007` 汕头澄海玩具二厂 / `SUP-EY-008` 揭阳榕城盲盒三厂），询价三问：
+
+| 问法 | 业务要求 | 系统落点 |
+|---|---|---|
+| **拆开问** | 分别报"公仔素体单价 / 喷漆移印加工费 / 模具费 / 包装套件单价"，否则总价混在一起无法判断哪家贵在哪 | 分项报价行 `CostType`(material/process/tooling/packaging) + 比价看板按供应商 × 成本类型矩阵 |
+| **带条件问** | 明确首单量（5000 套）+ 年度返单预期（3 万套）；按量分档 ≤500 / 501-2000 / 2001-5000 / >5000，单价差异显著 | RFQ 头 `EstFirstBatchQty`/`EstAnnualQty` + 阶梯价表 `mes_rfq_quote_tier`，按首单量自动取档 |
+| **追着问** | 追问含不含模具摊销 / 含不含税 / 含不含运费 / 隐藏款模具是否另算 / 包装是简易白盒还是彩盒 | 报价头 `TaxIncluded`/`FreightIncluded` + 每行 `Note` 标"模具摊销含否" |
+
+**阶梯价示例（云南空港 PVC 盲盒预算口径）**：500 件以下 **23.75 元/件** → 5000 件以上降至 **17.75 元/件**；演示数据每项均带 4 档阶梯，切换数量档位单价随之变化。
+
+#### 日常重复工作二：交期跟催与异常协调
+
+盲盒半成品涉及多道工序（注塑 → 上色 → 组装 → 包装），任一环卡住都影响上市：
+
+| 阶段 | 跟催要点 | 系统落点 |
+|---|---|---|
+| 模具阶段 | 开模通常 15-20 天，泥样确认后做大货又 15-20 天；每周甚至每天问进度（泥样何时出？确认后工厂排产了吗？） | 里程碑 `开模 → 泥样确认`，`PlannedDate` vs `ActualDate`，逾期自动 `delayed` 并在工作台提醒 |
+| 注塑与上色 | PVC 注塑后需喷漆 / 移印；隐藏款颜色特殊可能人工手涂，产能瓶颈往往在此；盯"上色车间排到哪天了" | 里程碑 `注塑 → 上色`；MC 物控工作台排产 / 在途视图 |
+| 包装配套 | 公仔好了盒子没到一样出不了货；外盒印刷厂与公仔厂通常两家，分别催、协调两边到货时间对齐 | 里程碑 `组装 → 包装 → 发货`；多 PO 里程碑并列跟催 |
+| **异常处理** | 来料抽检发现刮花 / 色差 / 烫金位置偏移 → 拍照 → 发供应商 → 要求补货或返工 → 确认补货交期 → 通知仓库暂扣 | IQC `DefectType`(scratch/color/hot_stamp_offset) + `Disposition`(rework/return/replace/concession) + `ReplacementDueDate`/`PhotoUrl`；仓库暂扣走 WMS 质检分级 |
+
+#### 日常重复工作三：对账与单据整理
+
+| 动作 | 业务要求 | 系统落点 |
+|---|---|---|
+| 核对送货单与采购订单 | 数量、单价、规格是否一致 | WMS 入库 `MesPurchaseItemId`/`PurchaseUnitPrice` + RFQ 规格快照带入 PO `Spec` |
+| 处理发票（三单匹配） | 供应商开票后与入库单、订单做三单匹配 | 复用 FIN `FinSupplierInvoice` + `PurchaseMatchingService`；采购工作台经内部接口 `/api/internal/matching-summary` 汇总（3s 超时降级不阻断） |
+| 更新台账 | 记录本次采购金额、交期达成率、异常次数；月底汇总给主管，也是下次比价压价的依据 | 供应商绩效 `SupplierScorecardService`：`TotalAmount` / `OnTimeRate` / `QualityRate` / `ExceptionCount` |
+
+#### 简化询价对比示例与价值判断（首单 5000 套，含模具摊销）
+
+| 项目 | A 厂 | B 厂 | C 厂 |
+|---|---|---|---|
+| 公仔素体（含喷漆） | 8.5 元 | 7.8 元 | 9.2 元 |
+| 模具费（摊销后） | 1.2 元 | 2.0 元 | 0.8 元 |
+| 包装套件 | 4.5 元 | 4.2 元 | 5.0 元 |
+| **合计** | **14.2 元** | **14.0 元** | **15.0 元** |
+
+**采购员在重复询价之外真正产生价值的判断**（不止看总价）：
+
+- 表面 B 厂最便宜（14.0），但需追问 **B 厂模具费高，是模具寿命短（可能只够 3 万次）还是精度高**；
+- C 厂总价高（15.0）但**模具摊销低（0.8）**，若**返单量大，长期单价可能反超** B 厂。
+- 系统落点：比价看板 `/api/rfq/{id}/compare` 输出**长期成本测算**（按年度返单量摊薄模具），支撑"短期最便宜 ≠ 长期最优"的定标决策；演示种子 `RFQ-20261220-001` 三家报价即按此表落地（A=14.2 / B=14.0 / C=15.0）。
+
+#### 角色与工作台映射
+
+| 角色 | UMC 账号 | 默认工作台 | 核心待办 |
+|---|---|---|---|
+| 采购李梅 | `limei`(511) / `yiyi_buyer` | `/buyer-workbench` | 草稿 / 待报价 / 待比价定标 / 待转 PO 的 RFQ、报价到期、逾期里程碑、IQC 异常、三单匹配概览、供应商绩效 Top、模具状态 |
+| 物控黄建伟 | `huangjianwei`(512) / `yiyi_mc` | `/mc-workbench` | MRP 采购缺口、采购申请待办、在途采购单、缺料 / 临期预警、模具 / 里程碑风险 |
+
+> **状态**：以上四段重复工作 + 比价价值判断 + 双工作台均已由 YE-34 落地（MES 8 表 + 7 服务 / 控制器 + 7 前端页 + UMC 账号 / 角色 / 菜单），验收清单见 [PROCUREMENT_RFQ_PLAN.md](../plans/PROCUREMENT_RFQ_PLAN.md) 第 8 节。本节为**业务原话颗粒度留痕**，与 YE-34 功能摘要互补，不新增需求项。
+
+### 第三批补充：生产仓五大环节业务场景详解（来源 SRC-11 / YE-35）— 已实现
+
+> 本节把仓库主管**蔡明**（UMC `caiming`/513，角色 `yiyi_warehouse`）在标准生产仓储系统（WMS/EWM）中**一天的五大环节**逐条留痕，并映射到已落地能力。数据契约见 [DEMO_COMPANY_PROFILE.md](./DEMO_COMPANY_PROFILE.md) 8.11 节；功能实现为 WMS 12 实体 + 7 服务/控制器 + 前端看板与五个作业页。
+> **场景前提**：主仓 `WH-003`（原材料仓）+ 线边仓 `WH-EY-LS`（产线工位旁）；三款工单 `WO-EY-001/002/003` 物料齐套率均为 1（绿灯），蔡明的一天围绕 **WO-EY-002（童趣系列·霹雳赛车，计划 100 辆、已完工 90 辆）** 展开。
+
+#### 环节①：到货收货与上架（货与位绑定）
+
+| 动作 | 业务要求 | 系统落点 |
+|---|---|---|
+| 到货收货 | ASN 预约到货，实收与预期比对；短装等差异**拍照留证**并通知采购索赔，确认前不写可用库存 | `ASN-CM-001`（MAT-EY-001 应收 200 实收 180 短装 20 / MAT-EY-002 全收 150）+ `wms_receiving_diff`（DiffType=short，Reason 留证）+ 收货单 `IN-CM-001/002`（inspect 待检） |
+| 来料质检 | 收货入待检区，IQC 合格后放行 | `IQC-CM-001/002`（pending）+ QC-01 待检库存（inspect，**不计齐套**） |
+| PDA 上架 | **先扫库位码再扫物料码**；扫错库位/物料**报警拦截**；货与位绑定后才转在库可用 | `PutawayService.ScanConfirmAsync` 双码校验 + `wms_putaway_task`（推荐库位 vs 实际库位）；退料回库上架把 return 态转 available |
+| 演示快照 | 退料回库上架任务待执行 | `PT-CM-001`（MAT-EY-006 10.1 从 RTN-01 → A-01-03，return→available） |
+
+#### 环节②：生产领料与齐套发料（配餐式波次 + 所有权转移）
+
+| 动作 | 业务要求 | 系统落点 |
+|---|---|---|
+| 齐套看板 | MES 计划→BOM 展开（含损耗卷积）→齐套率红黄绿灯；**绿灯才可发料** | `KittingService.ComputeAsync`（全仓 available 且非 bonded，项数口径）+ `ProductionPickingService.KittingBoardAsync`（complete→green / ≥0.5→yellow / 否则 red） |
+| 配套拣选波次 | 按工单 BOM 一次性配齐所有物料（"配餐"），**余料优先预占**，主库锁定缺口 | `ReleaseWaveAsync`：齐套不足禁释放、同工单禁重复活跃波次；余料台账扣 ReservedQty、主库 LockedQty=Required−Remnant |
+| 逐件扫码拣选 | 超需求/波次外物料拦截 | `ScanPickAsync`（pickedQty 累加，超扫/外料报错） |
+| 交接放行 | 交接区**扫投料单**+逐件确认"单料量"一致，**漏扫不放行**（列缺料清单） | `HandoverAsync`：feedDocNo 必填、漏扫拦截；主库扣 LockedQty、余料台账扣 RemnantQty、线边 LS-IN 以 in_production 增全量——**所有权仓库→车间** |
+| 演示快照 | WO-EY-002 波次已交接 | `WV-CM-001`（handed_over，投料单 `TL-CM-001`）+ LS-IN 在制 MAT-EY-004=5.3（超耗未退部分） |
+
+#### 环节③：线边仓补料（min/max 双箱法 / 电子看板 JIT）
+
+| 动作 | 业务要求 | 系统落点 |
+|---|---|---|
+| 触发规则 | 工位线边存量低于 Min 且无在途 → 自动生成 JIT 补到 Max；双箱法/电子看板两种触发方式 | `wms_line_side_rule`（LS-01 MAT-EY-001 50/200 two_bin、LS-02 MAT-EY-002 40/160 kanban、LS-03 MAT-EY-003 100/400 two_bin）+ `CheckTriggersAsync` |
+| 配送确认 | **扫线边位码+料码**校验，主库扣减、线边增加（in_production） | `DeliverAsync` 双码拦截 + `StockLedgerService` 双向流水（refType=JIT_REPLEN） |
+| 演示快照 | LS-01 存量 30 低于触发线 50 | `JIT-CM-001`（pending，补 170 至 200） |
+
+#### 环节④：退料与余料闭环（超耗预警 + 余料优先领用）
+
+| 动作 | 业务要求 | 系统落点 |
+|---|---|---|
+| 退料核算 | 按**完工数**卷积 BOM 理论消耗，应退=实发−理论消耗 | `MaterialReturnService.CreateAsync`（WO-EY-002 完工 90，计划 100） |
+| 逐件扫码接收 | 车间盘点退料逐件扫码入待退料区 | `ScanReceiveAsync` + RTN-01 return 态库存（MAT-EY-004=5 / MAT-EY-005=8.2 / MAT-EY-006=10.1） |
+| 超耗门禁 | 实退<应退 → 预警"超耗"，**车间必须说明原因**否则禁闭环；实退>应退 → 提示核查漏发/错发 | `CloseAsync`：overConsumption 且原因为空报错；偏多返回 warnings |
+| 余料赋码 | 边角余料赋码入**专属货位**（独立台账，不占可用库存），下次同规格工单**优先领用** | `wms_remnant`（`RM-EY-000001` MAT-EY-005 吸塑裁切余料 2 套 → B-01-01）；波次释放时余料优先预占 |
+| 退料回库 | 合格退料经上架转可用 | `CloseAsync` 生成 return 上架任务 + `PutawayService` return→available |
+| 演示快照 | MAT-EY-004 只退 5（应退 10.3，超耗 −5.3 待车间说明） | `RT-CM-001`（receiving） |
+
+#### 环节⑤：循环盘点与差异闭环（ABC 抽盘 + 连续差异定位）
+
+| 动作 | 业务要求 | 系统落点 |
+|---|---|---|
+| ABC 抽盘 | A 类每天 / B 类每周 / C 类每月，按库位 ABC 属性抽库存行生成账面快照 | `CycleCountService.GenerateAsync` + `CycleFrequencyDays`（A=1/B=7/C=30）；A 位 MAT-EY-001/004/007、B 位 002/005/008、C 位 003/006 |
+| 差异必选原因 | 差异必选原因（出库未记账/发料错误/退料未入账/收货差错/其他）并**关联单据/操作人** | `ConfirmDiffAsync`（ValidDiffReasons 5 类门禁）→ 生成 pending 调整单 |
+| 当日闭环 | 调整单过账扣补库存，来源盘点同步闭环 | `ApplyAdjustAsync`（StockLedger refType=STOCK_ADJUST，盘点 closed） |
+| 连续差异预警 | 同物料近 N 天≥2 次差异 → 调取出入库与扫码日志定位 | `RepeatDiffAlertsAsync` + 看板 repeatDiffAlerts 区块 |
+| 演示快照 | 昨日已闭环 + 今日差异待确认（同物料连续差异） | `CC-CM-000`（closed，MAT-EY-004 −1 漏出库关联 OUT-LS-001）+ `ADJ-CM-000`（applied）+ `CC-CM-001`（diff_pending，MAT-EY-004 −2 待确认） |
+
+#### 生产仓看板（一屏了如指掌）
+
+`GET /api/production-board` 聚合：**五步待办/今日完成**、齐套红黄绿灯与缺料明细、上架待办、活跃波次、线边水位（低于 Min 高亮）、JIT 待配送、退料超耗项、余料在库、盘点差异/待过账调整、**连续差异预警**、异常条带（扫错/超耗/缺料/差异）、最近库存流水。前端 `/production-board` 看板 + 五个作业页（`/putaway`、`/production-picking`、`/line-side`、`/material-return`、`/cycle-count`），PDA 扫码以对话框模拟，拦截信息红色高亮。
+
+#### 角色与权限映射
+
+| 角色 | UMC 账号 | 默认入口 | 权限 |
+|---|---|---|---|
+| 仓库主管蔡明 | `caiming`(513) / `yiyi_warehouse`(RoleId=14) | WMS `/production-board` | 生产仓菜单组（看板+五作业页）+ `wms:production:manage` 写权限；读端点全员开放 |
+
+> **状态**：五大环节 + 看板均已由 YE-35 落地（WMS 12 实体 + 7 服务/控制器 + 7 前端页 + UMC 账号/角色/菜单 + 35 项测试含蔡明全天 E2E）。**关键不变量**：种子与作业全程守护三款工单齐套 rate=1（主仓 available 不减，线边/待检/退料分别走 in_production/inspect/return 态）。本节为**业务原话颗粒度留痕**，与 YE-35 功能摘要互补，不新增需求项。
+
+### 当前进度总览（截至 2026-12-21）
 
 | 指标 | 数值 |
 |---|---|
-| 需求总数 | 34 项 |
-| ✅ 已实现 | **34 项（全部收口）** |
+| 需求总数 | 35 项 |
+| ✅ 已实现 | **35 项（全部收口）** |
 | ⬜ 待补 | 0 项 |
 | 已覆盖模块 | UMC / PLM / MES / WMS / CRM / OMS / FIN |
-| 本轮全量回归 | PLM 78 ｜ MES 180 ｜ WMS 507 ｜ OMS 121 ｜ FIN 112 ｜ CRM 106 ｜ UMC 329 全绿 |
+| 本轮全量回归 | WMS 560 ｜ UMC 335 全绿（含 YE-35 新增 35 项）；其余模块沿用 YE-34 口径 |
 | 销售工作台 | 方案见 [SALES_WORKBENCH_PLAN.md](../plans/SALES_WORKBENCH_PLAN.md)；提醒 / 齐套与排产 / 流程看板 / 货款动向均已落地（YE-24/27/28/29/30/31） |
-| 采购询价 RFQ | 方案见 [PROCUREMENT_RFQ_PLAN.md](../plans/PROCUREMENT_RFQ_PLAN.md)；拆项报价 / 阶梯价 / 模具台账 / 里程碑 / IQC / 绩效 / 两个工作台均已落地（YE-34） |
+| 采购询价 RFQ | 方案见 [PROCUREMENT_RFQ_PLAN.md](../plans/PROCUREMENT_RFQ_PLAN.md)；拆项报价 / 阶梯价 / 模具台账 / 里程碑 / IQC / 绩效 / 两个工作台均已落地（YE-34）；业务颗粒度详解见 §3「第三批补充」 |
+| 生产仓五大环节 | 蔡明收货上架 / 齐套发料 / 线边补料 / 退料余料 / 循环盘点 + 生产仓看板均已落地（YE-35）；业务颗粒度详解见 §3「第三批补充：生产仓」 |
 | 数据落地点 | 各模块 `DbSeeder`（服务启动时幂等补种） |
 
 ---
@@ -161,6 +301,8 @@
 | 2026-12-18 | 集团账号跟进日志（YE-32，用户反馈"销售每天跟进后，集团账号缺少跟进日志"）：根因有两处——周期性跟进提醒点「完成」只写 `LastDoneMonth` 不写跟进日志；集团账号没有跨客户日志入口。修复：`FollowUpReminderService.MarkDoneAsync` 首次完成同步写 `crm_customer_follow_up`（Source=reminder）与 `crm_customer_access_log`，更新客户 `LastFollowUpAt`，同月重复点完成不重复留痕；`CrmCustomerFollowUp` 增 `Source`/`CreatedByName`（存量列自愈），客户详情登记也记录来源与记录人；新增 `GET /api/customer/follow-up-log`（仅 admin / yiyi_admin，按负责人/客户/时间/关键字筛选，最多 500 条）与 CRM `/follow-up-log` 页面、UMC 菜单 81008。CRM 全量 108 项通过、vue-tsc 通过；UMC 单测复跑通过 | `26be196` |
 | 2026-12-19 | 报价管理 P0~P3 全量落地（YE-33，用户要求"P0 到 P3 全做，别做一半"）：先修 5 项现存缺陷（状态枚举前后端不一致、列表关键字静默失效、inquiryCode 缺失、无询盘报价客户名为空、总价增量累加）；生命周期改为 草稿/激活/已取代/关闭 + 审批子状态（none/auto_passed/pending/approved/rejected），旧 submit/confirm 端点保留旧语义兼容；版本链 RootQuoteId/RevisionNo + 修订生成新草稿、原版 superseded 保留；价目表三表 + 折扣权限矩阵 + 审批规则表 + 审批日志 + 解锁日志，取价快照（标准价/折扣/成本/毛利）冻结；`PricingService` 按客户维度匹配价目表（客户专属>类型+等级>类型>默认），`precheck` 三段式回答"能不能报/按什么价报/需要谁批"；规则内自动通过、超限调 OA 真实审批（模板 53，不可达降级为本地待审批）；合同明细 `PriceLocked` 默认 true、改价需 reason 解锁并留痕；OMS 内部下单 `POST /api/internal/quote-order`（X-Internal-Secret）；CRM `/quote/:id` 工作台 + `/pricing/rules` 规则页 + UMC 菜单 81009；存量库 `EnsureQuoteSchema` 列/表自愈 + 状态迁移幂等。测试：CRM 117（新增 9）、OMS 124（新增 3）、OA 160、UMC 329 全绿，CRM vue-tsc 通过，含旧库迁移冒烟测试 | `2f8064a` |
 | 2026-12-20 | 盲盒采购询价 P0~P3（YE-34，SRC-10）：采购李梅、MC 黄建伟 场景落地——MES 新增 8 张表（`mes_rfq`/`mes_rfq_item`/`mes_rfq_quote`/`mes_rfq_quote_line`/`mes_rfq_quote_tier`/`mes_tooling`/`mes_purchase_milestone`/`mes_iqc_inspection`）与 7 个服务/控制器：RFQ 报价拆项（素体/喷漆移印/模具/包装）+ 阶梯价（≤500/501-2000/2001-5000/>5000）+ 比价看板 + 定标转 PO（带规格与首单量取价）；模具台账（归属/寿命/摊销）；交期里程碑（开模→泥样→注塑→上色→组装→包装）；IQC 来料检验（不良类型/处置）；供应商绩效（交期达成率/质量合格率/异常次数）；UMC 新增 `limei`(511, `yiyi_buyer`) 与 `huangjianwei`(512, `yiyi_mc`) 账号+角色+MES 菜单；MES 前端新增 `/rfq`、`/rfq/:id`、`/buyer-workbench`、`/mc-workbench`、`/tooling`、`/iqc`、`/supplier-scorecard`；详见 `PROCUREMENT_RFQ_PLAN.md` | 待验收后提交 |
+| 2026-12-21 | 整合采购李梅 / MC 黄建伟「生肖系列盲盒」业务颗粒度到需求文档（SRC-10 / YE-34 详解）：§3 新增「第三批补充」——拆 BOM 分品类报价维度、模具归属（最大价格变量）、南航文创招标参考、询价三问 + 阶梯价（云南空港 23.75→17.75）、交期跟催工序与异常闭环、三单匹配 + 台账口径、三家比价示例表与长期成本反超判断、双工作台映射；与 YE-34 功能摘要互补，不新增需求项 | — |
+| 2026-12-21 | 生产仓五大环节 + 看板（YE-35，SRC-11，仓库主管蔡明）：WMS 新增 12 实体（上架任务/拣选波次+行/线边规则/JIT 补料/退料单+行/余料台账/循环盘点+行/库存调整+行）+ 7 服务/控制器（Putaway/ProductionPicking/LineSide/MaterialReturn/Remnant/CycleCount/ProductionBoard）+ `wms:production:manage` 权限（读全员开放、写门禁）；契约 `DemoCompanyProfile.ProductionWarehouse`（WH-003 八库位 + WH-EY-LS 线边仓四工位 + CM- 段单据快照）+ `WmsDbSeeder.SeedCaiMingProductionWarehouse` 幂等（守护三款工单齐套 rate=1）；UMC `caiming`(513)/`yiyi_warehouse`(RoleId=14) + 生产仓菜单组 20111/菜单 21101-21106/按钮 22101；WMS 前端 `/production-board` 看板 + 五作业页（PDA 扫码模拟对话框、拦截红色高亮）+ 路由/子菜单；新增测试 35 项（服务 25 + 端点 10 含蔡明全天五环节 E2E）；§3 新增「第三批补充：生产仓」业务颗粒度详解；DEMO_COMPANY_PROFILE 补 8.11 节 | 待验收后提交 |
 
 ---
 
