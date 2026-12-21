@@ -242,6 +242,43 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/cross-border/ClearanceExceptionsView.vue'),
         meta: { title: '清关异常单' }
       },
+      // YE-35 生产仓（蔡明）：五大环节作业页 + 看板。读全员开放，写由后端 wms:production:manage 门禁。
+      {
+        path: 'production-board',
+        name: 'ProductionBoard',
+        component: () => import('@/views/production/ProductionBoardView.vue'),
+        meta: { title: '生产仓看板' }
+      },
+      {
+        path: 'putaway',
+        name: 'Putaway',
+        component: () => import('@/views/production/PutawayView.vue'),
+        meta: { title: '收货上架' }
+      },
+      {
+        path: 'production-picking',
+        name: 'ProductionPicking',
+        component: () => import('@/views/production/ProductionPickingView.vue'),
+        meta: { title: '齐套发料' }
+      },
+      {
+        path: 'line-side',
+        name: 'LineSide',
+        component: () => import('@/views/production/LineSideView.vue'),
+        meta: { title: '线边补料' }
+      },
+      {
+        path: 'material-return',
+        name: 'MaterialReturn',
+        component: () => import('@/views/production/MaterialReturnView.vue'),
+        meta: { title: '退料与余料' }
+      },
+      {
+        path: 'cycle-count',
+        name: 'CycleCount',
+        component: () => import('@/views/production/CycleCountView.vue'),
+        meta: { title: '循环盘点' }
+      },
     ]
   },
   {

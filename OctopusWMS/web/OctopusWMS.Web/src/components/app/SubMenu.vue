@@ -87,6 +87,17 @@ const localGroups: NavGroup[] = [
     ],
   },
   {
+    group: '生产仓',
+    items: [
+      { label: '生产仓看板', path: '/production-board' },
+      { label: '收货上架', path: '/putaway' },
+      { label: '齐套发料', path: '/production-picking' },
+      { label: '线边补料', path: '/line-side' },
+      { label: '退料与余料', path: '/material-return' },
+      { label: '循环盘点', path: '/cycle-count' },
+    ],
+  },
+  {
     group: '跨境主数据',
     items: [
       { label: '商品跨境档案', path: '/customs-products' },
