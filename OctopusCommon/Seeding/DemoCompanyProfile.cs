@@ -232,6 +232,93 @@ public static class DemoCompanyProfile
     /// <summary>采购员/物控归属部门：易潮玩→供应链部。</summary>
     public const long SupplyChainDeptId = 506;
 
+    /// <summary>
+    /// 仓库主管蔡明（YE-35）：UserId=513 / RoleId=14，归属易潮玩·供应链部(506)。
+    /// 登录 WMS 见「生产仓看板」；上架/齐套发料/线边补料/退料余料/循环盘点写权限
+    /// 由 WMS 平台角色映射（yiyi_warehouse → 仓库作业岗权限集）授予。
+    /// </summary>
+    public const long WarehouseCaiMingUserId = 513;
+    public const string WarehouseCaiMingUserName = "caiming";
+    public const string WarehouseCaiMingDisplayName = "蔡明";
+    public const long YiYouWarehouseRoleId = 14;
+    public const string YiYouWarehouseRoleKey = "yiyi_warehouse";
+
+    // ================================================================
+    // YE-35 生产仓（蔡明）：仓/库位/单据业务键与线边规则契约
+    // ================================================================
+    /// <summary>
+    /// 生产仓场景常量。主库复用原材料仓 WH-003（采购物料库存所在地），
+    /// 线边仓 WH-EY-LS 为 line_side 仓型；单据编号独立 CM- 段，不碰既有链路。
+    /// </summary>
+    public static class ProductionWarehouse
+    {
+        /// <summary>生产主仓（原材料仓）：收货暂存/质检/存储/退料/余料专属位均在此仓。</summary>
+        public const string MainWarehouseCode = "WH-003";
+        /// <summary>线边仓（产线工位旁，触发式拉动补料）。</summary>
+        public const string LineSideWarehouseCode = "WH-EY-LS";
+        public const string LineSideWarehouseName = "易潮玩线边仓";
+
+        // 库位编码（主仓）
+        public const string ReceivingLocation = "RCV-01";   // 收货暂存区
+        public const string QcLocation = "QC-01";           // 质检区
+        public const string StorageA = "A-01-01";           // 存储区 A 类（快动）
+        public const string StorageB = "A-01-02";           // 存储区 B 类（中动）
+        public const string StorageC = "A-01-03";           // 存储区 C 类（慢动）
+        public const string RemnantLocation = "B-01-01";    // 余料专属货位
+        public const string ReturnLocation = "RTN-01";      // 待退料区
+        public const string DefectLocation = "DFC-01";      // 不良品区
+        // 库位编码（线边仓）
+        public const string LineInLocation = "LS-IN";       // 车间接收位（齐套发料所有权转移落点）
+        public const string LineStation1 = "LS-01";         // 注塑工位
+        public const string LineStation2 = "LS-02";         // 组装工位
+        public const string LineStation3 = "LS-03";         // 包装工位
+
+        // 演示单据号（CM- 段，幂等 marker）
+        public const string AsnNo = "ASN-CM-001";
+        public const string InboundNo1 = "IN-CM-001";       // MAT-EY-001 短装差异收货
+        public const string InboundNo2 = "IN-CM-002";       // MAT-EY-002 全收待检
+        public const string IqcNo1 = "IQC-CM-001";
+        public const string IqcNo2 = "IQC-CM-002";
+        public const string PutawayNo = "PT-CM-001";
+        public const string WaveNo = "WV-CM-001";           // WO-EY-002 已交接波次
+        public const string FeedDocNo = "TL-CM-001";        // 投料单
+        public const string JitNo = "JIT-CM-001";           // 线边低于触发线已生成
+        public const string ReturnNo = "RT-CM-001";         // WO-EY-002 退料（超耗预警）
+        public const string RemnantCode = "RM-EY-000001";   // 已赋码余料
+        public const string CountNoToday = "CC-CM-001";     // 今日 A 类循环盘点（差异待确认）
+        public const string CountNoHistory = "CC-CM-000";   // 昨日 A 类（已闭环，重复差异预警用）
+        public const string AdjustNoHistory = "ADJ-CM-000";
+
+        /// <summary>退料演示口径：WO-EY-002 已完工 90 辆（计划 100），按 BOM 卷积理论消耗。</summary>
+        public const string ReturnWorkOrderCode = "WO-EY-002";
+        public const decimal ReturnCompletedQty = 90m;
+
+        /// <summary>线边存量规则：(工位库位, 物料编码, 最小存量, 最大存量, 触发方式)。</summary>
+        public static readonly (string Location, string MaterialCode, decimal Min, decimal Max, string Mode)[] LineSideRules =
+        [
+            (LineStation1, "MAT-EY-001", 50m, 200m, "two_bin"),
+            (LineStation2, "MAT-EY-002", 40m, 160m, "kanban"),
+            (LineStation3, "MAT-EY-003", 100m, 400m, "two_bin"),
+        ];
+
+        /// <summary>线边初始存量快照（in_production）：LS-01 低于触发线，已生成 JIT-CM-001。</summary>
+        public static readonly (string Location, string MaterialCode, decimal Qty)[] LineSideStock =
+        [
+            (LineStation1, "MAT-EY-001", 30m),
+            (LineStation2, "MAT-EY-002", 120m),
+            (LineStation3, "MAT-EY-003", 350m),
+        ];
+
+        /// <summary>ABC 循环盘点频率（天）：快动品每天 / 中动品每周 / 慢动品每月。</summary>
+        public static int CycleFrequencyDays(string abcClass) => abcClass?.Trim().ToUpperInvariant() switch
+        {
+            "A" => 1,
+            "B" => 7,
+            "C" => 30,
+            _ => 30,
+        };
+    }
+
     /// <summary>统一种子密码（与既有 SeedPasswordPolicyTests 约定一致）。</summary>
     public const string DemoAccountPassword = "Admin@123";
 

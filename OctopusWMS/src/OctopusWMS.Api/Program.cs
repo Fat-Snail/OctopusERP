@@ -156,6 +156,15 @@ builder.Services.AddScoped<AfterSaleSyncService>();
 builder.Services.AddScoped<MovementService>();
 builder.Services.AddScoped<FabricArrivalService>();
 
+// YE-35 生产仓域（仓库主管蔡明）：上架 / 齐套发料 / 线边补料 / 退料余料 / 循环盘点 / 看板。
+builder.Services.AddScoped<PutawayService>();
+builder.Services.AddScoped<ProductionPickingService>();
+builder.Services.AddScoped<LineSideService>();
+builder.Services.AddScoped<MaterialReturnService>();
+builder.Services.AddScoped<RemnantService>();
+builder.Services.AddScoped<CycleCountService>();
+builder.Services.AddScoped<ProductionBoardService>();
+
 // CB-41 跨境仿真沙箱：默认 simulated；live 模式使用显式失败的占位实现，避免仿真数据被当成真实回执。
 // 实现按 Options 在解析时选择，配置覆盖（测试/环境变量）可即时生效。
 // FIX-04：凭证完整性由 LiveCredentialValidator 手动校验并在 diagnostics 暴露缺失项；

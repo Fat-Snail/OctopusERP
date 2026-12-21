@@ -1,4 +1,5 @@
 using OctopusCommon.Security;
+using OctopusCommon.Seeding;
 
 namespace OctopusWMS.Api.Services;
 
@@ -39,6 +40,8 @@ public static class WmsPermissions
     public const string FulfillmentManage = "wms:fulfillment:manage";
     public const string MeasurementManage = "wms:measurement:manage";
     public const string SerialManage = "wms:serial:manage";
+    /// <summary>YE-35 生产仓作业：上架/齐套发料/线边补料/退料余料/循环盘点。</summary>
+    public const string ProductionManage = "wms:production:manage";
 
     // ── 配置与管理（当前仅 admin）─────────────────────────
     public const string MasterManage = "wms:master:manage";
@@ -52,7 +55,7 @@ public static class WmsPermissions
     [
         InventoryAdjust, InboundManage, OutboundManage, StocktakeManage, MovementManage,
         QcManage, RmaManage, ReplenishmentManage, DocumentsManage, TrackingManage,
-        FulfillmentManage, MeasurementManage, SerialManage,
+        FulfillmentManage, MeasurementManage, SerialManage, ProductionManage,
     ];
 
     /// <summary>平台角色（UMC JWT role）→ 权限集合</summary>
@@ -60,6 +63,8 @@ public static class WmsPermissions
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
             ["editor"] = Operator,
+            // YE-35 仓库主管蔡明（yiyi_warehouse）：与仓库作业岗同权限集，可做生产仓全部实物作业。
+            [DemoCompanyProfile.YiYouWarehouseRoleKey] = Operator,
             // common 不写权限码：读端点本来就对登录用户开放，写端点一律拒绝
             ["common"] = [],
             ["customer"] = [],

@@ -86,6 +86,19 @@ public class WmsDbContext : DbContext
     // 服装行业
     public DbSet<WmsFabricInventory> FabricInventories => Set<WmsFabricInventory>();
     public DbSet<WmsFabricArrival> FabricArrivals => Set<WmsFabricArrival>();
+    // YE-35 生产仓域（蔡明）：上架 / 齐套拣选 / 线边补料 / 退料余料 / 循环盘点
+    public DbSet<WmsPutawayTask> PutawayTasks => Set<WmsPutawayTask>();
+    public DbSet<WmsPickWave> PickWaves => Set<WmsPickWave>();
+    public DbSet<WmsPickWaveItem> PickWaveItems => Set<WmsPickWaveItem>();
+    public DbSet<WmsLineSideRule> LineSideRules => Set<WmsLineSideRule>();
+    public DbSet<WmsJitReplenishment> JitReplenishments => Set<WmsJitReplenishment>();
+    public DbSet<WmsMaterialReturn> MaterialReturns => Set<WmsMaterialReturn>();
+    public DbSet<WmsMaterialReturnItem> MaterialReturnItems => Set<WmsMaterialReturnItem>();
+    public DbSet<WmsRemnant> Remnants => Set<WmsRemnant>();
+    public DbSet<WmsCycleCount> CycleCounts => Set<WmsCycleCount>();
+    public DbSet<WmsCycleCountItem> CycleCountItems => Set<WmsCycleCountItem>();
+    public DbSet<WmsStockAdjust> StockAdjusts => Set<WmsStockAdjust>();
+    public DbSet<WmsStockAdjustItem> StockAdjustItems => Set<WmsStockAdjustItem>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -467,6 +480,103 @@ public class WmsDbContext : DbContext
         b.Entity<WmsFabricArrival>().HasIndex(x => x.ArrivalCode).IsUnique();
         b.Entity<WmsFabricArrival>().HasIndex(x => x.MesScheduleId);
         b.Entity<WmsFabricArrival>().HasIndex(x => x.MesOrderId);
+
+        // ── YE-35 生产仓域 ─────────────────────────────────────────────
+        b.Entity<WmsPutawayTask>().ToTable("wms_putaway_task");
+        b.Entity<WmsPutawayTask>().HasKey(x => x.PutawayId);
+        b.Entity<WmsPutawayTask>().Property(x => x.PutawayId).ValueGeneratedOnAdd();
+        b.Entity<WmsPutawayTask>().HasIndex(x => x.TaskNo).IsUnique();
+        b.Entity<WmsPutawayTask>().HasIndex(x => new { x.WarehouseId, x.Status });
+        b.Entity<WmsPutawayTask>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+
+        b.Entity<WmsPickWave>().ToTable("wms_pick_wave");
+        b.Entity<WmsPickWave>().HasKey(x => x.WaveId);
+        b.Entity<WmsPickWave>().Property(x => x.WaveId).ValueGeneratedOnAdd();
+        b.Entity<WmsPickWave>().HasIndex(x => x.WaveNo).IsUnique();
+        b.Entity<WmsPickWave>().HasIndex(x => new { x.WorkOrderCode, x.Status });
+        b.Entity<WmsPickWave>().Property(x => x.PlannedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsPickWave>()
+            .HasMany(x => x.Items).WithOne(x => x.Wave)
+            .HasForeignKey(x => x.WaveId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsPickWaveItem>().ToTable("wms_pick_wave_item");
+        b.Entity<WmsPickWaveItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsPickWaveItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsPickWaveItem>().Property(x => x.RequiredQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsPickWaveItem>().Property(x => x.PickedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsPickWaveItem>().Property(x => x.RemnantQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsPickWaveItem>().Property(x => x.LockedQty).HasColumnType("decimal(18,4)");
+
+        b.Entity<WmsLineSideRule>().ToTable("wms_line_side_rule");
+        b.Entity<WmsLineSideRule>().HasKey(x => x.RuleId);
+        b.Entity<WmsLineSideRule>().Property(x => x.RuleId).ValueGeneratedOnAdd();
+        b.Entity<WmsLineSideRule>().HasIndex(x => new { x.LocationId, x.MaterialCode }).IsUnique();
+        b.Entity<WmsLineSideRule>().Property(x => x.MinQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsLineSideRule>().Property(x => x.MaxQty).HasColumnType("decimal(18,4)");
+
+        b.Entity<WmsJitReplenishment>().ToTable("wms_jit_replenishment");
+        b.Entity<WmsJitReplenishment>().HasKey(x => x.JitId);
+        b.Entity<WmsJitReplenishment>().Property(x => x.JitId).ValueGeneratedOnAdd();
+        b.Entity<WmsJitReplenishment>().HasIndex(x => x.JitNo).IsUnique();
+        b.Entity<WmsJitReplenishment>().HasIndex(x => new { x.TargetWarehouseId, x.Status });
+        b.Entity<WmsJitReplenishment>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+
+        b.Entity<WmsMaterialReturn>().ToTable("wms_material_return");
+        b.Entity<WmsMaterialReturn>().HasKey(x => x.ReturnId);
+        b.Entity<WmsMaterialReturn>().Property(x => x.ReturnId).ValueGeneratedOnAdd();
+        b.Entity<WmsMaterialReturn>().HasIndex(x => x.ReturnNo).IsUnique();
+        b.Entity<WmsMaterialReturn>().HasIndex(x => new { x.WorkOrderCode, x.Status });
+        b.Entity<WmsMaterialReturn>().Property(x => x.CompletedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsMaterialReturn>()
+            .HasMany(x => x.Items).WithOne(x => x.Return)
+            .HasForeignKey(x => x.ReturnId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsMaterialReturnItem>().ToTable("wms_material_return_item");
+        b.Entity<WmsMaterialReturnItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsMaterialReturnItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsMaterialReturnItem>().Property(x => x.IssuedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsMaterialReturnItem>().Property(x => x.ConsumedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsMaterialReturnItem>().Property(x => x.ExpectedRemnantQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsMaterialReturnItem>().Property(x => x.ReturnedQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsMaterialReturnItem>().Property(x => x.DiffQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsMaterialReturnItem>().Property(x => x.RemnantQty).HasColumnType("decimal(18,4)");
+
+        b.Entity<WmsRemnant>().ToTable("wms_remnant");
+        b.Entity<WmsRemnant>().HasKey(x => x.RemnantId);
+        b.Entity<WmsRemnant>().Property(x => x.RemnantId).ValueGeneratedOnAdd();
+        b.Entity<WmsRemnant>().HasIndex(x => x.RemnantCode).IsUnique();
+        b.Entity<WmsRemnant>().HasIndex(x => new { x.MaterialCode, x.Status });
+        b.Entity<WmsRemnant>().Property(x => x.Quantity).HasColumnType("decimal(18,4)");
+        b.Entity<WmsRemnant>().Property(x => x.ReservedQty).HasColumnType("decimal(18,4)");
+
+        b.Entity<WmsCycleCount>().ToTable("wms_cycle_count");
+        b.Entity<WmsCycleCount>().HasKey(x => x.CountId);
+        b.Entity<WmsCycleCount>().Property(x => x.CountId).ValueGeneratedOnAdd();
+        b.Entity<WmsCycleCount>().HasIndex(x => x.CountNo).IsUnique();
+        b.Entity<WmsCycleCount>().HasIndex(x => new { x.WarehouseId, x.Status, x.DueDate });
+        b.Entity<WmsCycleCount>()
+            .HasMany(x => x.Items).WithOne(x => x.Count)
+            .HasForeignKey(x => x.CountId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsCycleCountItem>().ToTable("wms_cycle_count_item");
+        b.Entity<WmsCycleCountItem>().HasKey(x => x.ItemId);
+        b.Entity<WmsCycleCountItem>().Property(x => x.ItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsCycleCountItem>().Property(x => x.BookQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsCycleCountItem>().Property(x => x.ActualQty).HasColumnType("decimal(18,4)");
+        b.Entity<WmsCycleCountItem>().Property(x => x.DiffQty).HasColumnType("decimal(18,4)");
+
+        b.Entity<WmsStockAdjust>().ToTable("wms_stock_adjust");
+        b.Entity<WmsStockAdjust>().HasKey(x => x.AdjustId);
+        b.Entity<WmsStockAdjust>().Property(x => x.AdjustId).ValueGeneratedOnAdd();
+        b.Entity<WmsStockAdjust>().HasIndex(x => x.AdjustNo).IsUnique();
+        b.Entity<WmsStockAdjust>().HasIndex(x => new { x.WarehouseId, x.Status });
+        b.Entity<WmsStockAdjust>()
+            .HasMany(x => x.Items).WithOne(x => x.Adjust)
+            .HasForeignKey(x => x.AdjustId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<WmsStockAdjustItem>().ToTable("wms_stock_adjust_item");
+        b.Entity<WmsStockAdjustItem>().HasKey(x => x.AdjustItemId);
+        b.Entity<WmsStockAdjustItem>().Property(x => x.AdjustItemId).ValueGeneratedOnAdd();
+        b.Entity<WmsStockAdjustItem>().Property(x => x.DiffQty).HasColumnType("decimal(18,4)");
+
+        // 库位编码查询索引：PDA 扫库位码按 (WarehouseId, LocationCode) 定位（唯一性由作业校验保证）
+        b.Entity<WmsLocation>().HasIndex(x => new { x.WarehouseId, x.LocationCode });
     }
 
     // ── 阶段 2：跨境字段外挂双写 ─────────────────────────────────────────────

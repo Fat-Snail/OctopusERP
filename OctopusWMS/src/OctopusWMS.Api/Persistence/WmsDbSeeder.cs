@@ -68,6 +68,9 @@ public static class WmsDbSeeder
         // 易潮玩完工入库：IN-PRD-EY-*，MesWorkOrderId 回链 MES 生产工单（幂等）。
         SeedChiChaoWanProductionInbound(db);
         db.SaveChanges();
+        // YE-35 生产仓（蔡明）：仓/库位/线边规则 + 五大环节演示单据快照（幂等，不减少主仓可用库存）。
+        SeedCaiMingProductionWarehouse(db);
+        db.SaveChanges();
         // 阶段 2：存量库回填——把主表已有的跨境字段补进外挂表（幂等，不覆盖已镜像记录）。
         BackfillOutboundCustomsInfo(db);
         // 阶段 3.1：库存双维度回填——存量库存按 StockType 派生，质量类按仓库监管方式推断（D3）。
@@ -2017,6 +2020,397 @@ WHERE StockStatus IS NULL OR StockStatus = '' OR CustomsStatus IS NULL OR Custom
     /// <summary>
     /// CB-01 跨境仓域列级自愈（ADR-007）：EnsureCreated 只对新库建全列，存量库需补齐仓库表跨境字段。
     /// </summary>
+    /// <summary>
+    /// YE-35 生产仓（仓库主管蔡明）：在原材料仓 WH-003 上补收货/质检/存储/退料/余料库位，
+    /// 新建线边仓 WH-EY-LS（line_side）与工位库位、min/max 规则，并按五大环节落演示单据快照。
+    ///
+    /// 关键约束（保护既有齐套断言 rate=1 / complete=true）：
+    /// - 绝不减少主仓 available 物料库存，只给主物料行分配存储库位（LocationId）；
+    /// - 线边库存用 in_production（齐套排除）、收货待检用 inspect、退料用 return，均不计齐套；
+    /// - 余料走独立台账（不占可用库存）；单据均为独立 CM- 段快照，不碰既有链路。
+    /// 幂等：仓/库位/规则/库存按存在性判重，单据按业务键（单号）判重。
+    /// </summary>
+    public static void SeedCaiMingProductionWarehouse(WmsDbContext db)
+    {
+        var mainWh = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == DemoCompanyProfile.ProductionWarehouse.MainWarehouseCode);
+        if (mainWh is null) return; // 基线仓未落地，跳过（下次启动补种）
+        var now = DateTime.UtcNow;
+        var cm = DemoCompanyProfile.WarehouseCaiMingUserId;
+
+        // ── 1. 主仓库区 + 库位（收货/质检/存储 ABC/余料/退料/不良）──────────────
+        long ZoneId(string code, string name, string type)
+        {
+            var z = db.Zones.FirstOrDefault(x => x.WarehouseId == mainWh.WarehouseId && x.ZoneCode == code);
+            if (z is not null) return z.ZoneId;
+            z = new WmsZone { WarehouseId = mainWh.WarehouseId, ZoneCode = code, ZoneName = name, ZoneType = type, Status = "active" };
+            db.Zones.Add(z);
+            db.SaveChanges();
+            return z.ZoneId;
+        }
+        long LocId(string code, long zoneId, string? abc, decimal capacity)
+        {
+            var l = db.Locations.FirstOrDefault(x => x.WarehouseId == mainWh.WarehouseId && x.LocationCode == code);
+            if (l is not null) return l.LocationId;
+            l = new WmsLocation
+            {
+                WarehouseId = mainWh.WarehouseId, LocationCode = code, ZoneId = zoneId,
+                Zone = code, Aisle = "01", Shelf = "01", Capacity = capacity, Status = "available", AbcClass = abc,
+            };
+            db.Locations.Add(l);
+            db.SaveChanges();
+            return l.LocationId;
+        }
+
+        var zReceive = ZoneId("CM-RECEIVE", "收货暂存区", "picking");
+        var zQc = ZoneId("CM-QC", "质检区", "qc");
+        var zStorage = ZoneId("CM-STORAGE", "存储区", "storage");
+        var zRemnant = ZoneId("CM-REMNANT", "余料专属区", "storage");
+        var zReturn = ZoneId("CM-RETURN", "待退料区", "returns");
+        var zDefect = ZoneId("CM-DEFECT", "不良品区", "defect");
+
+        var locRcv = LocId(DemoCompanyProfile.ProductionWarehouse.ReceivingLocation, zReceive, null, 5000);
+        var locQc = LocId(DemoCompanyProfile.ProductionWarehouse.QcLocation, zQc, null, 3000);
+        var locA = LocId(DemoCompanyProfile.ProductionWarehouse.StorageA, zStorage, "A", 8000);
+        var locB = LocId(DemoCompanyProfile.ProductionWarehouse.StorageB, zStorage, "B", 6000);
+        var locC = LocId(DemoCompanyProfile.ProductionWarehouse.StorageC, zStorage, "C", 6000);
+        var locRemnant = LocId(DemoCompanyProfile.ProductionWarehouse.RemnantLocation, zRemnant, null, 2000);
+        var locReturn = LocId(DemoCompanyProfile.ProductionWarehouse.ReturnLocation, zReturn, null, 3000);
+        var locDefect = LocId(DemoCompanyProfile.ProductionWarehouse.DefectLocation, zDefect, null, 1000);
+
+        // ── 2. 线边仓（line_side）+ 工位库位 ──────────────────────────────────
+        var lineWh = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == DemoCompanyProfile.ProductionWarehouse.LineSideWarehouseCode);
+        if (lineWh is null)
+        {
+            lineWh = new WmsWarehouse
+            {
+                WarehouseCode = DemoCompanyProfile.ProductionWarehouse.LineSideWarehouseCode,
+                WarehouseName = DemoCompanyProfile.ProductionWarehouse.LineSideWarehouseName,
+                Address = "易潮玩生产车间工位旁", Manager = DemoCompanyProfile.WarehouseCaiMingDisplayName,
+                Status = "active", Remark = "产线线边仓，触发式拉动补料", CreatedAt = now,
+                WarehouseType = "line_side", CountryCode = "CN", CurrencyCode = "CNY", TimeZone = "Asia/Shanghai",
+            };
+            db.Warehouses.Add(lineWh);
+            db.SaveChanges();
+        }
+        long LineLocId(string code, string name)
+        {
+            var l = db.Locations.FirstOrDefault(x => x.WarehouseId == lineWh.WarehouseId && x.LocationCode == code);
+            if (l is not null) return l.LocationId;
+            l = new WmsLocation { WarehouseId = lineWh.WarehouseId, LocationCode = code, Zone = name, Aisle = "01", Shelf = "01", Capacity = 1000, Status = "available" };
+            db.Locations.Add(l);
+            db.SaveChanges();
+            return l.LocationId;
+        }
+        var locLsIn = LineLocId(DemoCompanyProfile.ProductionWarehouse.LineInLocation, "车间接收位");
+        var lineLocByCode = new Dictionary<string, long>
+        {
+            [DemoCompanyProfile.ProductionWarehouse.LineStation1] = LineLocId(DemoCompanyProfile.ProductionWarehouse.LineStation1, "注塑工位"),
+            [DemoCompanyProfile.ProductionWarehouse.LineStation2] = LineLocId(DemoCompanyProfile.ProductionWarehouse.LineStation2, "组装工位"),
+            [DemoCompanyProfile.ProductionWarehouse.LineStation3] = LineLocId(DemoCompanyProfile.ProductionWarehouse.LineStation3, "包装工位"),
+        };
+
+        // ── 3. 主物料行分配存储库位（只改 LocationId，不改数量，保护齐套）────────
+        var storageByMaterial = new Dictionary<string, long>
+        {
+            ["MAT-EY-001"] = locA, ["MAT-EY-004"] = locA, ["MAT-EY-007"] = locA, // A 类快动（半成品白胚）
+            ["MAT-EY-002"] = locB, ["MAT-EY-005"] = locB, ["MAT-EY-008"] = locB, // B 类中动（包装）
+            ["MAT-EY-003"] = locC, ["MAT-EY-006"] = locC,                        // C 类慢动（贴纸）
+        };
+        foreach (var (code, locId) in storageByMaterial)
+        {
+            var inv = db.Inventories.FirstOrDefault(x => x.WarehouseId == mainWh.WarehouseId
+                && x.ProductCode == code && x.StockStatus == "available" && x.CustomsStatus == "none");
+            if (inv is not null && inv.LocationId is null)
+            {
+                inv.LocationId = locId;
+                inv.UpdatedAt = now;
+            }
+        }
+        db.SaveChanges();
+
+        // 库存行幂等助手：按 (仓, 库位, 物料, 质量态) 判重，存在则跳过。
+        void EnsureInv(long warehouseId, long? locationId, string code, string status, decimal qty)
+        {
+            var exists = db.Inventories.Any(x => x.WarehouseId == warehouseId && x.LocationId == locationId
+                && x.ProductCode == code && x.StockStatus == status);
+            if (exists) return;
+            var mat = DemoCompanyProfile.RequireMaterial(code);
+            db.Inventories.Add(new WmsInventory
+            {
+                WarehouseId = warehouseId, LocationId = locationId, PlmProductId = null,
+                ProductName = mat.Name, ProductCode = code, Spec = $"{code} · {mat.Spec}", Unit = mat.Unit,
+                StockStatus = status, CustomsStatus = "none", StockDimensionsPinned = true,
+                Quantity = qty, LockedQuantity = 0, SafetyStock = 0, UpdatedAt = now,
+            });
+        }
+
+        // ── 4. 线边 min/max 规则 + 线边在制库存 ───────────────────────────────
+        foreach (var (locCode, matCode, min, max, mode) in DemoCompanyProfile.ProductionWarehouse.LineSideRules)
+        {
+            var locId = lineLocByCode[locCode];
+            if (!db.LineSideRules.Any(x => x.LocationId == locId && x.MaterialCode == matCode))
+            {
+                var mat = DemoCompanyProfile.RequireMaterial(matCode);
+                db.LineSideRules.Add(new WmsLineSideRule
+                {
+                    WarehouseId = lineWh.WarehouseId, LocationId = locId, MaterialCode = matCode,
+                    MaterialName = mat.Name, Unit = mat.Unit, MinQty = min, MaxQty = max,
+                    TriggerMode = mode, IsActive = true, CreatedAt = now, UpdatedAt = now,
+                });
+            }
+        }
+        foreach (var (locCode, matCode, qty) in DemoCompanyProfile.ProductionWarehouse.LineSideStock)
+            EnsureInv(lineWh.WarehouseId, lineLocByCode[locCode], matCode, "in_production", qty);
+        db.SaveChanges();
+
+        // ── 5. 环节①：到货收货与上架（ASN / 差异收货 / 来料质检 / 待检库存）────
+        if (!db.Asns.Any(x => x.AsnNo == DemoCompanyProfile.ProductionWarehouse.AsnNo))
+        {
+            var asn = new WmsAsn
+            {
+                AsnNo = DemoCompanyProfile.ProductionWarehouse.AsnNo, WarehouseId = mainWh.WarehouseId,
+                StockType = "duty_paid", ExpectedArrivalAt = now.AddHours(-6), Status = "completed",
+                Remark = "蔡明·到货收货（MAT-EY-001 短装 / MAT-EY-002 全收）", CreatedAt = now.AddHours(-8),
+                Items =
+                [
+                    new() { ProductName = DemoCompanyProfile.RequireMaterial("MAT-EY-001").Name, ProductCode = "MAT-EY-001", ExpectedQty = 200, ReceivedQty = 180 },
+                    new() { ProductName = DemoCompanyProfile.RequireMaterial("MAT-EY-002").Name, ProductCode = "MAT-EY-002", ExpectedQty = 150, ReceivedQty = 150 },
+                ],
+            };
+            db.Asns.Add(asn);
+            db.SaveChanges();
+
+            // 短装差异（拍照留证在 Remark）：确认前不写可用库存。
+            var asnItem1 = asn.Items[0];
+            db.ReceivingDiffs.Add(new WmsReceivingDiff
+            {
+                AsnId = asn.AsnId, AsnItemId = asnItem1.ItemId, DiffType = "short", DiffQty = 20,
+                Reason = "供应商短装，已拍照留证并通知采购索赔", Status = "confirmed",
+                ConfirmedBy = cm, ConfirmedAt = now.AddHours(-5), CreatedAt = now.AddHours(-5),
+            });
+
+            // 两张收货入库单（收讫，待检）。
+            var in1 = new WmsInboundOrder
+            {
+                InboundCode = DemoCompanyProfile.ProductionWarehouse.InboundNo1, InboundType = "purchase",
+                WarehouseId = mainWh.WarehouseId, AsnId = asn.AsnId, StockType = "inspect", Status = "completed",
+                Supplier = DemoCompanyProfile.RequireMaterial("MAT-EY-001").SupplierCode,
+                Remark = "MAT-EY-001 短装收货 180/200", CreatedBy = cm, CreatedAt = now.AddHours(-6), ReceivedAt = now.AddHours(-5),
+                Items = [new() { ProductName = DemoCompanyProfile.RequireMaterial("MAT-EY-001").Name, Spec = "MAT-EY-001", Unit = "只", ExpectedQty = 200, ReceivedQty = 180, LocationId = locQc }],
+            };
+            var in2 = new WmsInboundOrder
+            {
+                InboundCode = DemoCompanyProfile.ProductionWarehouse.InboundNo2, InboundType = "purchase",
+                WarehouseId = mainWh.WarehouseId, AsnId = asn.AsnId, StockType = "inspect", Status = "completed",
+                Supplier = DemoCompanyProfile.RequireMaterial("MAT-EY-002").SupplierCode,
+                Remark = "MAT-EY-002 全收待检 150/150", CreatedBy = cm, CreatedAt = now.AddHours(-6), ReceivedAt = now.AddHours(-5),
+                Items = [new() { ProductName = DemoCompanyProfile.RequireMaterial("MAT-EY-002").Name, Spec = "MAT-EY-002", Unit = "个", ExpectedQty = 150, ReceivedQty = 150, LocationId = locQc }],
+            };
+            db.InboundOrders.AddRange(in1, in2);
+            db.SaveChanges();
+
+            // 来料质检单（待检）：合格后由质检放行转可用并生成上架任务。
+            db.QcOrders.AddRange(
+                new WmsQcOrder
+                {
+                    QcNo = DemoCompanyProfile.ProductionWarehouse.IqcNo1, SourceType = "incoming",
+                    SourceInboundId = in1.InboundId, WarehouseId = mainWh.WarehouseId, LocationId = locQc,
+                    ProductName = DemoCompanyProfile.RequireMaterial("MAT-EY-001").Name, ProductCode = "MAT-EY-001",
+                    Quantity = 180, AcceptedQty = 0, RejectedQty = 0, Status = "pending",
+                    Inspector = DemoCompanyProfile.WarehouseCaiMingDisplayName, CreatedAt = now.AddHours(-4),
+                },
+                new WmsQcOrder
+                {
+                    QcNo = DemoCompanyProfile.ProductionWarehouse.IqcNo2, SourceType = "incoming",
+                    SourceInboundId = in2.InboundId, WarehouseId = mainWh.WarehouseId, LocationId = locQc,
+                    ProductName = DemoCompanyProfile.RequireMaterial("MAT-EY-002").Name, ProductCode = "MAT-EY-002",
+                    Quantity = 150, AcceptedQty = 0, RejectedQty = 0, Status = "pending",
+                    Inspector = DemoCompanyProfile.WarehouseCaiMingDisplayName, CreatedAt = now.AddHours(-4),
+                });
+            db.SaveChanges();
+        }
+        // 待检库存（inspect，不计齐套）。
+        EnsureInv(mainWh.WarehouseId, locQc, "MAT-EY-001", "inspect", 180);
+        EnsureInv(mainWh.WarehouseId, locQc, "MAT-EY-002", "inspect", 150);
+        db.SaveChanges();
+
+        // ── 6. 环节②：齐套发料波次 WV-CM-001（WO-EY-002 已交接快照）────────────
+        if (!db.PickWaves.Any(x => x.WaveNo == DemoCompanyProfile.ProductionWarehouse.WaveNo))
+        {
+            var wo = DemoCompanyProfile.FindProductionOrder(DemoCompanyProfile.ProductionWarehouse.ReturnWorkOrderCode)!;
+            var wave = new WmsPickWave
+            {
+                WaveNo = DemoCompanyProfile.ProductionWarehouse.WaveNo, WarehouseId = mainWh.WarehouseId,
+                MesWorkOrderId = DemoCompanyProfile.WorkOrderIdFor(wo.Code), WorkOrderCode = wo.Code,
+                SkuCode = wo.SkuCode, ProductName = "童趣系列·霹雳赛车", PlannedQty = wo.PlannedQty,
+                Status = "handed_over", FeedDocNo = DemoCompanyProfile.ProductionWarehouse.FeedDocNo,
+                CreatedBy = cm, CreatedAt = now.AddHours(-3), HandoverAt = now.AddHours(-2),
+                Remark = "配套拣选波次·交接区扫投料单逐件确认，单料量一致放行",
+            };
+            foreach (var line in DemoCompanyProfile.Manufacturing.First(m => m.SkuCode == wo.SkuCode).Lines)
+            {
+                var required = DemoCompanyProfile.MaterialRequirementFor(wo.SkuCode, line.MaterialCode, wo.PlannedQty);
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                wave.Items.Add(new WmsPickWaveItem
+                {
+                    MaterialCode = line.MaterialCode, MaterialName = mat.Name, Unit = mat.Unit,
+                    RequiredQty = required, PickedQty = required, LockedQty = 0, RemnantQty = 0,
+                    SourceLocationId = storageByMaterial.GetValueOrDefault(line.MaterialCode), ScannedAt = now.AddHours(-2),
+                });
+            }
+            db.PickWaves.Add(wave);
+            db.SaveChanges();
+        }
+        // 车间接收位 LS-IN：WO-EY-002 超耗未退的 5.3 辆白胚仍在制待查（in_production，不计齐套）。
+        EnsureInv(lineWh.WarehouseId, locLsIn, "MAT-EY-004", "in_production", 5.3m);
+        db.SaveChanges();
+
+        // ── 7. 环节④：退料 RT-CM-001（超耗待原因）+ 余料赋码 + 待退料区库存 ────
+        if (!db.MaterialReturns.Any(x => x.ReturnNo == DemoCompanyProfile.ProductionWarehouse.ReturnNo))
+        {
+            var wo = DemoCompanyProfile.FindProductionOrder(DemoCompanyProfile.ProductionWarehouse.ReturnWorkOrderCode)!;
+            var completed = DemoCompanyProfile.ProductionWarehouse.ReturnCompletedQty;
+            var ret = new WmsMaterialReturn
+            {
+                ReturnNo = DemoCompanyProfile.ProductionWarehouse.ReturnNo, WarehouseId = mainWh.WarehouseId,
+                MesWorkOrderId = DemoCompanyProfile.WorkOrderIdFor(wo.Code), WorkOrderCode = wo.Code,
+                Workshop = wo.Workshop, CompletedQty = completed, Status = "receiving",
+                CreatedBy = cm, CreatedAt = now.AddHours(-1),
+                Remark = "WO-EY-002 完工 90 辆退料·MAT-EY-004 超耗待车间说明原因",
+            };
+            foreach (var line in DemoCompanyProfile.Manufacturing.First(m => m.SkuCode == wo.SkuCode).Lines)
+            {
+                var issued = DemoCompanyProfile.MaterialRequirementFor(wo.SkuCode, line.MaterialCode, wo.PlannedQty);
+                var consumed = DemoCompanyProfile.MaterialRequirementFor(wo.SkuCode, line.MaterialCode, completed);
+                var expected = Math.Max(0, issued - consumed);
+                var mat = DemoCompanyProfile.RequireMaterial(line.MaterialCode);
+                // 演示实退：MAT-EY-004 只退 5（超耗 5.3）；MAT-EY-005 退 10.2（其中余料 2）；MAT-EY-006 退 10.1。
+                var returned = line.MaterialCode == "MAT-EY-004" ? 5m : expected;
+                var remnantQty = line.MaterialCode == "MAT-EY-005" ? 2m : 0m;
+                var diff = returned - expected;
+                ret.Items.Add(new WmsMaterialReturnItem
+                {
+                    MaterialCode = line.MaterialCode, MaterialName = mat.Name, Unit = mat.Unit,
+                    IssuedQty = issued, ConsumedQty = consumed, ExpectedRemnantQty = expected,
+                    ReturnedQty = returned, DiffQty = diff, OverConsumption = diff < 0,
+                    OverConsumptionReason = null, RemnantQty = remnantQty,
+                    RemnantCode = remnantQty > 0 ? DemoCompanyProfile.ProductionWarehouse.RemnantCode : null,
+                    ReceivedAt = now.AddMinutes(-40),
+                });
+            }
+            db.MaterialReturns.Add(ret);
+            db.SaveChanges();
+        }
+        // 余料台账：MAT-EY-005 边角余料 2 套已赋码入专属货位（独立台账，不占可用库存）。
+        if (!db.Remnants.Any(x => x.RemnantCode == DemoCompanyProfile.ProductionWarehouse.RemnantCode))
+        {
+            var mat = DemoCompanyProfile.RequireMaterial("MAT-EY-005");
+            db.Remnants.Add(new WmsRemnant
+            {
+                RemnantCode = DemoCompanyProfile.ProductionWarehouse.RemnantCode, MaterialCode = "MAT-EY-005",
+                MaterialName = mat.Name, Spec = "吸塑裁切余料·可再利用", Unit = mat.Unit,
+                Quantity = 2, ReservedQty = 0, WarehouseId = mainWh.WarehouseId, LocationId = locRemnant,
+                SourceReturnNo = DemoCompanyProfile.ProductionWarehouse.ReturnNo, Status = "in_stock",
+                CreatedAt = now.AddMinutes(-30), UpdatedAt = now.AddMinutes(-30),
+            });
+            db.SaveChanges();
+        }
+        // 待退料区 return 态库存（实物快照，不计齐套）：MAT-EY-004=5 / MAT-EY-005=8.2 / MAT-EY-006=10.1。
+        EnsureInv(mainWh.WarehouseId, locReturn, "MAT-EY-004", "return", 5m);
+        EnsureInv(mainWh.WarehouseId, locReturn, "MAT-EY-005", "return", 8.2m);
+        EnsureInv(mainWh.WarehouseId, locReturn, "MAT-EY-006", "return", 10.1m);
+        db.SaveChanges();
+
+        // 上架任务 PT-CM-001：退料回库（MAT-EY-006 从待退料区回存储 C 位，转可用）。
+        if (!db.PutawayTasks.Any(x => x.TaskNo == DemoCompanyProfile.ProductionWarehouse.PutawayNo))
+        {
+            var mat = DemoCompanyProfile.RequireMaterial("MAT-EY-006");
+            db.PutawayTasks.Add(new WmsPutawayTask
+            {
+                TaskNo = DemoCompanyProfile.ProductionWarehouse.PutawayNo, WarehouseId = mainWh.WarehouseId,
+                SourceType = "return", SourceRefNo = DemoCompanyProfile.ProductionWarehouse.ReturnNo,
+                ProductCode = "MAT-EY-006", ProductName = mat.Name, Spec = $"{mat.Code} · {mat.Spec}", Unit = mat.Unit,
+                Quantity = 10.1m, FromLocationId = locReturn, RecommendedLocationId = locC,
+                Status = "pending", Remark = "退料回库·先扫库位码再扫物料码", CreatedAt = now.AddMinutes(-20),
+            });
+            db.SaveChanges();
+        }
+
+        // ── 8. 环节③：线边 JIT 补料工单（LS-01 低于触发线已生成）──────────────
+        if (!db.JitReplenishments.Any(x => x.JitNo == DemoCompanyProfile.ProductionWarehouse.JitNo))
+        {
+            var rule = db.LineSideRules.First(x => x.MaterialCode == "MAT-EY-001"
+                && x.LocationId == lineLocByCode[DemoCompanyProfile.ProductionWarehouse.LineStation1]);
+            db.JitReplenishments.Add(new WmsJitReplenishment
+            {
+                JitNo = DemoCompanyProfile.ProductionWarehouse.JitNo, SourceWarehouseId = mainWh.WarehouseId,
+                TargetWarehouseId = lineWh.WarehouseId, TargetLocationId = rule.LocationId,
+                MaterialCode = "MAT-EY-001", MaterialName = rule.MaterialName, Unit = rule.Unit,
+                Quantity = rule.MaxQty - 30m, TriggerType = "min_max", TriggerRefNo = $"RULE-{rule.RuleId}",
+                Status = "pending", CreatedAt = now.AddMinutes(-15),
+                Remark = "线边存量 30 低于触发线 50，补至 200",
+            });
+            db.SaveChanges();
+        }
+
+        // ── 9. 环节⑤：ABC 循环盘点（昨日已闭环 + 今日差异待确认）+ 调整单 ──────
+        // 昨日调整单 ADJ-CM-000（已应用快照；为保护齐套与幂等，种子不实际扣减主仓可用）。
+        if (!db.StockAdjusts.Any(x => x.AdjustNo == DemoCompanyProfile.ProductionWarehouse.AdjustNoHistory))
+        {
+            var adj = new WmsStockAdjust
+            {
+                AdjustNo = DemoCompanyProfile.ProductionWarehouse.AdjustNoHistory, WarehouseId = mainWh.WarehouseId,
+                SourceType = "cycle_count", SourceRefNo = DemoCompanyProfile.ProductionWarehouse.CountNoHistory,
+                Status = "applied", CreatedBy = cm, CreatedAt = now.AddDays(-1), AppliedBy = cm, AppliedAt = now.AddDays(-1),
+                Remark = "昨日 A 类盘点差异调整（MAT-EY-004 漏出库 -1）",
+                Items =
+                [
+                    new() { LocationId = locA, ProductCode = "MAT-EY-004", ProductName = DemoCompanyProfile.RequireMaterial("MAT-EY-004").Name, Unit = "辆", DiffQty = -1, Reason = "missed_outbound", RefDocNo = "OUT-LS-001" },
+                ],
+            };
+            db.StockAdjusts.Add(adj);
+            db.SaveChanges();
+        }
+        var adjHistory = db.StockAdjusts.First(x => x.AdjustNo == DemoCompanyProfile.ProductionWarehouse.AdjustNoHistory);
+
+        // A 类库位上的物料（循环盘点对象）。
+        var aClassMaterials = new[] { "MAT-EY-001", "MAT-EY-004", "MAT-EY-007" };
+        void SeedCount(string countNo, DateTime due, string status, decimal diffMat004, string? reason, long? adjustId, DateTime createdAt)
+        {
+            if (db.CycleCounts.Any(x => x.CountNo == countNo)) return;
+            var count = new WmsCycleCount
+            {
+                CountNo = countNo, WarehouseId = mainWh.WarehouseId, AbcClass = "A",
+                FrequencyDays = DemoCompanyProfile.ProductionWarehouse.CycleFrequencyDays("A"),
+                DueDate = due, Status = status, CreatedBy = cm, CreatedAt = createdAt,
+                ClosedAt = status == "closed" ? createdAt.AddHours(2) : null,
+                Remark = "A 类快动品每日循环盘点",
+            };
+            foreach (var code in aClassMaterials)
+            {
+                var book = DemoCompanyProfile.TotalMaterialPurchased(code);
+                var diff = code == "MAT-EY-004" ? diffMat004 : 0m;
+                var mat = DemoCompanyProfile.RequireMaterial(code);
+                count.Items.Add(new WmsCycleCountItem
+                {
+                    LocationId = locA, LocationCode = DemoCompanyProfile.ProductionWarehouse.StorageA,
+                    ProductCode = code, ProductName = mat.Name, Unit = mat.Unit,
+                    BookQty = book, ActualQty = book + diff, DiffQty = diff,
+                    DiffReason = diff != 0 ? reason : null,
+                    RefDocNo = diff != 0 && reason is not null ? "OUT-LS-001" : null,
+                    CountedBy = cm, CountedAt = createdAt.AddHours(1),
+                    AdjustId = diff != 0 ? adjustId : null,
+                });
+            }
+            db.CycleCounts.Add(count);
+            db.SaveChanges();
+        }
+        SeedCount(DemoCompanyProfile.ProductionWarehouse.CountNoHistory, now.AddDays(-1).Date, "closed", -1m, "missed_outbound", adjHistory.AdjustId, now.AddDays(-1));
+        SeedCount(DemoCompanyProfile.ProductionWarehouse.CountNoToday, now.Date, "diff_pending", -2m, null, null, now.AddHours(-1));
+
+        Console.WriteLine("[WmsDbSeeder] YE-35 生产仓（蔡明）种子完成：仓/库位/线边规则 + 五大环节单据快照（幂等）");
+    }
+
     private static void EnsureSchema(WmsDbContext db)
     {
         if (!db.Database.IsRelational()) return;
@@ -2814,6 +3208,215 @@ CREATE TABLE IF NOT EXISTS wms_outbound_customs_info (
     UpdatedAt TEXT NULL,
     FOREIGN KEY (OutboundId) REFERENCES wms_outbound_order(OutboundId) ON DELETE CASCADE
 );";
+                cmd.ExecuteNonQuery();
+            }
+
+            // YE-35 生产仓域（蔡明）：上架 / 拣选波次 / 线边规则 / JIT / 退料 / 余料 / 循环盘点 / 调整单
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS wms_putaway_task (
+    PutawayId INTEGER PRIMARY KEY AUTOINCREMENT,
+    TaskNo TEXT NOT NULL,
+    WarehouseId INTEGER NOT NULL,
+    SourceType TEXT NOT NULL DEFAULT 'qc',
+    SourceRefNo TEXT NULL,
+    PlmProductId INTEGER NULL,
+    ProductCode TEXT NOT NULL,
+    ProductName TEXT NOT NULL,
+    Spec TEXT NULL,
+    Unit TEXT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    FromLocationId INTEGER NULL,
+    RecommendedLocationId INTEGER NOT NULL,
+    ActualLocationId INTEGER NULL,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    OperatorId INTEGER NULL,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    CompletedAt TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_putaway_task_no ON wms_putaway_task(TaskNo);
+CREATE INDEX IF NOT EXISTS IX_wms_putaway_task_wh_status ON wms_putaway_task(WarehouseId, Status);
+CREATE TABLE IF NOT EXISTS wms_pick_wave (
+    WaveId INTEGER PRIMARY KEY AUTOINCREMENT,
+    WaveNo TEXT NOT NULL,
+    WarehouseId INTEGER NOT NULL,
+    MesWorkOrderId INTEGER NULL,
+    WorkOrderCode TEXT NOT NULL,
+    SkuCode TEXT NOT NULL,
+    ProductName TEXT NOT NULL,
+    PlannedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'released',
+    FeedDocNo TEXT NULL,
+    CreatedBy INTEGER NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    HandoverAt TEXT NULL,
+    Remark TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_pick_wave_no ON wms_pick_wave(WaveNo);
+CREATE INDEX IF NOT EXISTS IX_wms_pick_wave_wo_status ON wms_pick_wave(WorkOrderCode, Status);
+CREATE TABLE IF NOT EXISTS wms_pick_wave_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    WaveId INTEGER NOT NULL,
+    MaterialCode TEXT NOT NULL,
+    MaterialName TEXT NOT NULL,
+    Unit TEXT NULL,
+    RequiredQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    PickedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    SourceLocationId INTEGER NULL,
+    RemnantQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    RemnantId INTEGER NULL,
+    LockedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ScannedAt TEXT NULL
+);
+CREATE TABLE IF NOT EXISTS wms_line_side_rule (
+    RuleId INTEGER PRIMARY KEY AUTOINCREMENT,
+    WarehouseId INTEGER NOT NULL,
+    LocationId INTEGER NOT NULL,
+    MaterialCode TEXT NOT NULL,
+    MaterialName TEXT NOT NULL,
+    Unit TEXT NULL,
+    MinQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    MaxQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    TriggerMode TEXT NOT NULL DEFAULT 'two_bin',
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_line_side_rule_loc_mat ON wms_line_side_rule(LocationId, MaterialCode);
+CREATE TABLE IF NOT EXISTS wms_jit_replenishment (
+    JitId INTEGER PRIMARY KEY AUTOINCREMENT,
+    JitNo TEXT NOT NULL,
+    SourceWarehouseId INTEGER NOT NULL,
+    TargetWarehouseId INTEGER NOT NULL,
+    TargetLocationId INTEGER NOT NULL,
+    MaterialCode TEXT NOT NULL,
+    MaterialName TEXT NOT NULL,
+    Unit TEXT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    TriggerType TEXT NOT NULL DEFAULT 'min_max',
+    TriggerRefNo TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    OperatorId INTEGER NULL,
+    Remark TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    DeliveredAt TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_jit_replenishment_no ON wms_jit_replenishment(JitNo);
+CREATE INDEX IF NOT EXISTS IX_wms_jit_replenishment_wh_status ON wms_jit_replenishment(TargetWarehouseId, Status);
+CREATE TABLE IF NOT EXISTS wms_material_return (
+    ReturnId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ReturnNo TEXT NOT NULL,
+    WarehouseId INTEGER NOT NULL,
+    MesWorkOrderId INTEGER NULL,
+    WorkOrderCode TEXT NOT NULL,
+    Workshop TEXT NOT NULL,
+    CompletedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'requested',
+    CreatedBy INTEGER NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    ClosedAt TEXT NULL,
+    Remark TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_material_return_no ON wms_material_return(ReturnNo);
+CREATE INDEX IF NOT EXISTS IX_wms_material_return_wo_status ON wms_material_return(WorkOrderCode, Status);
+CREATE TABLE IF NOT EXISTS wms_material_return_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    ReturnId INTEGER NOT NULL,
+    MaterialCode TEXT NOT NULL,
+    MaterialName TEXT NOT NULL,
+    Unit TEXT NULL,
+    IssuedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ConsumedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ExpectedRemnantQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ReturnedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    DiffQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    OverConsumption INTEGER NOT NULL DEFAULT 0,
+    OverConsumptionReason TEXT NULL,
+    RemnantQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    RemnantCode TEXT NULL,
+    ReceivedAt TEXT NULL
+);
+CREATE TABLE IF NOT EXISTS wms_remnant (
+    RemnantId INTEGER PRIMARY KEY AUTOINCREMENT,
+    RemnantCode TEXT NOT NULL,
+    MaterialCode TEXT NOT NULL,
+    MaterialName TEXT NOT NULL,
+    Spec TEXT NULL,
+    Unit TEXT NULL,
+    Quantity DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ReservedQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    WarehouseId INTEGER NOT NULL,
+    LocationId INTEGER NOT NULL,
+    SourceReturnNo TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'in_stock',
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_remnant_code ON wms_remnant(RemnantCode);
+CREATE INDEX IF NOT EXISTS IX_wms_remnant_mat_status ON wms_remnant(MaterialCode, Status);
+CREATE TABLE IF NOT EXISTS wms_cycle_count (
+    CountId INTEGER PRIMARY KEY AUTOINCREMENT,
+    CountNo TEXT NOT NULL,
+    WarehouseId INTEGER NOT NULL,
+    AbcClass TEXT NOT NULL DEFAULT 'A',
+    FrequencyDays INTEGER NOT NULL DEFAULT 1,
+    DueDate TEXT NOT NULL,
+    Status TEXT NOT NULL DEFAULT 'open',
+    CreatedBy INTEGER NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    ClosedAt TEXT NULL,
+    Remark TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_cycle_count_no ON wms_cycle_count(CountNo);
+CREATE INDEX IF NOT EXISTS IX_wms_cycle_count_wh_status_due ON wms_cycle_count(WarehouseId, Status, DueDate);
+CREATE TABLE IF NOT EXISTS wms_cycle_count_item (
+    ItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    CountId INTEGER NOT NULL,
+    LocationId INTEGER NOT NULL,
+    LocationCode TEXT NOT NULL,
+    PlmProductId INTEGER NULL,
+    ProductCode TEXT NULL,
+    ProductName TEXT NOT NULL,
+    Unit TEXT NULL,
+    BookQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    ActualQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    DiffQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    DiffReason TEXT NULL,
+    RefDocNo TEXT NULL,
+    CountedBy INTEGER NULL,
+    CountedAt TEXT NULL,
+    AdjustId INTEGER NULL
+);
+CREATE TABLE IF NOT EXISTS wms_stock_adjust (
+    AdjustId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AdjustNo TEXT NOT NULL,
+    WarehouseId INTEGER NOT NULL,
+    SourceType TEXT NOT NULL DEFAULT 'cycle_count',
+    SourceRefNo TEXT NULL,
+    Status TEXT NOT NULL DEFAULT 'pending',
+    CreatedBy INTEGER NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    AppliedBy INTEGER NULL,
+    AppliedAt TEXT NULL,
+    Remark TEXT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_wms_stock_adjust_no ON wms_stock_adjust(AdjustNo);
+CREATE INDEX IF NOT EXISTS IX_wms_stock_adjust_wh_status ON wms_stock_adjust(WarehouseId, Status);
+CREATE TABLE IF NOT EXISTS wms_stock_adjust_item (
+    AdjustItemId INTEGER PRIMARY KEY AUTOINCREMENT,
+    AdjustId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    PlmProductId INTEGER NULL,
+    ProductCode TEXT NULL,
+    ProductName TEXT NOT NULL,
+    Unit TEXT NULL,
+    DiffQty DECIMAL(18,4) NOT NULL DEFAULT 0,
+    Reason TEXT NULL,
+    RefDocNo TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_wms_location_wh_code ON wms_location(WarehouseId, LocationCode);";
                 cmd.ExecuteNonQuery();
             }
 

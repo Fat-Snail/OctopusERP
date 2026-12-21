@@ -236,7 +236,91 @@ public static class BusinessMenuSeeder
         }
 
         EnsureIncrementalMenus(context);
+        EnsureProductionWarehouseMenus(context);
         EnsureHrmPagePermissions(context);
+    }
+
+    /// <summary>
+    /// YE-35 生产仓（蔡明）菜单增量：新建「生产仓」分组（20111），登记看板 + 五大环节作业页
+    /// （21101-21106）与写权限按钮 wms:production:manage（22101）。按 SystemCode+Path 判重，幂等；
+    /// admin 自动授权，仓库主管角色由 DbSeeder.SeedYiYouAccounts 按岗位白名单授权。
+    /// 与既有 WMS 菜单（21001-21037 / 按钮 22001+）ID 段隔离，不冲突。
+    /// </summary>
+    private static void EnsureProductionWarehouseMenus(ApplicationDbContext context)
+    {
+        const long rootId = 20000;
+        if (!context.Menus.Any(m => m.MenuId == rootId)) return; // WMS 根节点未落地，等下次完整种子
+        var admin = context.Roles.FirstOrDefault(r => r.RoleKey == "admin");
+        var added = new List<Menu>();
+
+        // 分组「生产仓」（20111）：不存在则新建（支持新建分组）。
+        var group = context.Menus.FirstOrDefault(m => m.SystemCode == "wms"
+            && m.ParentId == rootId && m.MenuType == "M" && m.MenuName == "生产仓");
+        if (group is null)
+        {
+            var gid = context.Menus.Any(m => m.MenuId == 20111) ? 0 : 20111;
+            group = new Menu
+            {
+                MenuId = gid, ParentId = rootId, SystemCode = "wms", MenuName = "生产仓",
+                MenuType = "M", Path = "", OrderNum = 11, Status = 1, Visible = true,
+            };
+            context.Menus.Add(group);
+            context.SaveChanges();
+            added.Add(group);
+        }
+
+        var pages = new (long MenuId, string Name, string Path)[]
+        {
+            (21101, "生产仓看板", "/production-board"),
+            (21102, "上架作业", "/putaway"),
+            (21103, "齐套发料", "/production-picking"),
+            (21104, "线边补料", "/line-side"),
+            (21105, "退料与余料", "/material-return"),
+            (21106, "循环盘点", "/cycle-count"),
+        };
+        long boardMenuId = 0;
+        foreach (var (menuId, name, path) in pages)
+        {
+            var existing = context.Menus.FirstOrDefault(m => m.SystemCode == "wms" && m.Path == path);
+            if (existing is not null)
+            {
+                if (path == "/production-board") boardMenuId = existing.MenuId;
+                continue;
+            }
+            var id = context.Menus.Any(m => m.MenuId == menuId) ? 0 : menuId;
+            var menu = new Menu
+            {
+                MenuId = id, ParentId = group.MenuId, SystemCode = "wms", MenuName = name,
+                MenuType = "C", Path = path, OrderNum = 99, Status = 1, Visible = true,
+            };
+            context.Menus.Add(menu);
+            context.SaveChanges();
+            added.Add(menu);
+            if (path == "/production-board") boardMenuId = menu.MenuId;
+        }
+
+        // 写权限按钮 wms:production:manage（22101），挂在生产仓看板下。
+        const string perm = "wms:production:manage";
+        if (!context.Menus.Any(m => m.SystemCode == "wms" && m.Permission == perm))
+        {
+            var id = context.Menus.Any(m => m.MenuId == 22101) ? 0 : 22101;
+            var button = new Menu
+            {
+                MenuId = id, ParentId = boardMenuId, SystemCode = "wms", MenuName = perm,
+                MenuType = "F", Path = "", Permission = perm, OrderNum = 0, Status = 1, Visible = false,
+            };
+            context.Menus.Add(button);
+            context.SaveChanges();
+            added.Add(button);
+        }
+
+        if (admin is not null)
+        {
+            foreach (var m in added)
+                if (!context.RoleMenus.Any(rm => rm.RoleId == admin.RoleId && rm.MenuId == m.MenuId))
+                    context.RoleMenus.Add(new RoleMenu { RoleId = admin.RoleId, MenuId = m.MenuId });
+            context.SaveChanges();
+        }
     }
 
     /// <summary>

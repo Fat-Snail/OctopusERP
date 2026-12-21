@@ -189,6 +189,44 @@ public static class DbSeeder
             EnsureRoleMenu(context, mcRole.RoleId, page.MenuId);
 
         context.SaveChanges();
+
+        // ── YE-35：仓库主管蔡明(513)，登录 WMS 见「生产仓看板」，五大环节作业 ──
+        var warehouseRole = EnsureDemoRole(context, DemoCompanyProfile.YiYouWarehouseRoleId,
+            DemoCompanyProfile.YiYouWarehouseRoleKey, "易尤仓库主管", "4", now);
+        var caiMing = EnsureDemoUser(context, DemoCompanyProfile.WarehouseCaiMingUserId,
+            DemoCompanyProfile.WarehouseCaiMingUserName, DemoCompanyProfile.WarehouseCaiMingDisplayName,
+            "caiming@octopus.com", "13800000513", "易尤集团仓库主管（演示，生产仓看板）", now);
+        EnsureUserDept(context, caiMing.UserId, DemoCompanyProfile.SupplyChainDeptId, null, isPrimary: true);
+        EnsureUserRole(context, caiMing.UserId, warehouseRole.RoleId);
+
+        // 岗位最小授权：生产仓看板 + 五大环节作业页 + 只读库存/流水参考页；写权限码 wms:production:manage。
+        // 先清掉可能误授的整系统 WMS 页面，再按白名单增量补权（存量库纠偏）。
+        var wmsNonDirectoryIds = context.Menus
+            .Where(m => m.SystemCode == "wms" && m.MenuType != "M")
+            .Select(m => m.MenuId).ToList();
+        context.RoleMenus.RemoveRange(context.RoleMenus.Where(rm =>
+            rm.RoleId == warehouseRole.RoleId && wmsNonDirectoryIds.Contains(rm.MenuId)));
+        context.SaveChanges();
+
+        var warehousePaths = new HashSet<string>
+        {
+            "/production-board", "/putaway", "/production-picking", "/line-side",
+            "/material-return", "/cycle-count",
+            "/home", "/inventory", "/stock-ledger",
+        };
+        EnsureRoleMenu(context, warehouseRole.RoleId, 1);  // 工作台入口
+        EnsureRoleMenu(context, warehouseRole.RoleId, 10); // 工作台首页
+        var wmsPages = context.Menus
+            .Where(m => m.SystemCode == "wms" && m.MenuType == "C" && warehousePaths.Contains(m.Path))
+            .Select(m => m.MenuId).ToList();
+        foreach (var menuId in wmsPages) EnsureRoleMenu(context, warehouseRole.RoleId, menuId);
+        // 写权限按钮（wms:production:manage）：授给仓库主管，驱动上架/发料/补料/退料/盘点写操作。
+        var productionButtons = context.Menus
+            .Where(m => m.SystemCode == "wms" && m.MenuType == "F" && m.Permission == "wms:production:manage")
+            .Select(m => m.MenuId).ToList();
+        foreach (var menuId in productionButtons) EnsureRoleMenu(context, warehouseRole.RoleId, menuId);
+
+        context.SaveChanges();
     }
 
     private static User EnsureDemoUser(ApplicationDbContext context, long preferredId,
