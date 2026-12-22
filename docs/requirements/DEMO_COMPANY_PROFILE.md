@@ -397,6 +397,23 @@
 
 **库存流水口径**：所有增减经 `StockLedgerService.AdjustAsync` 留痕（wms_bonded_ledger），refType 分别为 `PUTAWAY`/`PROD_ISSUE`/`JIT_REPLEN`/`MAT_RETURN`/`STOCK_ADJUST`。
 
+### 8.12 OA 办公联动（2026-12-22 补，YE-36）
+
+易尤案例人员在 OA 系统的落点，由 `OaDbSeeder.SeedYiYouOaCases` 幂等补种（重启 OA 服务生效），**不碰既有章鱼科技(1)/海星科技(9)演示数据**。
+
+| 数据 | 内容 |
+|---|---|
+| 组织树 | 复用 `DemoCompanyProfile.Departments` 500-507（易尤集团/易潮玩/研发/电商/供应链/渠道），OA `oa_dept` 与 UMC 部门 ID 对齐 |
+| 同步用户 | `yiyi_admin`(510)→`yiyi_oa_admin`（全量权限）；`limei`(511)/`huangjianwei`(512)/`caiming`(513)→`yiyi_oa_user`（日常权限）；李四(3) 沿用既有 `oa_user` 角色，仅追加渠道经销部(507) 岗位 |
+| 角色隔离 | 易尤人员用**专属 OA 角色**而非 `oa_admin`/`oa_user`，避免 `RoleStrategy`/`DeptLeaderStrategy` 按旧角色解析审批人时混入易尤人员（既有会签票数契约：oa_user 仅张三+李四）；`wf_definition` 仍为 4 个 |
+| 员工花名册 | 5 条在职档案（含李四），Status=active，UmcUserId 关联同步用户 |
+| 审批案例 | 李梅盲盒三家比价定标（RFQ-20261220-001）、黄建伟模具摊销报销、蔡明生产仓盘点补卡（CC-CM-001）；旧审批中心按 Title 判重 + 图流程引擎按 BusinessKey（`yiyi:*`）判重 |
+| 公告 | 三条（生产仓作业规范 / 盲盒定标通报 / 超耗与连续差异闭环要求），Source=yiyi，NoticeId 自增避开测试引用的 3/4 |
+| 考勤 | 固定日期 2026-12-17/18/21 工作日（与 YE-34/35 时间线一致），按 (UmcUserId, Date) 唯一索引判重；蔡明走早班(2) |
+| 会议 | 易潮玩潮玩展厅 / 供应链调度室两间会议室 + 盲盒定标评审会 / 生产仓日终复盘会两场预订 |
+
+**幂等与存量纠偏**：所有写入按业务键（DeptId / UserName / (UmcUserId,DeptId) / Title / BusinessKey / (UmcUserId,Date) / 会议室 Name）判重，重复启动不产生重复数据；开发库若被测试残留误占 511-513 的 UmcUserId，种子先将其让位为负值再落真实账号（不改残留业务数据）。
+
 ---
 
 ## 9. 落地顺序与验收
@@ -419,3 +436,4 @@
 - WMS 完工入库：3 张 `IN-PRD-EY-*`，`MesWorkOrderId` 反查得到对应工单。
 - WMS 销售出库：`OUT-LS-001/002/003` 待出库，`OmsOrderId` 反查到对应订单。
 - WMS 生产仓（YE-35，重启 WMS + UMC 生效）：蔡明(`caiming`/Admin@123)登录 WMS 见「生产仓」菜单组——`/production-board` 看板一屏五步待办/齐套绿灯/线边水位/超耗/盘点差异/连续差异预警；`/putaway` 扫错库位报警拦截、扫对转可用；`/production-picking` 齐套看板 + 波次释放/扫码/交接（漏扫不放行）；`/line-side` JIT-CM-001 配送（主库扣线边增）；`/material-return` RT-CM-001 超耗必填原因闭环 + 余料台账 RM-EY-000001；`/cycle-count` CC-CM-001 差异确认生成调整单过账闭环。
+- OA 办公联动（YE-36，重启 OA 生效）：OA 通讯录部门树见三家公司（章鱼科技/海星科技/**易尤集团**），易尤集团下有易潮玩→研发/电商(国内+海外)/供应链/渠道；同步用户列表见 `yiyi_admin`/`limei`/`huangjianwei`/`caiming` 与李四岗位归属；花名册 5 条在职档案；三条公告（生产仓作业规范/盲盒定标/超耗闭环）；审批待办含盲盒定标、模具摊销、盘点补卡；考勤近三工作日、两间易尤会议室与两场案例会议。

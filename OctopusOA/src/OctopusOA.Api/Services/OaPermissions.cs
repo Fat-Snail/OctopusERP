@@ -58,6 +58,14 @@ public static class OaPermissions
             // 管理员：全量
             ["oa_admin"] = [All],
 
+            // 易尤集团 OA 管理员：与章鱼科技 oa_admin 隔离，避免 RoleStrategy/DeptLeaderStrategy
+            // 按 oa_admin 解析审批人时把易尤管理员混进既有演示流程的审批链。
+            ["yiyi_oa_admin"] = [All],
+
+            // 易尤集团普通员工：与章鱼科技 oa_user 隔离，避免按 oa_user 会签时
+            // 把易尤人员算进既有演示流程的审批票（既有测试契约：oa_user 仅张三+李四）。
+            ["yiyi_oa_user"] = [RequestUse, AttendanceCheck, MeetingBook],
+
             // 部门主管：日常 + 下属入职确认 + 花名册查看（不含模板/流程/角色等系统配置）
             ["oa_manager"] = [RequestUse, AttendanceCheck, MeetingBook, EmployeeReview, EmployeeRead, AttendanceStats],
 

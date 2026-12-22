@@ -11,7 +11,7 @@ namespace OctopusOA.Api.Tests;
 /// 通讯录测试
 ///
 /// 种子数据：
-///   部门：章鱼科技(1)/海星科技(9) 两家公司，共 11 个部门
+///   部门：章鱼科技(1)/海星科技(9)/易尤集团(500) 三家公司，其中前两家共 11 个部门
 ///   用户-部门：
 ///     admin(1)     → 总裁办(2)
 ///     zhangsan(2)  → A公司技术部(3) + B公司技术部(10) [兼职]
@@ -36,14 +36,14 @@ public class ContactFlowTests : IClassFixture<OATestFactory>
     // ═══ 部门树 ═══
 
     [Fact]
-    public async Task GetDeptTree_ReturnsTwoCompanies()
+    public async Task GetDeptTree_ReturnsThreeCompanies()
     {
         var resp = await _client.GetAsync("/api/contact/dept/tree");
         var json = JsonSerializer.Deserialize<JsonElement>(await resp.Content.ReadAsStringAsync());
 
         json.GetProperty("code").GetInt32().Should().Be(200);
         var data = json.GetProperty("data");
-        data.GetArrayLength().Should().Be(2, "章鱼科技 + 海星科技 两家公司");
+        data.GetArrayLength().Should().Be(3, "章鱼科技 + 海星科技 + 易尤集团(500) 三家公司");
     }
 
     [Fact]

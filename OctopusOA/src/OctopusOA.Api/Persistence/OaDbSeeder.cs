@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using OctopusCommon.Seeding;
 using OctopusOA.Api.Workflow;
 
 namespace OctopusOA.Api.Persistence;
@@ -36,6 +37,10 @@ public static class OaDbSeeder
         // 审批中心：示例审批数据（待办/已通过/已驳回，幂等）
         try { SeedFlowDemoData(db); }
         catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedFlowDemoData 失败(已跳过): {ex.Message}"); }
+
+        // 易尤集团/易潮玩 OA 案例（YE-34/35 角色与业务联动，幂等，不碰既有章鱼科技数据）
+        try { SeedYiYouOaCases(db); }
+        catch (Exception ex) { Console.WriteLine($"[OaDbSeeder] SeedYiYouOaCases 失败(已跳过): {ex.Message}"); }
     }
 
     // ── Schema 自愈：补齐缺失的表与列 ─────────────────────────────
@@ -735,5 +740,263 @@ public static class OaDbSeeder
                 Attendees = "[3,1]", Status = "confirmed", CreateTime = now,
             },
         };
+    }
+
+    // ── 易尤集团 / 易潮玩 OA 案例（统一契约 DemoCompanyProfile，幂等）─────────
+    /// <summary>
+    /// 把 REQUIREMENTS_YIYOU_SIMULATION.md 的易尤案例人员与业务落到 OA：
+    /// 组织树(500+)、510-513 与李四同步用户/岗位/员工档案、对应 YE-34/35 的审批/公告/考勤/会议。
+    /// 与既有「章鱼科技/海星科技」数据隔离；不新增 wf_definition（保持既有 4 个流程定义不变），
+    /// 不修改既有 NoticeId=1..4 与示例审批；所有写入按业务键判重。
+    /// </summary>
+    private static void SeedYiYouOaCases(OaDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var adminId = DemoCompanyProfile.YiYouAdminUserId;
+        var buyerId = DemoCompanyProfile.BuyerLiMeiUserId;
+        var mcId = DemoCompanyProfile.McHuangJianweiUserId;
+        var whId = DemoCompanyProfile.WarehouseCaiMingUserId;
+        var liSiId = DemoCompanyProfile.SalesRepLiSiUserId;
+        var supplyChain = DemoCompanyProfile.SupplyChainDeptId;
+
+        // 1) 组织树：与 UMC DemoCompanyProfile.Departments 完全对齐
+        foreach (var (id, parent, name, order) in DemoCompanyProfile.Departments)
+        {
+            if (db.OaDepts.Any(d => d.DeptId == id)) continue;
+            db.OaDepts.Add(new OaDept
+            {
+                DeptId = id, ParentId = parent, DeptName = name,
+                OrderNum = order, Status = 1, LastSyncAt = now,
+            });
+        }
+        db.SaveChanges();
+
+        // 2) 同步用户：按 UserName 判重。开发库可能残留测试账号误占 511/512/513 的 UmcUserId，
+        //    先将其 UmcUserId 让位为负值（不改其业务数据），再落真正的易尤账号。
+        void EnsureSyncUser(long uid, string userName, string nickName, string email, string phone, string oaRole)
+        {
+            var squatter = db.SyncUsers.FirstOrDefault(u => u.UmcUserId == uid && u.UserName != userName);
+            if (squatter is not null) squatter.UmcUserId = -(1000 + squatter.Id);
+
+            var user = db.SyncUsers.FirstOrDefault(u => u.UserName == userName);
+            if (user is null)
+            {
+                user = new SyncUser
+                {
+                    UmcUserId = uid, UserName = userName, NickName = nickName,
+                    Email = email, PhoneNumber = phone, Status = 1,
+                    OaRoles = new() { oaRole }, LastSyncAt = now,
+                };
+                db.SyncUsers.Add(user);
+            }
+            else
+            {
+                user.UmcUserId = uid;
+                user.NickName = nickName;
+                user.Email = email;
+                user.PhoneNumber = phone;
+                user.Status = 1;
+                if (!user.OaRoles.Contains(oaRole)) user.OaRoles.Add(oaRole);
+                user.LastSyncAt = now;
+            }
+        }
+        // 易尤管理员用专属角色 yiyi_oa_admin（全量权限），不复用 oa_admin：
+        // 既有审批策略 RoleStrategy/DeptLeaderStrategy 按 oa_admin 找审批人，复用会污染既有流程。
+        EnsureSyncUser(adminId, DemoCompanyProfile.YiYouAdminUserName, DemoCompanyProfile.YiYouAdminDisplayName,
+            "yiyi_admin@octopus.com", "13800000510", "yiyi_oa_admin");
+        EnsureSyncUser(buyerId, DemoCompanyProfile.BuyerLiMeiUserName, DemoCompanyProfile.BuyerLiMeiDisplayName,
+            "limei@octopus.com", "13800000511", "yiyi_oa_user");
+        EnsureSyncUser(mcId, DemoCompanyProfile.McHuangJianweiUserName, DemoCompanyProfile.McHuangJianweiDisplayName,
+            "huangjianwei@octopus.com", "13800000512", "yiyi_oa_user");
+        EnsureSyncUser(whId, DemoCompanyProfile.WarehouseCaiMingUserName, DemoCompanyProfile.WarehouseCaiMingDisplayName,
+            "caiming@octopus.com", "13800000513", "yiyi_oa_user");
+        // 李四(3) 已是既有同步用户，不重建，仅补易尤岗位归属
+        db.SaveChanges();
+
+        // 3) 岗位归属：(UmcUserId, DeptId) 主键判重；李四既有 DeptId=3 主关联不动，追加渠道经销部
+        void EnsureUserDept(long uid, long deptId, string post, bool primary)
+        {
+            if (db.OaUserDepts.Any(x => x.UmcUserId == uid && x.DeptId == deptId)) return;
+            db.OaUserDepts.Add(new OaUserDept
+            {
+                UmcUserId = uid, DeptId = deptId, PostName = post, IsPrimary = primary,
+            });
+        }
+        EnsureUserDept(adminId, 500, "集团管理员", true);
+        EnsureUserDept(buyerId, supplyChain, "采购员", true);
+        EnsureUserDept(mcId, supplyChain, "物控 MC", true);
+        EnsureUserDept(whId, supplyChain, "仓库主管", true);
+        EnsureUserDept(liSiId, 507, "业务员", false);
+        db.SaveChanges();
+
+        // 4) 员工花名册（在职）：按 UmcUserId 判重
+        void EnsureEmployee(long uid, string name, string phone, string email, string position, long deptId, string deptName)
+        {
+            if (db.Employees.Any(e => e.UmcUserId == uid)) return;
+            db.Employees.Add(new Employee
+            {
+                Status = "active", Name = name, Phone = phone, Email = email,
+                ApplyPosition = position, ApplyDeptId = deptId, ApplyDeptName = deptName,
+                H5Token = $"yiyi_h5_{uid}", CreatedBy = adminId,
+                CreateTime = now, UpdateTime = now, UmcUserId = uid,
+            });
+        }
+        EnsureEmployee(adminId, DemoCompanyProfile.YiYouAdminDisplayName, "13800000510", "yiyi_admin@octopus.com", "集团管理员", 500, "易尤集团");
+        EnsureEmployee(buyerId, DemoCompanyProfile.BuyerLiMeiDisplayName, "13800000511", "limei@octopus.com", "采购员", supplyChain, "供应链部");
+        EnsureEmployee(mcId, DemoCompanyProfile.McHuangJianweiDisplayName, "13800000512", "huangjianwei@octopus.com", "物控 MC", supplyChain, "供应链部");
+        EnsureEmployee(whId, DemoCompanyProfile.WarehouseCaiMingDisplayName, "13800000513", "caiming@octopus.com", "仓库主管", supplyChain, "供应链部");
+        EnsureEmployee(liSiId, DemoCompanyProfile.SalesRepLiSiName, "13800000003", "lisi@octopus.com", "业务员", 507, "渠道经销部");
+        db.SaveChanges();
+
+        // 5) 考勤班次：仓库主管走早班(2)，其余标准班(1)
+        foreach (var (uid, shiftId) in new[] { (adminId, 1L), (buyerId, 1L), (mcId, 1L), (whId, 2L) })
+        {
+            if (db.UserShifts.Any(s => s.UmcUserId == uid)) continue;
+            db.UserShifts.Add(new OaUserShift { UmcUserId = uid, ShiftId = shiftId });
+        }
+        // 固定日期段案例考勤（2026-12-17 ~ 12-21 工作日），与 YE-34/35 时间线一致，严格幂等
+        var caseDates = new[] { "2026-12-17", "2026-12-18", "2026-12-21" };
+        foreach (var date in caseDates)
+        {
+            void EnsureAttendance(long uid, int checkInHour, int checkInMin, string inStatus, double hours)
+            {
+                if (db.Attendances.Any(a => a.UmcUserId == uid && a.Date == date)) return;
+                var d = DateOnly.Parse(date).ToDateTime(TimeOnly.MinValue);
+                db.Attendances.Add(new OaAttendance
+                {
+                    UmcUserId = uid, Date = date,
+                    CheckInTime = d.AddHours(checkInHour).AddMinutes(checkInMin).AddHours(-8),
+                    CheckOutTime = d.AddHours(checkInHour + hours).AddHours(-8),
+                    CheckInStatus = inStatus, CheckOutStatus = "normal", WorkHours = hours,
+                    CheckInIp = "10.20.30.41", CheckOutIp = "10.20.30.41",
+                });
+            }
+            EnsureAttendance(adminId, 8, 50, "normal", 9.2);
+            EnsureAttendance(buyerId, 8, 55, "normal", 9.2);
+            EnsureAttendance(mcId, 9, 2, "normal", 9.2);
+            EnsureAttendance(whId, 6, 55, "normal", 9.5); // 仓库主管早班，07:00 到岗核对 ASN
+        }
+        db.SaveChanges();
+
+        // 6) OA 审批（旧审批中心，按 Title 判重）：对应 YE-34 采购定标 / YE-35 生产仓加班补卡
+        void EnsureApproval(string title, long templateId, long applicantId, string applicantName,
+            int currentNodeOrder, string status, string formData)
+        {
+            if (db.Approvals.Any(a => a.Title == title)) return;
+            db.Approvals.Add(new Approval
+            {
+                TemplateId = templateId, Title = title,
+                ApplicantId = applicantId, ApplicantName = applicantName,
+                CurrentNodeOrder = currentNodeOrder, Status = status,
+                FormData = formData, CreateTime = now.AddDays(-1), UpdateTime = now,
+            });
+        }
+        EnsureApproval("李梅的采购审批 — 生肖系列盲盒三家比价定标（RFQ-20261220-001）",
+            52, buyerId, DemoCompanyProfile.BuyerLiMeiDisplayName, 1, "pending",
+            """{"supplier":"SUP-EY-007","quoteA":14.2,"quoteB":14.0,"quoteC":15.0,"firstBatchQty":5000,"annualQty":30000,"moldOwnership":"company","note":"B 厂模具费高需核实寿命；C 厂模具摊销低，返单量大长期成本可能反超"}""");
+        EnsureApproval("蔡明的补卡审批 — 生产仓日终盘点加班漏打卡（CC-CM-001）",
+            3, whId, DemoCompanyProfile.WarehouseCaiMingDisplayName, 1, "pending",
+            """{"fixDate":"2026-12-21","fixType":"checkOut","fixTime":"19:35","reason":"日终 A 类循环盘点差异确认与调整单过账，离岗时漏打卡"}""");
+        db.SaveChanges();
+
+        // 7) 审批中心（图流程引擎，按 BusinessKey 判重；复用既有 4 个 wf_definition，不新增定义）
+        void EnsureFlowInstance(string definitionCode, string businessKey, string title,
+            long applicantId, string applicantName, string formData, string status, long assigneeId)
+        {
+            if (db.FlowInstances.Any(i => i.BusinessKey == businessKey)) return;
+            var def = db.FlowDefinitions.FirstOrDefault(d => d.Code == definitionCode);
+            if (def is null) return;
+            var inst = new FlowInstance
+            {
+                DefinitionId = def.Id, DefinitionVersion = 1, BusinessKey = businessKey,
+                Title = title, ApplicantId = applicantId, ApplicantName = applicantName,
+                Status = status, FormData = formData, CreateTime = now.AddDays(-1), UpdateTime = now,
+            };
+            db.FlowInstances.Add(inst);
+            db.SaveChanges();
+            if (status == "pending")
+            {
+                var exec = new FlowExecution { InstanceId = inst.Id, NodeId = "n1", Status = "active" };
+                db.FlowExecutions.Add(exec);
+                db.SaveChanges();
+                db.FlowTasks.Add(new FlowTask
+                {
+                    InstanceId = inst.Id, NodeId = "n1", ExecutionId = exec.Id,
+                    AssigneeId = assigneeId, AssigneeName = DemoCompanyProfile.YiYouAdminDisplayName,
+                    Status = "pending", CreateTime = now.AddDays(-1),
+                });
+            }
+        }
+        EnsureFlowInstance("purchase_order", "yiyi:rfq-20261220-001",
+            "生肖系列盲盒首单 5000 套采购定标（YE-34）", buyerId, DemoCompanyProfile.BuyerLiMeiDisplayName,
+            """{"supplierName":"汕头澄海玩具二厂","productName":"生肖系列盲盒公仔+包装套件","quantity":5000,"amount":70000,"rfqNo":"RFQ-20261220-001","moldOwnership":"company"}""",
+            "pending", adminId);
+        EnsureFlowInstance("expense", "yiyi:mold-amort-20261221",
+            "黄建伟的模具摊销费用报销（YE-34）", mcId, DemoCompanyProfile.McHuangJianweiDisplayName,
+            """{"expenseType":"office","amount":12000,"description":"生肖系列盲盒隐藏款模具摊销首期"}""",
+            "pending", adminId);
+        EnsureFlowInstance("attendance_fix", "yiyi:cc-cm-001",
+            "蔡明的补卡申请 — 生产仓日终盘点（YE-35）", whId, DemoCompanyProfile.WarehouseCaiMingDisplayName,
+            """{"fixDate":"2026-12-21","fixType":"checkOut","fixTime":"19:35","reason":"CC-CM-001 盘点差异确认与调整单过账"}""",
+            "pending", adminId);
+        db.SaveChanges();
+
+        // 8) 公告（按 Title 判重；NoticeId 走自增，避开测试引用的 3/4）
+        void EnsureNotice(string title, string content, string noticeType, int priority, string publisher)
+        {
+            if (db.OaNotices.Any(n => n.Title == title)) return;
+            db.OaNotices.Add(new OaNotice
+            {
+                Title = title, Content = content, NoticeType = noticeType, Priority = priority,
+                Publisher = publisher, PublishTime = now.AddDays(-1), Source = "yiyi", Status = 1,
+            });
+        }
+        EnsureNotice("【易潮玩】生产仓五大环节作业规范上线（YE-35）",
+            "仓库主管蔡明负责生产仓（WH-003 + 线边仓 WH-EY-LS）日常运作：收货上架须先扫库位码再扫物料码，差异拍照留证；齐套绿灯方可释放拣选波次，交接区扫投料单逐件确认、漏扫不放行；线边 min/max 触发 JIT 补料；退料超耗须车间说明原因，余料赋码入专属货位优先领用；ABC 循环盘点差异必选原因并当日过账闭环。生产仓看板 /production-board 可实时查看每一步。",
+            "1", 8, DemoCompanyProfile.YiYouAdminDisplayName);
+        EnsureNotice("【供应链】生肖系列盲盒询价定标结果通报（YE-34）",
+            "采购李梅联合物控黄建伟完成三家工厂比价（A=14.2 / B=14.0 / C=15.0 元/套，含模具摊销）。模具归属公司，按首单 5000 套、年度返单 3 万套签署阶梯价；后续按交期里程碑跟催与三单匹配对账。",
+            "1", 6, DemoCompanyProfile.BuyerLiMeiDisplayName);
+        EnsureNotice("【仓储】生产仓超耗与连续盘点差异闭环要求",
+            "WO-EY-002 退料 RT-CM-001 中 MAT-EY-004 超耗 −5.3 须车间补充原因方可闭环；MAT-EY-004 在 CC-CM-000 / CC-CM-001 连续两天盘点差异，请调取出入库与扫码日志定位，并当日完成调整单过账。",
+            "3", 9, DemoCompanyProfile.WarehouseCaiMingDisplayName);
+        db.SaveChanges();
+
+        // 9) 易尤会议室与案例会议预订（按 Name / Title 判重）
+        void EnsureMeetingRoom(string name, int capacity, string location, string equipment, string desc)
+        {
+            if (db.MeetingRooms.Any(r => r.Name == name)) return;
+            db.MeetingRooms.Add(new OaMeetingRoom
+            {
+                Name = name, Capacity = capacity, Location = location,
+                Equipment = equipment, Description = desc, Status = 1, CreateTime = now,
+            });
+        }
+        EnsureMeetingRoom("易潮玩潮玩展厅", 20, "易潮玩 A 座 3F", """["投影","视频会议","样品展台"]""", "新品评审与供应商定标会议");
+        EnsureMeetingRoom("供应链调度室", 10, "易潮玩 A 座 2F", """["电视","白板"]""", "生产计划、齐套与仓储异常协调");
+        db.SaveChanges();
+
+        void EnsureBooking(string title, string roomName, long uid, string userName, string desc, string attendees)
+        {
+            if (db.MeetingBookings.Any(b => b.Title == title)) return;
+            var room = db.MeetingRooms.FirstOrDefault(r => r.Name == roomName);
+            if (room is null) return;
+            var start = now.AddDays(1).AddHours(2); // 北京时间次日 10:00
+            db.MeetingBookings.Add(new OaMeetingBooking
+            {
+                RoomId = room.Id, Title = title, UmcUserId = uid, UserName = userName,
+                StartTime = start, EndTime = start.AddMinutes(90),
+                Description = desc, Attendees = attendees, Status = "confirmed", CreateTime = now,
+            });
+        }
+        EnsureBooking("生肖系列盲盒定标评审会（YE-34）", "易潮玩潮玩展厅",
+            buyerId, DemoCompanyProfile.BuyerLiMeiDisplayName, "三家比价与模具归属定标",
+            $"[{adminId},{buyerId},{mcId}]");
+        EnsureBooking("生产仓日终盘点与超耗复盘会（YE-35）", "供应链调度室",
+            whId, DemoCompanyProfile.WarehouseCaiMingDisplayName, "CC-CM-001 差异与 RT-CM-001 超耗闭环",
+            $"[{adminId},{whId},{mcId}]");
+        db.SaveChanges();
+
+        Console.WriteLine("[OaDbSeeder] YE-34/35 易尤集团 OA 案例种子完成：组织/账号/员工/审批/公告/考勤/会议（幂等）");
     }
 }
