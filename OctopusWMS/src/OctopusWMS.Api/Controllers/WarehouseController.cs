@@ -21,9 +21,9 @@ public class WarehouseController(WarehouseService svc) : ControllerBase
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? keyword, [FromQuery] string? status,
-        [FromQuery] string? warehouseType, [FromQuery] string? countryCode)
+        [FromQuery] string? warehouseType, [FromQuery] string? countryCode, [FromQuery] string? rules = null)
     {
-        var data = await svc.GetListAsync(keyword, status, warehouseType, countryCode);
+        var data = await svc.GetListAsync(keyword, status, warehouseType, countryCode, rules);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

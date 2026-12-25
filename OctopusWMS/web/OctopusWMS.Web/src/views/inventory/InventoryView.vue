@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { WMS_PAGED_FIELDS } from '@/lib/wmsFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
+import { ref, onActivated, computed, h, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   useTable,
@@ -94,6 +98,8 @@ async function runKitting() {
   }
 }
 
+const filter = useCustomFilter({ pageKey: 'wms-inventory', tabPath: '/inventory', onChanged: () => { pageNum.value = 1; void loadData() } })
+
 async function loadData() {
   loading.value = true
   loadError.value = ''
@@ -105,6 +111,7 @@ async function loadData() {
       stockType: stockTypeFilter.value || undefined,
       stockStatus: stockStatusFilter.value || undefined,
       customsStatus: customsStatusFilter.value || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -121,6 +128,13 @@ async function loadData() {
     loading.value = false
   }
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getInventoryList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+onActivated(loadData)
 
 function search() { pageNum.value = 1; loadData() }
 function reset() { keyword.value = ''; stockTypeFilter.value = ''; stockStatusFilter.value = ''; customsStatusFilter.value = ''; pageNum.value = 1; loadData() }
@@ -249,6 +263,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     <PageHeader title="库存查询" :sub="`共 ${total} 条库存记录`" />
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="WMS_PAGED_FIELDS.inventory" :count-matches="countMatches" />
       <!-- Search bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">

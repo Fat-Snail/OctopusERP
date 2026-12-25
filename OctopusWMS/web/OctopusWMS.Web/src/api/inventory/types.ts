@@ -36,6 +36,7 @@ export interface InventoryQuery {
   stockType?: string
   stockStatus?: string
   customsStatus?: string
+  rules?: string
 }
 
 /** 齐套检查：按成品 SKU + 数量折算物料毛需求，比对可用库存。 */

@@ -6,7 +6,7 @@ namespace OctopusWMS.Api.Services;
 
 public class StocktakeService(WmsDbContext db, StockLedgerService ledger, UmcUserService umc)
 {
-    public async Task<object> GetListAsync(long? warehouseId, string? status, int pageNum, int pageSize, string? stockType = null)
+    public async Task<object> GetListAsync(long? warehouseId, string? status, int pageNum, int pageSize, string? stockType = null, string? rules = null)
     {
         var q = db.Stocktakes.AsQueryable();
         if (warehouseId.HasValue) q = q.Where(x => x.WarehouseId == warehouseId.Value);
@@ -14,6 +14,7 @@ public class StocktakeService(WmsDbContext db, StockLedgerService ledger, UmcUse
             q = q.Where(x => x.StockType == StockTypes.Normalize(stockType));
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
 
+        q = WmsFilterSpecs.Apply(q, rules);
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(list);

@@ -24,7 +24,7 @@ public class WarehouseService(WmsDbContext db)
         };
     }
 
-    public async Task<object> GetListAsync(string? keyword, string? status, string? warehouseType, string? countryCode)
+    public async Task<object> GetListAsync(string? keyword, string? status, string? warehouseType, string? countryCode, string? rules = null)
     {
         var q = db.Warehouses.AsQueryable();
         if (!string.IsNullOrWhiteSpace(keyword))
@@ -40,6 +40,7 @@ public class WarehouseService(WmsDbContext db)
         if (!string.IsNullOrWhiteSpace(countryCode))
             q = q.Where(x => x.CountryCode == countryCode);
 
+        q = WmsFilterSpecs.Apply(q, rules);
         var list = await q.OrderBy(x => x.WarehouseCode).ToListAsync();
         return new { rows = list, total = list.Count };
     }

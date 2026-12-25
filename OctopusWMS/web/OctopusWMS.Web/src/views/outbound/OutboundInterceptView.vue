@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Ban, CheckCircle2, MapPin, Combine, Split } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -7,6 +9,8 @@ import type { OutboundListRow } from '@/api/outbound/types'
 import type { OutboundIntercept } from '@/api/outbound'
 
 const rows = ref<OutboundListRow[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows, pageKey: 'wms-outbound-intercept', tabPath: '/outbound-intercept' })
 const loading = ref(false)
 const errorMsg = ref('')
 const statuses = ref('pending,held')
@@ -50,6 +54,9 @@ async function showLog(id: number) {
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="loadData">刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
@@ -75,7 +82,7 @@ async function showLog(id: number) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.outboundId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.outboundId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5"><input type="checkbox" :checked="selected.includes(row.outboundId)" @change="toggleSelect(row.outboundId)" /></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.outboundCode }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ (row as any).platformOrderNo || '—' }}</td>
@@ -93,7 +100,7 @@ async function showLog(id: number) {
                 </div>
               </td>
             </tr>
-            <tr v-if="rows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无待处理出库单</td></tr>
+            <tr v-if="filteredRows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无待处理出库单</td></tr>
           </tbody>
         </table>
       </div>

@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { WMS_PAGED_FIELDS } from '@/lib/wmsFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
+import { ref, onActivated, computed, h, onMounted, onUnmounted } from 'vue'
 import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import {
   useTable,
@@ -39,6 +43,8 @@ const statusFilter = ref<WarehouseStatus | ''>('')
 const typeFilter = ref<WarehouseType | ''>('')
 const countryFilter = ref('')
 
+const filter = useCustomFilter({ pageKey: 'wms-warehouse', tabPath: '/warehouse', onChanged: () => { pageNum.value = 1; void loadData() } })
+
 async function loadData() {
   loading.value = true
   try {
@@ -49,6 +55,7 @@ async function loadData() {
       status: statusFilter.value || undefined,
       warehouseType: typeFilter.value || undefined,
       countryCode: countryFilter.value.trim().toUpperCase() || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -58,6 +65,13 @@ async function loadData() {
     loading.value = false
   }
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getWarehouseList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+onActivated(loadData)
 
 function search() { pageNum.value = 1; loadData() }
 function reset() { keyword.value = ''; statusFilter.value = ''; typeFilter.value = ''; countryFilter.value = ''; pageNum.value = 1; loadData() }
@@ -298,6 +312,7 @@ async function handleDelete(id: number) {
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="WMS_PAGED_FIELDS.warehouse" :count-matches="countMatches" />
       <!-- Search bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">

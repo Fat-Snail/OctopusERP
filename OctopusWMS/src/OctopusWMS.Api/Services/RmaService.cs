@@ -30,10 +30,11 @@ public class RmaService(WmsDbContext db, InboundService inbound, CustomsDocument
         return TaxHandlings.Contains(h ?? "") ? h! : "none";
     }
 
-    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? rules = null)
     {
         var q = db.Rmas.AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status.Trim().ToLowerInvariant());
+        q = WmsFilterSpecs.Apply(q, rules);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.CreatedAt)
             .Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();

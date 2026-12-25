@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -7,6 +9,8 @@ import { getSerials } from '@/api/cross-border'
 import type { SerialNumber } from '@/api/cross-border/types'
 
 const rows = ref<SerialNumber[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-cross-border-serialnumbersview', tabPath: '/serials' })
 const loading = ref(false)
 const errorMsg = ref('')
 
@@ -39,6 +43,9 @@ onMounted(load)
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="load">刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
@@ -54,7 +61,7 @@ onMounted(load)
             
           </tr></thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.serialId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.serialId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td v-for="c in [
     { key: 'serialId', label: 'ID', mono: false }, { key: 'serialNo', label: '序列号', mono: true },
     { key: 'productCode', label: 'SKU', mono: true }, { key: 'productName', label: '商品', mono: false },
@@ -63,7 +70,7 @@ onMounted(load)
   ]" :key="c.key" class="px-3 py-2.5 text-[12px] text-foreground" :class="c.mono ? 'font-mono-tnum' : ''"><button v-if="c.key === 'productName'" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId, row.productName)">{{ row.productName }}</button><span v-else>{{ row[c.key as keyof typeof row] ?? '—' }}</span></td>
               
             </tr>
-            <tr v-if="rows.length === 0"><td :colspan="[
+            <tr v-if="filteredRows.length === 0"><td :colspan="[
     { key: 'serialId', label: 'ID', mono: false }, { key: 'serialNo', label: '序列号', mono: true },
     { key: 'productCode', label: 'SKU', mono: true }, { key: 'productName', label: '商品', mono: false },
     { key: 'stockType', label: '库存属性', mono: false }, { key: 'batchNo', label: '批次', mono: false },

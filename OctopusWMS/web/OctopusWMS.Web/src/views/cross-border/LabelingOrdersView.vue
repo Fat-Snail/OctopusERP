@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -7,6 +9,8 @@ import { getLabelingOrders, executeLabelingOrder } from '@/api/cross-border'
 import type { LabelingOrder } from '@/api/cross-border/types'
 
 const rows = ref<LabelingOrder[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-cross-border-labelingordersview', tabPath: '/serials/orders' })
 const loading = ref(false)
 const errorMsg = ref('')
 
@@ -43,6 +47,9 @@ async function execute(row: LabelingOrder) {
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="load">刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
@@ -59,7 +66,7 @@ async function execute(row: LabelingOrder) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.labelOrderId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.labelOrderId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td v-for="c in [
     { key: 'labelOrderId', label: 'ID', mono: false }, { key: 'labelOrderNo', label: '作业单号', mono: true },
     { key: 'labelType', label: '类型', mono: false }, { key: 'productName', label: '商品', mono: false },
@@ -72,7 +79,7 @@ async function execute(row: LabelingOrder) {
                   <span v-else class="text-muted-foreground">—</span>
                 </td>
             </tr>
-            <tr v-if="rows.length === 0"><td :colspan="[
+            <tr v-if="filteredRows.length === 0"><td :colspan="[
     { key: 'labelOrderId', label: 'ID', mono: false }, { key: 'labelOrderNo', label: '作业单号', mono: true },
     { key: 'labelType', label: '类型', mono: false }, { key: 'productName', label: '商品', mono: false },
     { key: 'fromFnsku', label: '原FNSKU', mono: true }, { key: 'toFnsku', label: '目标FNSKU', mono: true },

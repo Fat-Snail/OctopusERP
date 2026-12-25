@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, computed, onMounted } from 'vue'
 import { Search } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -7,6 +9,8 @@ import type { CrossBorderStockRow } from '@/api/cross-border-stock/types'
 import { STOCK_TYPE_LABEL, STOCK_STATUS_LABEL, CUSTOMS_STATUS_LABEL, WAREHOUSE_TYPE_LABEL } from '@/api/cross-border-stock/types'
 
 const rows = ref<CrossBorderStockRow[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-cross-border-stock-crossborderinventoryview', tabPath: '/cross-border-stock' })
 const loading = ref(false)
 const errorMsg = ref('')
 const country = ref('')
@@ -68,6 +72,9 @@ function reset() { country.value = ''; warehouseType.value = ''; stockType.value
         </div>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
@@ -115,7 +122,7 @@ function reset() { country.value = ''; warehouseType.value = ''; stockType.value
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, idx) in rows" :key="idx" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="(row, idx) in filteredRows" :key="idx" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.countryCode }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.warehouseName }} <span class="text-muted-foreground">#{{ row.warehouseId }}</span></td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ WAREHOUSE_TYPE_LABEL[row.warehouseType] || row.warehouseType }}</td>
@@ -126,7 +133,7 @@ function reset() { country.value = ''; warehouseType.value = ''; stockType.value
               <td class="px-3 py-2.5 text-right text-[12px] font-mono-tnum text-primary">{{ row.inTransitQty }}</td>
               <td class="px-3 py-2.5 text-right text-[12px] font-mono-tnum text-foreground">{{ row.totalQty }}</td>
             </tr>
-            <tr v-if="rows.length === 0"><td colspan="9" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
+            <tr v-if="filteredRows.length === 0"><td colspan="9" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
           </tbody>
         </table>
       </div>

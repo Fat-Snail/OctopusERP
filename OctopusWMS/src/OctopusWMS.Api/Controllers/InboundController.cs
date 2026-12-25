@@ -15,9 +15,9 @@ public class InboundController(InboundService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
     {
-        var data = await svc.GetListAsync(status, pageNum, pageSize);
+        var data = await svc.GetListAsync(status, pageNum, pageSize, rules);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

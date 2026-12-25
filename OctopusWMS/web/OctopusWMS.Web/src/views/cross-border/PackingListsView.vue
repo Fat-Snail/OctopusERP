@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -17,6 +19,8 @@ const columns = [
 ] as const
 
 const rows = ref<PackingList[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-cross-border-packinglistsview', tabPath: '/packing/lists' })
 const selected = ref<PackingList | null>(null)
 const loading = ref(false)
 const errorMsg = ref('')
@@ -48,6 +52,9 @@ onMounted(load)
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="load">刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
@@ -58,11 +65,11 @@ onMounted(load)
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.packingListId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.packingListId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td v-for="c in columns" :key="c.key" class="px-3 py-2.5 text-[12px] text-foreground" :class="c.mono ? 'font-mono-tnum' : ''">{{ row[c.key] ?? '—' }}</td>
               <td class="px-3 py-2.5 text-right text-[12px]"><button class="text-primary cursor-pointer border-0 bg-transparent" @click="selected = row">明细</button></td>
             </tr>
-            <tr v-if="rows.length === 0"><td :colspan="columns.length + 1" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
+            <tr v-if="filteredRows.length === 0"><td :colspan="columns.length + 1" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
           </tbody>
         </table>
       </div>

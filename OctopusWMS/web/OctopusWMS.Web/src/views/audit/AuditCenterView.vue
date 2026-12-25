@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { ShieldCheck, BellRing } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -8,6 +10,8 @@ import { EVENT_TYPE_LABEL } from '@/api/audit/types'
 
 const tab = ref<'audit' | 'events'>('audit')
 const auditRows = ref<AuditEvent[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: auditRows, pageKey: 'wms-audit-auditcenterview', tabPath: '/audit' })
 const eventRows = ref<DomainEvent[]>([])
 const loading = ref(false)
 const errorMsg = ref('')
@@ -63,6 +67,9 @@ onMounted(() => { loadAudit(); loadEvents() })
         </div>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
@@ -86,7 +93,7 @@ onMounted(() => { loadAudit(); loadEvents() })
               <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">TraceId</th>
             </tr></thead>
             <tbody>
-              <tr v-for="row in auditRows" :key="row.eventId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+              <tr v-for="row in filteredRows" :key="row.eventId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
                 <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ row.occurredAt?.slice(0, 19) }}</td>
                 <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.userId }}</td>
                 <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.operation }}</td>
@@ -95,7 +102,7 @@ onMounted(() => { loadAudit(); loadEvents() })
                 <td class="px-3 py-2.5 text-right text-[12px] font-mono-tnum text-muted-foreground">{{ row.costMs }}ms</td>
                 <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.traceId || '—' }}</td>
               </tr>
-              <tr v-if="auditRows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
+              <tr v-if="filteredRows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
             </tbody>
           </table>
         </div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Search } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -6,6 +8,8 @@ import { getRules, routeOrder, getAudits } from '@/api/fulfillment'
 import type { FulfillmentRule, RouteResult, FulfillmentAudit } from '@/api/fulfillment/types'
 
 const rules = ref<FulfillmentRule[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rules, pageKey: 'wms-fulfillment-fulfillmentview', tabPath: '/fulfillment' })
 const audits = ref<FulfillmentAudit[]>([])
 const result = ref<RouteResult | null>(null)
 const loading = ref(false)
@@ -43,6 +47,9 @@ onMounted(loadRules)
 <template>
   <div>
     <PageHeader title="履约路由" sub="CB-19 · 按目的国命中规则，候选仓加权打分选优，全程留审计" />
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
 

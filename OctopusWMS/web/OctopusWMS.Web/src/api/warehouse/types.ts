@@ -56,6 +56,7 @@ export interface WarehouseQuery {
   status?: WarehouseStatus
   warehouseType?: WarehouseType
   countryCode?: string
+  rules?: string
 }
 
 /** 阶段 1：仓型能力目录（能力项 / 仓型→能力映射 / 补货目标优先级）。 */

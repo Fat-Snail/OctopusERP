@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { Shield } from '@lucide/vue'
@@ -10,6 +12,8 @@ import type { EffectiveScope, UserScope } from '@/api/permission'
 const perms = useWmsPermsStore()
 
 const rows = ref<UserScope[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-permission-datascopeview', tabPath: '/permissions' })
 const effective = ref<EffectiveScope | null>(null)
 const loading = ref(false)
 const errorMsg = ref('')
@@ -47,6 +51,9 @@ async function doDelete(id: number) {
         </div>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>

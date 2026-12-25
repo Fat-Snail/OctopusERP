@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Plus, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -16,6 +18,8 @@ const loading = ref(false)
 const errorMsg = ref('')
 
 const diffs = ref<ReceivingDiff[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: diffs, pageKey: 'wms-asn-asnview', tabPath: '/asn' })
 const diffAsnNo = ref('')
 
 const dialogOpen = ref(false)
@@ -118,6 +122,9 @@ async function handleConfirm(diff: ReceivingDiff, approved: boolean) {
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="flex items-center justify-between rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
@@ -183,7 +190,7 @@ async function handleConfirm(diff: ReceivingDiff, approved: boolean) {
       <div v-if="diffAsnNo" class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
         <div class="flex items-center justify-between mb-3">
           <h3 class="text-[13px] font-semibold text-foreground">{{ diffAsnNo }} · 收货差异</h3>
-          <button class="border-0 bg-transparent cursor-pointer text-muted-foreground" @click="diffs = []; diffAsnNo = ''"><X :size="14" /></button>
+          <button class="border-0 bg-transparent cursor-pointer text-muted-foreground" @click="diffAsnNo = ''"><X :size="14" /></button>
         </div>
         <table class="w-full border-collapse">
           <thead><tr class="bg-[var(--subtle)]">
@@ -193,7 +200,7 @@ async function handleConfirm(diff: ReceivingDiff, approved: boolean) {
             <th class="text-left text-[11px] text-muted-foreground px-3 py-2 border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="d in diffs" :key="d.diffId" class="border-b border-border last:border-0">
+            <tr v-for="d in filteredRows" :key="d.diffId" class="border-b border-border last:border-0">
               <td class="px-3 py-2 text-[12px] text-foreground">{{ DIFF_TYPE[d.diffType] || d.diffType }}</td>
               <td class="px-3 py-2 text-[12px] font-mono-tnum text-foreground">{{ d.diffQty }}</td>
               <td class="px-3 py-2 text-[12px] text-muted-foreground">{{ d.status }}</td>
@@ -205,7 +212,7 @@ async function handleConfirm(diff: ReceivingDiff, approved: boolean) {
                 <span v-else class="text-muted-foreground">—</span>
               </td>
             </tr>
-            <tr v-if="diffs.length === 0"><td colspan="4" class="text-center py-6 text-[12px] text-muted-foreground">暂无差异</td></tr>
+            <tr v-if="filteredRows.length === 0"><td colspan="4" class="text-center py-6 text-[12px] text-muted-foreground">暂无差异</td></tr>
           </tbody>
         </table>
       </div>

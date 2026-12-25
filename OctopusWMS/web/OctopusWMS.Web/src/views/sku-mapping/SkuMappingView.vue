@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { Plus, Pencil, Trash2, Search, X } from '@lucide/vue'
@@ -15,6 +17,8 @@ import type { SkuMappingRow, SkuMappingInput } from '@/api/sku-mapping/types'
 const perms = useWmsPermsStore()
 
 const rows = ref<SkuMappingRow[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-sku-mapping-skumappingview', tabPath: '/sku-mappings' })
 const total = ref(0)
 const keyword = ref('')
 const platformFilter = ref('')
@@ -126,6 +130,9 @@ async function runResolve() {
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="flex items-center justify-between rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">

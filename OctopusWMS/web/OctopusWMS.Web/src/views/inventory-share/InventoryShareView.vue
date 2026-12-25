@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { preview, push, type InventoryPushRow, type InventoryPushResult } from '@/api/inventory-share'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -11,6 +13,8 @@ function openProduct(id: number) {
 }
 
 const rows = ref<InventoryPushRow[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows, pageKey: 'wms-inventory-share', tabPath: '/inventory-share' })
 const loading = ref(false)
 const pushing = ref(false)
 const errorMsg = ref('')
@@ -69,12 +73,13 @@ onMounted(load)
     </div>
 
     <div class="summary">
-      <div class="card"><span>可推送 SKU×仓</span><strong>{{ rows.length }}</strong></div>
+      <div class="card"><span>可推送 SKU×仓</span><strong>{{ filteredRows.length }}</strong></div>
       <div class="card"><span>可售总量</span><strong>{{ totalSellable() }}</strong></div>
       <div class="card"><span>在途（不可售）</span><strong>{{ totalTransit() }}</strong></div>
     </div>
 
-    <div class="table-wrap">
+          <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+<div class="table-wrap">
       <table>
         <thead>
           <tr>
@@ -83,7 +88,7 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in rows" :key="`${r.plmProductId}-${r.warehouseCode}-${r.stockType}`">
+          <tr v-for="r in filteredRows" :key="`${r.plmProductId}-${r.warehouseCode}-${r.stockType}`">
             <td>
               <button class="product-link" title="查看 PLM 商品详情" @click="openProduct(r.plmProductId)">
                 {{ r.productName }}
@@ -98,7 +103,7 @@ onMounted(load)
             <td class="num">{{ r.lockedQty }}</td>
             <td class="num transit">{{ r.inTransitQty }}</td>
           </tr>
-          <tr v-if="rows.length === 0">
+          <tr v-if="filteredRows.length === 0">
             <td colspan="8" class="empty">暂无可推送库存（需 PLM 商品 + 完税库存）</td>
           </tr>
         </tbody>

@@ -83,7 +83,7 @@ public class OutboundService(
         return new { outboundCode = order.OutboundCode, parcelCount = n, parcels };
     }
 
-    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? keyword = null)
+    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? keyword = null, string? rules = null)
     {
         var q = db.OutboundOrders.Include(x => x.Items).AsQueryable();
         if (!string.IsNullOrWhiteSpace(status))
@@ -96,6 +96,7 @@ public class OutboundService(
                           || (x.Remark != null && x.Remark.Contains(k)));
         }
 
+        q = WmsFilterSpecs.Apply(q, rules);
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(list);

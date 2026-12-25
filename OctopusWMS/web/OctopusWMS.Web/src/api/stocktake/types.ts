@@ -45,4 +45,5 @@ export interface StocktakeQuery {
   warehouseId?: number
   status?: StocktakeStatus
   stockType?: string
+  rules?: string
 }

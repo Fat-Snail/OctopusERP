@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, h, onMounted } from 'vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { WMS_PAGED_FIELDS } from '@/lib/wmsFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
+import { ref, onActivated, h, onMounted } from 'vue'
 import {
   useTable,
   coreFeatures,
@@ -53,10 +57,12 @@ const STOCK_TYPE_LABEL: Record<string, string> = {
   duty_paid: '完税', bonded: '保税', inspect: '待检', defect: '不良', return: '退运',
 }
 
+const filter = useCustomFilter({ pageKey: 'wms-stocktake', tabPath: '/stocktake', onChanged: () => { void loadData() } })
+
 async function loadData() {
   loading.value = true
   try {
-    const result = await getStocktakeList({ pageNum: 1, pageSize: 50, stockType: stockTypeFilter.value || undefined })
+    const result = await getStocktakeList({ pageNum: 1, pageSize: 50, stockType: stockTypeFilter.value || undefined, rules: filter.rulesParam.value })
     rows.value = result.rows
     total.value = result.total
   } catch {
@@ -65,6 +71,13 @@ async function loadData() {
     loading.value = false
   }
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getStocktakeList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+onActivated(loadData)
 
 onMounted(loadData)
 
@@ -175,7 +188,8 @@ const table = useTable({
       </template>
     </PageHeader>
 
-    <div class="p-5">
+    <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="WMS_PAGED_FIELDS.stocktake" :count-matches="countMatches" />
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <div v-if="loading" class="flex items-center justify-center py-16 text-[13px] text-muted-foreground">加载中...</div>
         <table v-else class="w-full border-collapse">

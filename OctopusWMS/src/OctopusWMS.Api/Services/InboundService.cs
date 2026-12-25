@@ -8,12 +8,13 @@ public class InboundService(
     WmsDbContext db, StockLedgerService ledger, UmcUserService umc,
     WmsOutboxService outbox)
 {
-    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? rules = null)
     {
         var q = db.InboundOrders.Include(x => x.Items).AsQueryable();
         if (!string.IsNullOrWhiteSpace(status))
             q = q.Where(x => x.Status == status);
 
+        q = WmsFilterSpecs.Apply(q, rules);
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(list);

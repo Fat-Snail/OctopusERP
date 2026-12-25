@@ -11,10 +11,11 @@ namespace OctopusWMS.Api.Services;
 /// </summary>
 public class ShippingLabelService(WmsDbContext db, IShippingProvider shipping, OutboundCustomsInfoService customsInfo)
 {
-    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(string? status, int pageNum, int pageSize, string? rules = null)
     {
         var q = db.ShippingLabels.AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
+        q = WmsFilterSpecs.Apply(q, rules);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.LabelId)
             .Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();

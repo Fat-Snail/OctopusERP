@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { WMS_PAGED_FIELDS } from '@/lib/wmsFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
+import { ref, onActivated, computed, h, onMounted, onUnmounted } from 'vue'
 import {
   useTable,
   coreFeatures,
@@ -51,6 +55,8 @@ const pageSize = 20
 
 const statusFilter = ref<InboundStatus | ''>('')
 
+const filter = useCustomFilter({ pageKey: 'wms-inbound', tabPath: '/inbound', onChanged: () => { pageNum.value = 1; void loadData() } })
+
 async function loadData() {
   loading.value = true
   try {
@@ -58,6 +64,7 @@ async function loadData() {
       pageNum: pageNum.value,
       pageSize,
       status: statusFilter.value || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -67,6 +74,13 @@ async function loadData() {
     loading.value = false
   }
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getInboundList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+onActivated(loadData)
 
 function search() { pageNum.value = 1; loadData() }
 function reset() { statusFilter.value = ''; pageNum.value = 1; loadData() }
@@ -203,6 +217,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="WMS_PAGED_FIELDS.inbound" :count-matches="countMatches" />
       <!-- Filter bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <select
@@ -307,7 +322,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
           <h2 class="text-[15px] font-semibold text-foreground">入库明细 · {{ detail?.inboundCode || '加载中…' }}</h2>
           <button class="border-0 bg-transparent cursor-pointer text-muted-foreground" @click="detailOpen = false"><X :size="16" /></button>
         </div>
-        <div class="p-5">
+        <div class="p-5 space-y-3">
           <div v-if="detailLoading" class="py-6 text-center text-[12px] text-muted-foreground">加载中…</div>
           <table v-else class="w-full border-collapse text-[12px]">
             <thead>

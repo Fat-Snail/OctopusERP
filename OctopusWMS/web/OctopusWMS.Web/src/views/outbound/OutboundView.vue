@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { WMS_PAGED_FIELDS } from '@/lib/wmsFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
+import { ref, onActivated, computed, h, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   useTable,
@@ -54,6 +58,8 @@ const statusFilter = ref<OutboundStatus | ''>('')
 const route = useRoute()
 const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
 
+const filter = useCustomFilter({ pageKey: 'wms-outbound', tabPath: '/outbound', onChanged: () => { pageNum.value = 1; void loadData() } })
+
 async function loadData() {
   loading.value = true
   try {
@@ -62,6 +68,7 @@ async function loadData() {
       pageSize,
       status: statusFilter.value || undefined,
       keyword: keyword.value.trim() || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -71,6 +78,13 @@ async function loadData() {
     loading.value = false
   }
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getOutboundList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+onActivated(loadData)
 
 function search() { pageNum.value = 1; loadData() }
 function reset() { statusFilter.value = ''; keyword.value = ''; pageNum.value = 1; loadData() }
@@ -207,6 +221,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="WMS_PAGED_FIELDS.outbound" :count-matches="countMatches" />
       <!-- Filter bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">
@@ -324,7 +339,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
           <h2 class="text-[15px] font-semibold text-foreground">出库明细 · {{ detail?.outboundCode || '加载中…' }}</h2>
           <button class="border-0 bg-transparent cursor-pointer text-muted-foreground" @click="detailOpen = false"><X :size="16" /></button>
         </div>
-        <div class="p-5">
+        <div class="p-5 space-y-3">
           <div v-if="detailLoading" class="py-6 text-center text-[12px] text-muted-foreground">加载中…</div>
           <table v-else class="w-full border-collapse text-[12px]">
             <thead>

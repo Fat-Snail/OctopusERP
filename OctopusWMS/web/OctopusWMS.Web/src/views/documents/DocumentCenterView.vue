@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Search, FileText, Download } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -7,6 +9,8 @@ import type { WmsDocument } from '@/api/documents/types'
 import { DOC_TYPE_LABEL } from '@/api/documents/types'
 
 const rows = ref<WmsDocument[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-documents-documentcenterview', tabPath: '/documents' })
 const loading = ref(false)
 const errorMsg = ref('')
 const docType = ref('')
@@ -67,6 +71,9 @@ async function doDownload(doc: WmsDocument) {
         </div>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
@@ -100,7 +107,7 @@ async function doDownload(doc: WmsDocument) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.documentId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.documentId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.docNo }}</td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ DOC_TYPE_LABEL[row.docType] || row.docType }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.refNo || '—' }}</td>
@@ -113,7 +120,7 @@ async function doDownload(doc: WmsDocument) {
                 </button>
               </td>
             </tr>
-            <tr v-if="rows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
+            <tr v-if="filteredRows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td></tr>
           </tbody>
         </table>
       </div>

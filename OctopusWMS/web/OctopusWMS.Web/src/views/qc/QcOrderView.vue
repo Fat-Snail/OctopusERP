@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { ClipboardCheck } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -7,6 +9,8 @@ import type { QcOrder } from '@/api/qc'
 import { GRADE_LABEL } from '@/api/qc'
 
 const rows = ref<QcOrder[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-qc-qcorderview', tabPath: '/qc' })
 const loading = ref(false)
 const errorMsg = ref('')
 const status = ref('')
@@ -41,6 +45,9 @@ async function doRelist(row: QcOrder) {
         </select>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>

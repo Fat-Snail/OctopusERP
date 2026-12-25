@@ -6,10 +6,11 @@ namespace OctopusWMS.Api.Services;
 public class InventoryService(WmsDbContext db, StockLedgerService ledger)
 {
     public async Task<object> GetListAsync(long? warehouseId, string? keyword, int pageNum, int pageSize,
-        string? stockType = null, string? stockStatus = null, string? customsStatus = null)
+        string? stockType = null, string? stockStatus = null, string? customsStatus = null, string? rules = null)
     {
         // 列表页需要仓库名/SKU/占用/可用量，实体本身没有这些字段，必须投影成前端契约 DTO。
-        var q = from inv in db.Inventories
+        var invQuery = WmsFilterSpecs.Apply(db.Inventories.AsQueryable(), rules);
+        var q = from inv in invQuery
                 join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
                 from wh in whs.DefaultIfEmpty()
                 select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName };

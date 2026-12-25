@@ -4,6 +4,10 @@ import AppShell from '@/components/app/AppShell.vue'
 
 <template>
   <AppShell>
-    <router-view />
+    <router-view v-slot="{ Component, route }">
+      <KeepAlive :max="12">
+        <component :is="Component" :key="route.fullPath" />
+      </KeepAlive>
+    </router-view>
   </AppShell>
 </template>

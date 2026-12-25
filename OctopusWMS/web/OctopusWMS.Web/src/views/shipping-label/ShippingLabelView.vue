@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Search, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -6,6 +8,8 @@ import { getLabels, advanceTracking } from '@/api/shipping-label'
 import type { ShippingLabel } from '@/api/shipping-label/types'
 
 const rows = ref<ShippingLabel[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-shipping-label-shippinglabelview', tabPath: '/shipping-labels' })
 const total = ref(0)
 const loading = ref(false)
 const errorMsg = ref('')
@@ -37,6 +41,9 @@ onMounted(loadData)
 <template>
   <div>
     <PageHeader title="国际面单" :sub="`共 ${total} 张 / 仿真物流商面单与轨迹`" />
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="flex items-center justify-between rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
         <span>{{ errorMsg }}</span>

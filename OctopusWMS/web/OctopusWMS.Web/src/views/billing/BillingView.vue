@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { ReceiptText, ListChecks, FileSpreadsheet } from '@lucide/vue'
@@ -12,6 +14,8 @@ const perms = useWmsPermsStore()
 
 const tab = ref<'rules' | 'events' | 'bills'>('rules')
 const rules = ref<BillingRule[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rules, pageKey: 'wms-billing-billingview', tabPath: '/billing' })
 const events = ref<ChargeEvent[]>([])
 const bills = ref<BillingBill[]>([])
 const loading = ref(false)
@@ -55,6 +59,9 @@ function switchTab(t: 'rules' | 'events' | 'bills') { tab.value = t }
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="loadAll">刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
@@ -82,7 +89,7 @@ function switchTab(t: 'rules' | 'events' | 'bills') { tab.value = t }
               <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">状态</th>
             </tr></thead>
             <tbody>
-              <tr v-for="r in rules" :key="r.ruleId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+              <tr v-for="r in filteredRows" :key="r.ruleId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
                 <td class="px-3 py-2.5 text-[12px] text-foreground">{{ r.ruleName }}</td>
                 <td class="px-3 py-2.5 text-[12px] text-foreground">{{ FEE_TYPE_LABEL[r.feeType] || r.feeType }}</td>
                 <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ r.chargeBasis }}</td>
@@ -91,7 +98,7 @@ function switchTab(t: 'rules' | 'events' | 'bills') { tab.value = t }
                 <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ r.ownerId ?? '通用' }}</td>
                 <td class="px-3 py-2.5 text-[12px]" :class="r.isActive ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ r.isActive ? '启用' : '停用' }}</td>
               </tr>
-              <tr v-if="rules.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无费率</td></tr>
+              <tr v-if="filteredRows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无费率</td></tr>
             </tbody>
           </table>
         </div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Truck, ScanLine, X, Ban, RefreshCw, Zap } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -7,6 +9,8 @@ import type { LineSideRuleRow, JitReplenishment } from '@/api/production'
 
 const rules = ref<LineSideRuleRow[]>([])
 const jits = ref<JitReplenishment[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: jits, pageKey: 'wms-production-linesideview', tabPath: '/line-side' })
 const loading = ref(false)
 const errorMsg = ref('')
 const infoMsg = ref('')
@@ -55,6 +59,9 @@ const statusLabel: Record<string, string> = { pending: '待配送', done: '已�
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="load"><RefreshCw :size="12" class="inline mr-1" :class="loading && 'animate-spin'" />刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div v-if="infoMsg" class="rounded-[var(--radius)] border border-primary/40 bg-primary-soft px-3 py-2 text-[12px] text-primary-soft-fg">{{ infoMsg }}</div>

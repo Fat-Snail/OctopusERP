@@ -6,13 +6,14 @@ namespace OctopusWMS.Api.Services;
 
 public class FabricArrivalService(WmsDbContext db, WebhookSender webhook, UmcUserService umc)
 {
-    public async Task<object> ListAsync(string? status, long? mesScheduleId, long? mesOrderId, int pageNum, int pageSize)
+    public async Task<object> ListAsync(string? status, long? mesScheduleId, long? mesOrderId, int pageNum, int pageSize, string? rules = null)
     {
         var q = db.FabricArrivals.AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
         if (mesScheduleId.HasValue) q = q.Where(x => x.MesScheduleId == mesScheduleId.Value);
         if (mesOrderId.HasValue) q = q.Where(x => x.MesOrderId == mesOrderId.Value);
 
+        q = WmsFilterSpecs.Apply(q, rules);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.CreatedAt)
             .Skip((pageNum - 1) * pageSize).Take(pageSize)

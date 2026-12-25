@@ -58,4 +58,5 @@ export interface ReceiveInboundRequest {
 export interface InboundQuery {
   warehouseId?: number
   status?: InboundStatus
+  rules?: string
 }

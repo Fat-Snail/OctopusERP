@@ -18,9 +18,9 @@ public class FabricArrivalController(FabricArrivalService svc) : ControllerBase
         [FromQuery] long? mesScheduleId,
         [FromQuery] long? mesOrderId,
         [FromQuery] int pageNum = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
     {
-        var data = await svc.ListAsync(status, mesScheduleId, mesOrderId, pageNum, pageSize);
+        var data = await svc.ListAsync(status, mesScheduleId, mesOrderId, pageNum, pageSize, rules);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

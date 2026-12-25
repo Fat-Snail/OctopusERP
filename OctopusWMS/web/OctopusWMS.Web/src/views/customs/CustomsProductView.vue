@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { useWmsPermsStore } from '@/store/modules/wmsPerms'
 import { Plus, Pencil, Trash2, Search, X } from '@lucide/vue'
@@ -25,6 +27,8 @@ function openProduct(id: number | null) {
 }
 
 const rows = ref<CustomsProductRow[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-customs-customsproductview', tabPath: '/customs-products' })
 const total = ref(0)
 const keyword = ref('')
 const loading = ref(false)
@@ -151,6 +155,9 @@ async function runValidation() {
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="flex items-center justify-between rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
@@ -215,7 +222,7 @@ async function runValidation() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.customsProductId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
+            <tr v-for="row in filteredRows" :key="row.customsProductId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.plmProductId }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground"><button class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId)">{{ row.productName }}</button></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.hsCode || '—' }}</td>
@@ -233,7 +240,7 @@ async function runValidation() {
                 <button v-if="perms.hasPerm('wms:customs:manage')" class="border-0 bg-transparent cursor-pointer text-muted-foreground hover:text-destructive" title="删除" @click="handleDelete(row)"><Trash2 :size="13" /></button>
               </td>
             </tr>
-            <tr v-if="rows.length === 0">
+            <tr v-if="filteredRows.length === 0">
               <td colspan="9" class="text-center py-12 text-[13px] text-muted-foreground">暂无数据</td>
             </tr>
           </tbody>

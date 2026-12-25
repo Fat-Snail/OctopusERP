@@ -58,9 +58,9 @@ public class InventoryController(
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? keyword, [FromQuery] string? stockType,
-        [FromQuery] string? stockStatus, [FromQuery] string? customsStatus, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] string? stockStatus, [FromQuery] string? customsStatus, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
     {
-        var data = await svc.GetListAsync(warehouseId, keyword, pageNum, pageSize, stockType, stockStatus, customsStatus);
+        var data = await svc.GetListAsync(warehouseId, keyword, pageNum, pageSize, stockType, stockStatus, customsStatus, rules);
         return Ok(new { code = 200, msg = "ok", data, scope = await dataScope.GetEffectiveScopeAsync() });
     }
 

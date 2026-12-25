@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import DataTable from './DataTable.vue'
@@ -6,6 +8,8 @@ import { getCustomsDocuments, archiveCustomsDocument } from '@/api/cross-border'
 import type { CustomsDocument } from '@/api/cross-border/types'
 
 const rows = ref<CustomsDocument[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-cross-border-customsdocumentsview', tabPath: '/customs-documents' })
 const loading = ref(false)
 const errorMsg = ref('')
 
@@ -31,6 +35,9 @@ async function archive(row: CustomsDocument) {
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="load">刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
@@ -46,7 +53,7 @@ async function archive(row: CustomsDocument) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.docId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.docId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td v-for="c in [
     { key: 'docId', label: 'ID', mono: false }, { key: 'docNo', label: '单据号', mono: true },
     { key: 'docType', label: '类型', mono: false }, { key: 'customsRegime', label: '监管方式', mono: false },
@@ -58,7 +65,7 @@ async function archive(row: CustomsDocument) {
                   <span v-else class="text-muted-foreground">已归档</span>
                 </td>
             </tr>
-            <tr v-if="rows.length === 0"><td :colspan="[
+            <tr v-if="filteredRows.length === 0"><td :colspan="[
     { key: 'docId', label: 'ID', mono: false }, { key: 'docNo', label: '单据号', mono: true },
     { key: 'docType', label: '类型', mono: false }, { key: 'customsRegime', label: '监管方式', mono: false },
     { key: 'destinationCountry', label: '目的国', mono: false }, { key: 'status', label: '状态', mono: false },

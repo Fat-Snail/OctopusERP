@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import {
   getRmas, appoint, receive, generateImportDoc,
@@ -6,6 +8,8 @@ import {
 } from '@/api/rma'
 
 const rows = ref<Rma[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows, pageKey: 'wms-rma', tabPath: '/rma' })
 const loading = ref(false)
 const errorMsg = ref('')
 const status = ref('')
@@ -69,7 +73,8 @@ onMounted(load)
 
     <div v-if="errorMsg" class="error">{{ errorMsg }}</div>
 
-    <div class="table-wrap">
+          <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+<div class="table-wrap">
       <table>
         <thead>
           <tr>
@@ -78,7 +83,7 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in rows" :key="r.rmaId">
+          <tr v-for="r in filteredRows" :key="r.rmaId">
             <td>{{ r.rmaNo }}</td>
             <td>{{ r.afterSaleNo || '—' }}</td>
             <td>{{ r.originalOutboundCode || '—' }}</td>
@@ -97,7 +102,7 @@ onMounted(load)
               <span v-if="['received', 'closed'].includes(r.status)" class="muted">已完成</span>
             </td>
           </tr>
-          <tr v-if="rows.length === 0">
+          <tr v-if="filteredRows.length === 0">
             <td colspan="11" class="empty">暂无 RMA 记录</td>
           </tr>
         </tbody>

@@ -13,9 +13,9 @@ public class StocktakeController(StocktakeService svc) : ControllerBase
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? status, [FromQuery] string? stockType, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> List([FromQuery] long? warehouseId, [FromQuery] string? status, [FromQuery] string? stockType, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
     {
-        var data = await svc.GetListAsync(warehouseId, status, pageNum, pageSize, stockType);
+        var data = await svc.GetListAsync(warehouseId, status, pageNum, pageSize, stockType, rules);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

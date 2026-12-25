@@ -13,8 +13,8 @@ namespace OctopusWMS.Api.Controllers;
 public class RmaController(RmaService svc) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 50)
-        => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status, pageNum, pageSize) });
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 50, [FromQuery] string? rules = null)
+        => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status, pageNum, pageSize, rules) });
 
     [HttpPost]
     [RequirePermission(WmsPermissions.RmaManage)]

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted, reactive } from 'vue'
 import { Undo2, ScanLine, X, Ban, RefreshCw, Plus, Recycle } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -7,6 +9,8 @@ import type { MaterialReturn, Remnant, CloseReturnItem } from '@/api/production'
 import { getWarehouseList } from '@/api/warehouse'
 
 const returns = ref<MaterialReturn[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: returns, pageKey: 'wms-production-materialreturnview', tabPath: '/material-return' })
 const remnants = ref<Remnant[]>([])
 const loading = ref(false)
 const errorMsg = ref('')
@@ -83,6 +87,9 @@ async function doClose() {
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="load"><RefreshCw :size="12" class="inline mr-1" :class="loading && 'animate-spin'" />刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div v-if="closeWarnings.length" class="rounded-[var(--radius)] border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-600 space-y-1"><div v-for="(w, i) in closeWarnings" :key="i">{{ w }}</div></div>

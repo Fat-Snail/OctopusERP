@@ -54,4 +54,5 @@ export interface OutboundQuery {
   warehouseId?: number
   status?: OutboundStatus
   keyword?: string
+  rules?: string
 }

@@ -11,8 +11,8 @@ namespace OctopusWMS.Api.Controllers;
 public class ShippingLabelController(ShippingLabelService svc) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
-        => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status, pageNum, pageSize) });
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
+        => Ok(new { code = 200, msg = "ok", data = await svc.GetListAsync(status, pageNum, pageSize, rules) });
 
     [HttpGet("outbound/{outboundId:long}")]
     public async Task<IActionResult> GetByOutbound(long outboundId)

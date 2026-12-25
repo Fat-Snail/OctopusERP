@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Boxes, ScanLine, X, Ban, PackageCheck, RefreshCw } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -8,6 +10,8 @@ import { getWarehouseList } from '@/api/warehouse'
 
 const kitting = ref<KittingBoardRow[]>([])
 const waves = ref<PickWave[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: waves, pageKey: 'wms-production-productionpickingview', tabPath: '/production-picking' })
 const loading = ref(false)
 const errorMsg = ref('')
 const mainWhId = ref<number>(3)
@@ -74,6 +78,9 @@ function progress(w: PickWave) { return w.items.filter(i => i.pickedQty >= i.req
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="load"><RefreshCw :size="12" class="inline mr-1" :class="loading && 'animate-spin'" />刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
 

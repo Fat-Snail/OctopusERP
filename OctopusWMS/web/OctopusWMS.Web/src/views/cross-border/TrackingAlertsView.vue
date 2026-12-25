@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import { getTrackingAlerts, closeTrackingAlert } from '@/api/cross-border'
@@ -6,6 +8,8 @@ import type { TrackingAlert } from '@/api/cross-border/types'
 import { ALERT_TYPE_LABEL } from '@/api/cross-border/types'
 
 const rows = ref<TrackingAlert[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-cross-border-trackingalertsview', tabPath: '/tracking/alerts' })
 const status = ref('open')
 const loading = ref(false)
 const errorMsg = ref('')
@@ -36,6 +40,9 @@ async function close(row: TrackingAlert) {
         <button class="h-[var(--row-h)] px-3 rounded-[var(--radius)] border border-border bg-card text-[12px] text-foreground cursor-pointer" @click="load">刷新</button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
@@ -51,7 +58,7 @@ async function close(row: TrackingAlert) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="r in rows" :key="r.alertId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="r in filteredRows" :key="r.alertId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ r.alertId }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ r.trackingNo }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ ALERT_TYPE_LABEL[r.alertType] || r.alertType }}</td>
@@ -63,7 +70,7 @@ async function close(row: TrackingAlert) {
                 <span v-else class="text-[12px] text-muted-foreground">—</span>
               </td>
             </tr>
-            <tr v-if="rows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无告警</td></tr>
+            <tr v-if="filteredRows.length === 0"><td colspan="7" class="text-center py-12 text-[13px] text-muted-foreground">暂无告警</td></tr>
           </tbody>
         </table>
       </div>

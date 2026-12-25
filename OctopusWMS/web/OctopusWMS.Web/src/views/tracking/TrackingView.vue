@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { onMounted, ref } from 'vue'
 import { getAlerts, appendEvent, closeAlert, getEvents } from '@/api/tracking'
 import type { TrackingAlert, TrackingEvent } from '@/api/tracking/types'
@@ -7,6 +9,8 @@ import { getLabels } from '@/api/shipping-label'
 const labels = ref<any[]>([])
 const labelId = ref<number | null>(null)
 const events = ref<TrackingEvent[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: events, pageKey: 'wms-tracking-events', tabPath: '/tracking' })
 const alerts = ref<TrackingAlert[]>([])
 const status = ref('in_transit')
 const exceptionType = ref('delay')
@@ -82,20 +86,21 @@ onMounted(() => { loadLabels(); loadAlerts() })
       <button class="h-[var(--row-h)] rounded-[var(--radius)] bg-primary px-3 text-[12px] text-primary-foreground" @click="submit">采集轨迹</button>
     </div>
 
-    <div class="rounded-[var(--radius)] border border-border bg-card">
+          <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+<div class="rounded-[var(--radius)] border border-border bg-card">
       <div class="border-b border-border px-3 py-2 text-sm font-medium">轨迹时间线</div>
       <table class="w-full text-[12px]">
         <thead><tr class="text-left text-muted-foreground">
           <th class="px-3 py-2">时间</th><th class="px-3 py-2">状态</th><th class="px-3 py-2">地点</th><th class="px-3 py-2">说明</th>
         </tr></thead>
         <tbody>
-          <tr v-for="e in events" :key="e.eventId" class="border-t border-border">
+          <tr v-for="e in filteredRows" :key="e.eventId" class="border-t border-border">
             <td class="px-3 py-2">{{ e.eventAt }}</td>
             <td class="px-3 py-2">{{ e.exceptionType ? `exception / ${e.exceptionType}` : e.status }}</td>
             <td class="px-3 py-2">{{ e.location || '—' }}</td>
             <td class="px-3 py-2">{{ e.description || '—' }}</td>
           </tr>
-          <tr v-if="!events.length"><td colspan="4" class="px-3 py-4 text-center text-muted-foreground">暂无轨迹</td></tr>
+          <tr v-if="!filteredRows.length"><td colspan="4" class="px-3 py-4 text-center text-muted-foreground">暂无轨迹</td></tr>
         </tbody>
       </table>
     </div>

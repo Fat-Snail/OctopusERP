@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { Sparkles, ArrowRightLeft } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -16,6 +18,8 @@ function openProduct(id: number | null) {
 }
 
 const rows = ref<ReplenishmentSuggestion[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-replenishment-replenishmentview', tabPath: '/replenishment' })
 const loading = ref(false)
 const errorMsg = ref('')
 const leadTime = ref(14)
@@ -53,6 +57,9 @@ async function doIgnore(row: ReplenishmentSuggestion) {
         </div>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>

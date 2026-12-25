@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/wmsFilterFields'
 import { ref, onMounted } from 'vue'
 import { ScanLine, X, Ban } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -6,6 +8,8 @@ import { listPutaways, scanPutaway, cancelPutaway } from '@/api/production'
 import type { PutawayTask } from '@/api/production'
 
 const rows = ref<PutawayTask[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'wms-production-putawayview', tabPath: '/putaway' })
 const loading = ref(false)
 const errorMsg = ref('')
 
@@ -47,6 +51,9 @@ const statusLabel: Record<string, string> = { pending: '待上架', done: '已�
 <template>
   <div>
     <PageHeader title="上架作业" sub="先扫库位码再扫物料码 · 扫错库位终端报警拦截 · 货与位绑定后才转在库可用" />
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <div v-if="errorMsg" class="rounded-[var(--radius)] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{{ errorMsg }}</div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
