@@ -184,7 +184,7 @@ async function handleDelete(row: HeadwayRow) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.shipmentId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
+            <tr v-for="row in filteredRows" :key="row.shipmentId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.shipmentNo }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ HEADWAY_MODE[row.transportMode] || row.transportMode }} <span class="text-muted-foreground">{{ row.carrier ? `/ ${row.carrier}` : '' }}</span></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.originWarehouseId }} → {{ row.destinationWarehouseId }}</td>

@@ -119,7 +119,7 @@ function progress(w: PickWave) { return w.items.filter(i => i.pickedQty >= i.req
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="w in waves" :key="w.waveId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="w in filteredRows" :key="w.waveId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px]"><div class="font-mono-tnum text-foreground">{{ w.waveNo }}</div><div class="text-muted-foreground text-[11px]">{{ w.workOrderCode }} · {{ w.productName }}</div></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ progress(w) }}/{{ w.items.length }} <span class="text-muted-foreground text-[11px]">项扫齐</span></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ w.feedDocNo ?? '—' }}</td>

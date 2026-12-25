@@ -203,7 +203,7 @@ async function runResolve() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.mappingId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
+            <tr v-for="row in filteredRows" :key="row.mappingId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.platform }} <span class="text-muted-foreground">{{ row.shopId ? `/ ${row.shopId}` : '' }}</span></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.platformSku }}</td>
               <td class="px-3 py-2.5 text-[11px] text-muted-foreground">{{ [row.asin, row.msku, row.fnsku].filter(Boolean).join(' / ') || '—' }}</td>

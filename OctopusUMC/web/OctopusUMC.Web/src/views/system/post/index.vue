@@ -141,8 +141,8 @@ onMounted(loadPosts)
         </thead>
         <tbody>
           <tr v-if="loading"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">加载中...</td></tr>
-          <tr v-else-if="!posts.length"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
-          <tr v-else v-for="row in posts" :key="row.postId" class="border-b border-border last:border-0 hover:bg-subtle">
+          <tr v-else-if="!filteredRows.length"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
+          <tr v-else v-for="row in filteredRows" :key="row.postId" class="border-b border-border last:border-0 hover:bg-subtle">
             <td class="px-3 py-2 text-center"><input type="checkbox" :checked="selectedIds.includes(row.postId)" class="w-3.5 h-3.5 rounded border-border cursor-pointer" @change="toggleSelect(row.postId)" /></td>
             <td class="px-4 py-2 text-[12px] font-mono-tnum text-muted-foreground">{{ row.postCode }}</td>
             <td class="px-4 py-2 text-[12px] text-foreground font-medium">{{ row.postName }}</td>

@@ -73,7 +73,7 @@ onMounted(async () => {
         <div v-if="!definitions.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无可发起的流程</div>
         <div v-else class="grid grid-cols-3 gap-4">
           <button
-            v-for="d in definitions"
+            v-for="d in filteredRows"
             :key="d.id"
             class="bg-card border border-border rounded-[var(--radius-lg)] p-5 text-left hover:border-primary hover:shadow-sm transition-all cursor-pointer"
             @click="selectDefinition(d)"

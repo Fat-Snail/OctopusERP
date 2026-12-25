@@ -123,7 +123,7 @@ onMounted(loadData)
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="row in list" :key="row.taskId" class="hover:bg-subtle">
+            <tr v-for="row in filteredRows" :key="row.taskId" class="hover:bg-subtle">
               <td class="px-3 py-2 font-medium truncate max-w-[220px]">{{ row.title }}</td>
               <td class="px-3 py-2">{{ row.applicantName }}</td>
               <td class="px-3 py-2"><Badge variant="warning">{{ row.nodeName }}</Badge></td>

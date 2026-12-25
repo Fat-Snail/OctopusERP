@@ -301,7 +301,7 @@ function openDetail(row: RfqListRow) {
 
             <div>
               <label class="block text-[12px] font-medium text-foreground mb-1.5">询价说明</label>
-              <textarea v-model="form.remark" filteredRows="2" placeholder="拆项口径、量档条件、模具归属等说明" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+              <textarea v-model="form.remark" rows="2" placeholder="拆项口径、量档条件、模具归属等说明" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
             </div>
 
             <div>

@@ -81,7 +81,7 @@ onMounted(loadData)
       <div v-else-if="!filteredList.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无公告</div>
       <div v-else class="space-y-3">
         <button
-          v-for="n in filteredList"
+          v-for="n in filteredRows"
           :key="n.noticeId"
           :class="[
             'w-full text-left bg-card border rounded-[var(--radius-lg)] p-4 cursor-pointer transition-all hover:border-primary/50 hover:shadow-sm',

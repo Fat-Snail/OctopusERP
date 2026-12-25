@@ -102,7 +102,7 @@ const statusLabel: Record<string, string> = { pending: '待配送', done: '已�
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="j in jits" :key="j.jitId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="j in filteredRows" :key="j.jitId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ j.jitNo }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ j.materialName }} <span class="text-muted-foreground">{{ j.materialCode }}</span></td>
               <td class="px-3 py-2.5 text-right text-[12px] font-mono-tnum text-foreground">{{ j.quantity }} {{ j.unit }}</td>

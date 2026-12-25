@@ -106,7 +106,7 @@ async function doClose() {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="r in returns" :key="r.returnId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="r in filteredRows" :key="r.returnId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px]"><div class="font-mono-tnum text-foreground">{{ r.returnNo }}</div><div class="text-muted-foreground text-[11px]">{{ r.workOrderCode }} · {{ r.workshop }}</div></td>
               <td class="px-3 py-2.5 text-right text-[12px] font-mono-tnum text-foreground">{{ r.completedQty }}</td>
               <td class="px-3 py-2.5 text-[11px] font-mono-tnum"><div v-for="i in r.items" :key="i.itemId" class="flex gap-1.5 items-center"><span class="text-muted-foreground">{{ i.materialCode }}</span><span class="text-foreground">{{ i.expectedRemnantQty }}/{{ i.returnedQty }}</span><span v-if="i.overConsumption" class="text-destructive">超耗{{ i.diffQty }}</span><span v-if="i.remnantCode" class="text-primary">余料{{ i.remnantQty }}</span></div></td>

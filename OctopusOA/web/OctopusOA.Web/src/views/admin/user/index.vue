@@ -81,7 +81,7 @@ onMounted(async () => {
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="row in users" :key="row.id" class="hover:bg-subtle">
+            <tr v-for="row in filteredRows" :key="row.id" class="hover:bg-subtle">
               <td class="px-3 py-2 text-muted-foreground">{{ row.userName }}</td>
               <td class="px-3 py-2 font-medium">{{ row.nickName }}</td>
               <td class="px-3 py-2 text-muted-foreground truncate max-w-[200px]">{{ row.email || '-' }}</td>

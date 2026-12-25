@@ -173,8 +173,8 @@ onMounted(async () => {
           <label class="block text-[12px]">优先级<input v-model.number="form.priority" type="number" class="mt-1 w-full h-8 px-2 border border-border rounded bg-card" /></label>
           <label class="flex items-center gap-2 text-[12px] mt-5"><input v-model="form.isActive" type="checkbox" class="accent-current" /> 启用规则</label>
         </div>
-        <label class="block text-[12px]">条件 JSON<textarea v-model="form.conditionsJson" filteredRows="4" class="mt-1 w-full px-2 py-1.5 border border-border rounded bg-card font-mono text-[11px]"></textarea></label>
-        <label class="block text-[12px]">动作 JSON<textarea v-model="form.actionsJson" filteredRows="4" class="mt-1 w-full px-2 py-1.5 border border-border rounded bg-card font-mono text-[11px]"></textarea></label>
+        <label class="block text-[12px]">条件 JSON<textarea v-model="form.conditionsJson" rows="4" class="mt-1 w-full px-2 py-1.5 border border-border rounded bg-card font-mono text-[11px]"></textarea></label>
+        <label class="block text-[12px]">动作 JSON<textarea v-model="form.actionsJson" rows="4" class="mt-1 w-full px-2 py-1.5 border border-border rounded bg-card font-mono text-[11px]"></textarea></label>
         <p class="text-[11px] text-muted-foreground">{{ hints }}</p>
         <p v-if="error" class="text-[12px] text-danger">{{ error }}</p>
       </div>

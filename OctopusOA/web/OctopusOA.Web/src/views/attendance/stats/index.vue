@@ -102,7 +102,7 @@ onMounted(loadAll)
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="row in abnormalList" :key="row.date + (row as unknown as { umcUserId?: number }).umcUserId" class="hover:bg-subtle">
+            <tr v-for="row in filteredRows" :key="row.date + (row as unknown as { umcUserId?: number }).umcUserId" class="hover:bg-subtle">
               <td class="px-3 py-2 font-mono-tnum">{{ row.date }}</td>
               <td class="px-3 py-2">{{ (row as unknown as { nickName?: string }).nickName }}</td>
               <td class="px-3 py-2 font-mono-tnum text-muted-foreground">{{ row.checkInTime?.slice(11, 16) || '-' }}</td>

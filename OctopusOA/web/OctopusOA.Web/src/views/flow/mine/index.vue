@@ -52,7 +52,7 @@ onMounted(loadData)
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="row in rows" :key="row.id" class="hover:bg-subtle">
+            <tr v-for="row in filteredRows" :key="row.id" class="hover:bg-subtle">
               <td class="px-3 py-2 font-medium truncate max-w-[260px]">{{ row.title }}</td>
               <td class="px-3 py-2">
                 <Badge :variant="statusMeta[row.status]?.variant ?? 'secondary'">{{ statusMeta[row.status]?.label ?? row.status }}</Badge>

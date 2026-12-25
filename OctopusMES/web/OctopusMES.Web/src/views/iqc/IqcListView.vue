@@ -402,7 +402,7 @@ async function handleSubmit() {
 
             <div>
               <label class="block text-[12px] font-medium text-foreground mb-1.5">备注（异常描述、已通知供应商、仓库暂扣说明等）</label>
-              <textarea v-model="form.remark" filteredRows="3" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+              <textarea v-model="form.remark" rows="3" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
             </div>
           </div>
           <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-border">

@@ -140,7 +140,7 @@ onMounted(async () => { await load(); await loadUsers() })
               </tr>
             </thead>
             <tbody class="divide-y divide-border">
-              <tr v-for="row in shifts" :key="row.id" class="hover:bg-subtle">
+              <tr v-for="row in filteredRows" :key="row.id" class="hover:bg-subtle">
                 <td class="px-3 py-2 font-mono text-[11px]">{{ row.code }}</td>
                 <td class="px-3 py-2 font-medium">
                   {{ row.name }}

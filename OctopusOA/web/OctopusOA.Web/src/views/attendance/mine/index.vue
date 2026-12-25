@@ -143,7 +143,7 @@ onMounted(async () => { await loadToday(); await loadMine() })
               </tr>
             </thead>
             <tbody class="divide-y divide-border">
-              <tr v-for="row in list" :key="row.date" class="hover:bg-subtle">
+              <tr v-for="row in filteredRows" :key="row.date" class="hover:bg-subtle">
                 <td class="px-3 py-2 font-mono-tnum">{{ row.date }}</td>
                 <td class="px-3 py-2 text-muted-foreground">{{ weekday(row.date) }}</td>
                 <td class="px-3 py-2 font-mono-tnum text-muted-foreground">{{ row.checkInTime?.slice(11, 16) || '-' }}</td>

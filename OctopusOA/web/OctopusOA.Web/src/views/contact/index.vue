@@ -127,7 +127,7 @@ onMounted(async () => {
           <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
           <div v-else-if="!users.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无员工</div>
           <div v-else class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(280px, 1fr))">
-            <UserCard v-for="u in users" :key="u.umcUserId" :user="u" @click="openDetail(u)" />
+            <UserCard v-for="u in filteredRows" :key="u.umcUserId" :user="u" @click="openDetail(u)" />
           </div>
         </div>
       </div>

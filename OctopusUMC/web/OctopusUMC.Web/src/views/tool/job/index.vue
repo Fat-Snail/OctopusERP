@@ -250,8 +250,8 @@ onMounted(loadData)
           </thead>
           <tbody>
             <tr v-if="logLoading"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="!logs.length"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">暂无日志</td></tr>
-            <tr v-else v-for="(row, idx) in logs" :key="row.jobLogId" class="border-b border-border last:border-0 hover:bg-subtle">
+            <tr v-else-if="!filteredRows.length"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">暂无日志</td></tr>
+            <tr v-else v-for="(row, idx) in filteredRows" :key="row.jobLogId" class="border-b border-border last:border-0 hover:bg-subtle">
               <td class="px-4 py-2 text-[12px] font-mono-tnum text-muted-foreground">{{ (logQuery.pageNum - 1) * logQuery.pageSize + idx + 1 }}</td>
               <td class="px-4 py-2 text-[12px] text-foreground">{{ row.jobName }}</td>
               <td class="px-4 py-2 text-[11px] font-mono-tnum text-muted-foreground truncate max-w-[200px]">{{ row.invokeTarget }}</td>

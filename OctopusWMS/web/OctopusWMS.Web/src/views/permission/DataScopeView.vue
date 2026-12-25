@@ -100,7 +100,7 @@ async function doDelete(id: number) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="r in rows" :key="r.scopeId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="r in filteredRows" :key="r.scopeId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ r.scopeId }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ r.umcUserId }}</td>
               <td class="px-3 py-2.5 text-[12px]" :class="r.scopeType === 'allow' ? 'text-[var(--success)]' : 'text-[var(--danger)]'">{{ r.scopeType === 'allow' ? '允许' : '拒绝' }}</td>

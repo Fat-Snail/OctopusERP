@@ -125,8 +125,8 @@ onMounted(loadData)
         </thead>
         <tbody>
           <tr v-if="loading"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">加载中...</td></tr>
-          <tr v-else-if="!list.length"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
-          <tr v-else v-for="(row, idx) in list" :key="row.configId" class="border-b border-border last:border-0 hover:bg-subtle">
+          <tr v-else-if="!filteredRows.length"><td colspan="7" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
+          <tr v-else v-for="(row, idx) in filteredRows" :key="row.configId" class="border-b border-border last:border-0 hover:bg-subtle">
             <td class="px-4 py-2 text-[12px] font-mono-tnum text-muted-foreground">{{ (query.pageNum - 1) * query.pageSize + idx + 1 }}</td>
             <td class="px-4 py-2 text-[12px] text-foreground">{{ row.configName }}</td>
             <td class="px-4 py-2 text-[11px] font-mono-tnum text-muted-foreground">{{ row.configKey }}</td>

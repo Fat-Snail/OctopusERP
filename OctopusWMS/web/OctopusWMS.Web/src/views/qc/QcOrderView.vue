@@ -65,7 +65,7 @@ async function doRelist(row: QcOrder) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.qcOrderId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.qcOrderId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.qcNo }}</td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.rmaNo || '—' }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ row.productName }}</td>

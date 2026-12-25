@@ -64,7 +64,7 @@ function useTemplate(t: typeof FLOW_TEMPLATES[number]) {
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
       <div v-else-if="!rows.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无流程定义，点击「新建流程」开始设计</div>
       <div v-else class="grid grid-cols-2 gap-4">
-        <div v-for="d in rows" :key="d.id" class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
+        <div v-for="d in filteredRows" :key="d.id" class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
           <div class="flex items-start justify-between">
             <div class="flex items-center gap-3">
               <div class="w-9 h-9 bg-primary-soft rounded-lg flex items-center justify-center">

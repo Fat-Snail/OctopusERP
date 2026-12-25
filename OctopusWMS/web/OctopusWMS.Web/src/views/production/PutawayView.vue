@@ -69,7 +69,7 @@ const statusLabel: Record<string, string> = { pending: '待上架', done: '已�
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="t in rows" :key="t.putawayId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="t in filteredRows" :key="t.putawayId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ t.taskNo }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ t.productName }} <span class="text-muted-foreground">{{ t.productCode }}</span></td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ sourceLabel[t.sourceType] ?? t.sourceType }}<span v-if="t.sourceRefNo" class="font-mono-tnum text-[11px]"> · {{ t.sourceRefNo }}</span></td>

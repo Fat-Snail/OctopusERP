@@ -116,10 +116,10 @@ function toggleSelect(userId: number) {
 }
 
 function toggleSelectAll() {
-  if (selectedIds.value.length === users.value.length) {
+  if (selectedIds.value.length === filteredRows.value.length) {
     selectedIds.value = []
   } else {
-    selectedIds.value = users.value.map(u => u.userId)
+    selectedIds.value = filteredRows.value.map(u => u.userId)
   }
 }
 
@@ -273,9 +273,6 @@ onMounted(() => {
 
 <template>
   <div class="flex gap-3 h-[calc(100vh-160px)]">
-  <div class="px-4 py-2 border-b border-border">
-    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
-  </div>
     <!-- Dept tree sidebar -->
     <div class="w-[200px] shrink-0 bg-card border border-border rounded-lg overflow-hidden flex flex-col">
       <div class="px-3 py-2.5 border-b border-border">
@@ -301,6 +298,11 @@ onMounted(() => {
 
     <!-- Main content -->
     <div class="flex-1 min-w-0 flex flex-col bg-card border border-border rounded-lg overflow-hidden">
+      <!-- Custom filter bar -->
+      <div class="px-4 py-2 border-b border-border">
+        <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+      </div>
+
       <!-- Search bar -->
       <div class="flex items-center gap-2 px-4 py-3 border-b border-border flex-wrap">
         <div class="flex items-center gap-1.5">
@@ -397,7 +399,7 @@ onMounted(() => {
               <th class="w-10 px-3 py-2.5 text-center">
                 <input
                   type="checkbox"
-                  :checked="selectedIds.length === users.length && users.length > 0"
+                  :checked="selectedIds.length === filteredRows.length && filteredRows.length > 0"
                   class="w-3.5 h-3.5 rounded border-border cursor-pointer"
                   @change="toggleSelectAll"
                 />
@@ -417,12 +419,12 @@ onMounted(() => {
             <tr v-if="loading">
               <td colspan="10" class="py-8 text-center text-[12px] text-muted-foreground">加载中...</td>
             </tr>
-            <tr v-else-if="!users.length">
+            <tr v-else-if="!filteredRows.length">
               <td colspan="10" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td>
             </tr>
             <tr
               v-else
-              v-for="row in users"
+              v-for="row in filteredRows"
               :key="row.userId"
               class="border-b border-border last:border-0 hover:bg-subtle"
             >
@@ -491,7 +493,9 @@ onMounted(() => {
 
       <!-- Pagination -->
       <div class="flex items-center justify-between px-4 py-2.5 border-t border-border bg-card">
-        <span class="text-[12px] text-muted-foreground">共 {{ total }} 条</span>
+        <span class="text-[12px] text-muted-foreground">
+          共 {{ filter.activeRules.value.length ? filteredRows.length : total }} 条
+        </span>
         <div class="flex items-center gap-1">
           <button
             :disabled="query.pageNum <= 1"

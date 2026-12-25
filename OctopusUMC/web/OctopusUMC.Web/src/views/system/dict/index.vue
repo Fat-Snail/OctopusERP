@@ -125,9 +125,6 @@ onMounted(loadTypes)
 
 <template>
   <div class="flex gap-3">
-  <div class="px-4 py-2 border-b border-border">
-    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
-  </div>
     <!-- Left: dict type list -->
     <div class="w-[420px] shrink-0 bg-card border border-border rounded-lg overflow-hidden flex flex-col">
       <div class="flex items-center gap-2 px-3 py-3 border-b border-border flex-wrap">
@@ -177,6 +174,9 @@ onMounted(loadTypes)
         </span>
         <button v-if="activeType" class="h-7 px-3 bg-primary text-primary-foreground text-[12px] rounded-[var(--radius)] flex items-center gap-1.5 hover:opacity-90 cursor-pointer border-0" @click="openAddData"><Plus :size="12" /> 新增</button>
       </div>
+      <div class="px-4 py-2 border-b border-border">
+        <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+      </div>
       <div class="flex-1 overflow-auto">
         <table class="w-full">
           <thead>
@@ -190,8 +190,8 @@ onMounted(loadTypes)
           </thead>
           <tbody>
             <tr v-if="!activeType"><td colspan="5" class="py-8 text-center text-[12px] text-muted-foreground">← 请先选择左侧字典类型</td></tr>
-            <tr v-else-if="!dictData.length"><td colspan="5" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
-            <tr v-else v-for="row in dictData" :key="row.dictCode" class="border-b border-border last:border-0 hover:bg-subtle">
+            <tr v-else-if="!filteredRows.length"><td colspan="5" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
+            <tr v-else v-for="row in filteredRows" :key="row.dictCode" class="border-b border-border last:border-0 hover:bg-subtle">
               <td class="px-4 py-2 text-[12px] text-foreground font-medium">{{ row.dictLabel }}</td>
               <td class="px-4 py-2 text-[12px] font-mono-tnum text-muted-foreground">{{ row.dictValue }}</td>
               <td class="px-4 py-2 text-[12px] text-right font-mono-tnum text-muted-foreground">{{ row.dictSort }}</td>

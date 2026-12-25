@@ -58,7 +58,7 @@ onMounted(load)
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="row in list" :key="row.id" class="hover:bg-subtle">
+            <tr v-for="row in filteredRows" :key="row.id" class="hover:bg-subtle">
               <td class="px-3 py-2 font-medium truncate max-w-[180px]">{{ row.title }}</td>
               <td class="px-3 py-2 text-muted-foreground">{{ row.roomName }}</td>
               <td class="px-3 py-2 font-mono-tnum text-muted-foreground whitespace-nowrap">{{ row.startTime }}</td>

@@ -127,7 +127,7 @@ async function doApply(a: StockAdjust) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="c in counts" :key="c.countId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="c in filteredRows" :key="c.countId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px]"><div class="font-mono-tnum text-foreground">{{ c.countNo }}</div><div class="text-muted-foreground text-[11px]">{{ c.abcClass }} 类 · 每 {{ c.frequencyDays }} 天</div></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ c.dueDate?.slice(0, 10) }}</td>
               <td class="px-3 py-2.5 text-[11px] font-mono-tnum"><div v-for="i in c.items" :key="i.itemId" class="flex gap-1.5 items-center"><span class="text-muted-foreground">{{ i.locationCode }} {{ i.productCode }}</span><span class="text-foreground">{{ i.bookQty }}/{{ i.actualQty }}</span><span v-if="i.diffQty !== 0" :class="i.diffQty < 0 ? 'text-destructive' : 'text-amber-600'">{{ i.diffQty > 0 ? '+' : '' }}{{ i.diffQty }}</span><span v-if="i.diffReason" class="text-primary">{{ reasonLabel(i.diffReason) }}</span></div></td>

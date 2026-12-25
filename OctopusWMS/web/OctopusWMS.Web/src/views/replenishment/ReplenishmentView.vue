@@ -79,7 +79,7 @@ async function doIgnore(row: ReplenishmentSuggestion) {
             <th class="text-right text-[11px] text-muted-foreground px-3 py-2.5 font-medium border-b border-border">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.suggestionId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.suggestionId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-foreground">{{ row.suggestionNo }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground"><button v-if="row.plmProductId" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId)">{{ row.productName }}</button><span v-else>{{ row.productName }}</span> <span class="text-muted-foreground">{{ row.sku }}</span></td>
               <td class="px-3 py-2.5 text-[12px] font-mono-tnum text-muted-foreground">{{ row.sourceWarehouseId }} → {{ row.targetWarehouseId }}</td>

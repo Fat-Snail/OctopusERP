@@ -204,8 +204,8 @@ onMounted(loadRoles)
         </thead>
         <tbody>
           <tr v-if="loading"><td colspan="8" class="py-8 text-center text-[12px] text-muted-foreground">加载中...</td></tr>
-          <tr v-else-if="!roles.length"><td colspan="8" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
-          <tr v-else v-for="row in roles" :key="row.roleId" class="border-b border-border last:border-0 hover:bg-subtle">
+          <tr v-else-if="!filteredRows.length"><td colspan="8" class="py-8 text-center text-[12px] text-muted-foreground">暂无数据</td></tr>
+          <tr v-else v-for="row in filteredRows" :key="row.roleId" class="border-b border-border last:border-0 hover:bg-subtle">
             <td class="px-3 py-2 text-center"><input type="checkbox" :checked="selectedIds.includes(row.roleId)" class="w-3.5 h-3.5 rounded border-border cursor-pointer" @change="toggleSelect(row.roleId)" /></td>
             <td class="px-4 py-2 text-[12px] text-foreground font-medium">{{ row.roleName }}</td>
             <td class="px-4 py-2 text-[12px] font-mono-tnum text-muted-foreground">{{ row.roleKey }}</td>

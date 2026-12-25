@@ -105,7 +105,7 @@ onMounted(load)
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
-            <tr v-for="row in rooms" :key="row.id" class="hover:bg-subtle">
+            <tr v-for="row in filteredRows" :key="row.id" class="hover:bg-subtle">
               <td class="px-3 py-2 font-medium">{{ row.name }}</td>
               <td class="px-3 py-2 text-muted-foreground">{{ row.capacity }} 人</td>
               <td class="px-3 py-2 text-muted-foreground">{{ row.location || '-' }}</td>

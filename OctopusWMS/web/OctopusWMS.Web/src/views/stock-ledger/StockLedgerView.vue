@@ -107,7 +107,7 @@ function reset() { stockTypeFilter.value = ''; refNo.value = ''; warehouseId.val
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in rows" :key="row.ledgerId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
+            <tr v-for="row in filteredRows" :key="row.ledgerId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)]">
               <td class="px-3 py-2.5 text-[11px] font-mono-tnum text-muted-foreground">{{ row.createdAt.slice(0, 16).replace('T', ' ') }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">WH-{{ row.warehouseId }} / <span :class="row.customsStatus === 'bonded' || row.stockType === 'bonded' ? 'text-primary' : 'text-muted-foreground'" :title="`旧属性：${row.stockType}`">{{ dimensionText(row) }}</span></td>
               <td class="px-3 py-2.5 text-[12px] text-foreground"><button v-if="row.plmProductId" class="text-left text-primary hover:underline border-0 bg-transparent cursor-pointer p-0 text-[12px]" @click="openProduct(row.plmProductId)">{{ row.productName }}</button><span v-else>{{ row.productName }}</span></td>

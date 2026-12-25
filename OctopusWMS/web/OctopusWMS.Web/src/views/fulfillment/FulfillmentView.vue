@@ -95,7 +95,7 @@ onMounted(loadRules)
             <th class="text-left text-[11px] text-muted-foreground px-3 py-2.5 font-medium">启用</th>
           </tr></thead>
           <tbody>
-            <tr v-for="r in rules" :key="r.ruleId" class="border-b border-border last:border-0">
+            <tr v-for="r in filteredRows" :key="r.ruleId" class="border-b border-border last:border-0">
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ r.ruleName }}</td>
               <td class="px-3 py-2.5 text-[12px] text-foreground">{{ r.destinationCountry }}</td>
               <td class="px-3 py-2.5 text-[12px] text-muted-foreground">{{ r.warehouseType }}</td>
