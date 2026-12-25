@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/umcFilterFields'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { Search, RefreshCw, Plus, Edit, Trash2 } from '@lucide/vue'
 import { get, post, put, del } from '@/utils/http'
@@ -9,6 +11,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 const loading = ref(false)
 const submitting = ref(false)
 const menuTree = ref<MenuResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: menuTree, pageKey: 'umc-menu', tabPath: '/system/menu' })
 const menuTreeForSelect = ref<MenuResponse[]>([])
 const dialogOpen = ref(false)
 const isEdit = ref(false)
@@ -142,6 +146,9 @@ onMounted(loadMenus)
 
 <template>
   <div class="bg-card border border-border rounded-lg overflow-hidden">
+  <div class="px-4 py-2 border-b border-border">
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+  </div>
     <div class="flex items-center gap-2 px-4 py-3 border-b border-border">
       <div class="flex items-center gap-1.5">
         <span class="text-[12px] text-muted-foreground">所属系统</span>

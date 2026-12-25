@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/umcFilterFields'
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { Search, RefreshCw, UserX, Wifi } from '@lucide/vue'
 import { del } from '@/utils/http'
@@ -10,6 +12,8 @@ import * as signalR from '@microsoft/signalr'
 const loading = ref(false)
 const connected = ref(false)
 const list = ref<OnlineUserResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'umc-online', tabPath: '/monitor/online' })
 const total = ref(0)
 const query = reactive({ pageNum: 1, pageSize: 10, userName: '', ipaddr: '' })
 
@@ -74,6 +78,9 @@ onUnmounted(async () => {
 
 <template>
   <div class="bg-card border border-border rounded-lg overflow-hidden">
+  <div class="px-4 py-2 border-b border-border">
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+  </div>
     <div class="px-4 py-3 border-b border-border space-y-3">
       <div class="flex items-center gap-2">
         <Wifi :size="13" :class="connected ? 'text-[var(--success)]' : 'text-muted-foreground'" />

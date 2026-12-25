@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/umcFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Search, RefreshCw, Plus, Trash2, Edit, KeyRound, Download, Upload } from '@lucide/vue'
 import { get, post, put, del } from '@/utils/http'
@@ -13,6 +15,8 @@ const userStore = useUserStore()
 const loading = ref(false)
 const submitting = ref(false)
 const users = ref<UserResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: users, pageKey: 'umc-user', tabPath: '/system/user' })
 const total = ref(0)
 const selectedIds = ref<number[]>([])
 const deptTree = ref<DeptResponse[]>([])
@@ -269,6 +273,9 @@ onMounted(() => {
 
 <template>
   <div class="flex gap-3 h-[calc(100vh-160px)]">
+  <div class="px-4 py-2 border-b border-border">
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+  </div>
     <!-- Dept tree sidebar -->
     <div class="w-[200px] shrink-0 bg-card border border-border rounded-lg overflow-hidden flex flex-col">
       <div class="px-3 py-2.5 border-b border-border">

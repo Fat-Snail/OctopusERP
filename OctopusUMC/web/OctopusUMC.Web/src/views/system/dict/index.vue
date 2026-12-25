@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/umcFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Search, RefreshCw, Plus, Trash2, Edit } from '@lucide/vue'
 import { get, post, put, del } from '@/utils/http'
@@ -11,6 +13,8 @@ const loading = ref(false)
 const submitting = ref(false)
 const dictTypes = ref<DictTypeResponse[]>([])
 const dictData = ref<DictDataResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: dictData, pageKey: 'umc-dict-data', tabPath: '/system/dict' })
 const total = ref(0)
 const totalData = ref(0)
 const selectedTypeIds = ref<number[]>([])
@@ -121,6 +125,9 @@ onMounted(loadTypes)
 
 <template>
   <div class="flex gap-3">
+  <div class="px-4 py-2 border-b border-border">
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+  </div>
     <!-- Left: dict type list -->
     <div class="w-[420px] shrink-0 bg-card border border-border rounded-lg overflow-hidden flex flex-col">
       <div class="flex items-center gap-2 px-3 py-3 border-b border-border flex-wrap">

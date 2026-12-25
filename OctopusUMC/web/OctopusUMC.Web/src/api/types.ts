@@ -35,5 +35,9 @@ export interface LoginResponse {
   phoneNumber?: string
   sex?: string
   deptName?: string
+  tenant?: string | null
+  tenantId?: number | null
+  dept?: string | null
+  scopeLabel?: string | null
   postName?: string
 }

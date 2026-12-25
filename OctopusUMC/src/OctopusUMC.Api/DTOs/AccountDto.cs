@@ -32,6 +32,11 @@ public class LoginResponse
     public List<string> Roles { get; set; } = new();
     /// <summary>权限标识列表</summary>
     public List<string> Permissions { get; set; } = new();
+    /// <summary>当前租户/公司（由部门树根节点解析，不伪造）</summary>
+    public string? Tenant { get; set; }
+    public long? TenantId { get; set; }
+    public string? Dept { get; set; }
+    public string? ScopeLabel { get; set; }
 }
 
 /// <summary>用户自助重置密码请求（凭邮件 token）</summary>

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using OctopusCommon.Seeding;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -100,6 +101,16 @@ public class AccountController : ControllerBase
         });
         _context.SaveChanges();
 
+        var loginDeptId = await _context.UserDepts
+            .Where(ud => ud.UserId == user.UserId)
+            .OrderByDescending(ud => ud.IsPrimary)
+            .Select(ud => (long?)ud.DeptId)
+            .FirstOrDefaultAsync();
+        var (loginTenantId, loginTenant) = ResolveCompany(loginDeptId);
+        var loginScope = userRoles.Any(r => r.RoleKey == "admin") ? "全局管理员"
+            : userRoles.Any(r => r.RoleKey == DemoCompanyProfile.YiYouAdminRoleKey) ? "本集团租户管理员"
+            : "本人及公海数据";
+
         return ApiResponse<LoginResponse>.Success(new LoginResponse
         {
             UserId = user.UserId,
@@ -111,6 +122,10 @@ public class AccountController : ControllerBase
             Sex = user.Sex,
             Roles = userRoles.Select(r => r.RoleKey).ToList(),
             Permissions = permissions,
+            TenantId = loginTenantId,
+            Tenant = loginTenant,
+            Dept = ResolveDeptName(loginDeptId),
+            ScopeLabel = loginScope,
         }, "登录成功");
     }
 
@@ -196,6 +211,13 @@ public class AccountController : ControllerBase
 
         var permissions = await UserPermissionResolver.ResolveAsync(_context, user.UserId);
 
+        var primaryDeptId = await _context.UserDepts
+            .Where(ud => ud.UserId == user.UserId)
+            .OrderByDescending(ud => ud.IsPrimary)
+            .Select(ud => (long?)ud.DeptId)
+            .FirstOrDefaultAsync();
+        var (tenantId, tenant) = ResolveCompany(primaryDeptId);
+
         var response = new LoginResponse
         {
             UserId = user.UserId,
@@ -207,6 +229,12 @@ public class AccountController : ControllerBase
             Sex = user.Sex,
             Roles = userRoles.Select(r => r.RoleKey).ToList(),
             Permissions = permissions,
+            TenantId = tenantId,
+            Tenant = tenant,
+            Dept = ResolveDeptName(primaryDeptId),
+            ScopeLabel = userRoles.Any(r => r.RoleKey == "admin") ? "全局管理员"
+                : userRoles.Any(r => r.RoleKey == DemoCompanyProfile.YiYouAdminRoleKey) ? "本集团租户管理员"
+                : "本人及公海数据",
         };
         await _distributedCache.SetStringAsync(cacheKey, JsonSerializer.Serialize(response),
             new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5) });
@@ -290,4 +318,20 @@ public class AccountController : ControllerBase
     /// <summary>失效指定用户的权限缓存（P1：用户角色分配 / 角色菜单变更时调用）</summary>
     public static void InvalidateUserPermsCache(IDistributedCache cache, long userId)
         => cache.Remove($"umc:user:perms:{userId}");
+
+    private static (long? CompanyId, string CompanyName) ResolveCompany(long? deptId)
+    {
+        if (deptId is not { } id || id <= 0) return (null, string.Empty);
+        var byId = DemoCompanyProfile.Departments.ToDictionary(d => d.Id);
+        (long Id, long ParentId, string Name, int Order)? cur = byId.GetValueOrDefault(id);
+        while (cur is not null)
+        {
+            if (cur.Value.ParentId == 0) return (cur.Value.Id, cur.Value.Name);
+            cur = byId.GetValueOrDefault(cur.Value.ParentId);
+        }
+        return (null, string.Empty);
+    }
+
+    private static string? ResolveDeptName(long? deptId)
+        => deptId.HasValue ? DemoCompanyProfile.Departments.FirstOrDefault(d => d.Id == deptId.Value).Name : null;
 }

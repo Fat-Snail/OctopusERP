@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/umcFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Search, RefreshCw, Plus, Trash2, Edit, ShieldCheck } from '@lucide/vue'
 import { get, post, put, del } from '@/utils/http'
@@ -10,6 +12,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 const loading = ref(false)
 const submitting = ref(false)
 const roles = ref<RoleResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: roles, pageKey: 'umc-role', tabPath: '/system/role' })
 const total = ref(0)
 const selectedIds = ref<number[]>([])
 const dialogOpen = ref(false)
@@ -165,6 +169,9 @@ onMounted(loadRoles)
 
 <template>
   <div class="bg-card border border-border rounded-lg overflow-hidden">
+  <div class="px-4 py-2 border-b border-border">
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+  </div>
     <div class="flex items-center gap-2 px-4 py-3 border-b border-border flex-wrap">
       <div class="flex items-center gap-1.5">
         <span class="text-[12px] text-muted-foreground">角色名称</span>

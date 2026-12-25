@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/umcFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Search, RefreshCw, Trash2, Eye } from '@lucide/vue'
 import { get, del } from '@/utils/http'
@@ -10,6 +12,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 const loading = ref(false)
 const error = ref('')
 const list = ref<OperlogResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'umc-operlog', tabPath: '/monitor/operlog' })
 const total = ref(0)
 const selected = ref<number[]>([])
 const detailOpen = ref(false)
@@ -73,6 +77,9 @@ onMounted(loadData)
 
 <template>
   <div class="bg-card border border-border rounded-lg overflow-hidden">
+  <div class="px-4 py-2 border-b border-border">
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+  </div>
     <div class="flex items-center gap-2 px-4 py-3 border-b border-border flex-wrap">
       <div class="flex items-center gap-1.5">
         <span class="text-[12px] text-muted-foreground">操作人员</span>

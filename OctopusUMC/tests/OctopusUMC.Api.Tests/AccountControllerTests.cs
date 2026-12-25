@@ -32,6 +32,9 @@ public class AccountControllerTests : IClassFixture<TestWebApplicationFactory>
         result.Data!.UserName.Should().Be("admin");
         result.Data.Roles.Should().Contain("admin");
         result.Data.Permissions.Should().Contain("*:*:*");
+        // 租户信息来自部门树根，未命中时不伪造；数据范围按角色下发
+        result.Data.ScopeLabel.Should().Be("全局管理员");
+        if (result.Data.TenantId is null) result.Data.Tenant.Should().BeNullOrEmpty();
     }
 
     [Fact]

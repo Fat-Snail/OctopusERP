@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/umcFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Search, RefreshCw, Plus, Edit, Trash2, Play, Pause, RotateCcw } from '@lucide/vue'
 import { get, post, put, del } from '@/utils/http'
@@ -20,6 +22,8 @@ const query = reactive({ pageNum: 1, pageSize: 10, jobName: '', status: '' })
 const activeTab = ref<'jobs' | 'logs'>('jobs')
 const logLoading = ref(false)
 const logs = ref<JobLogResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: logs, pageKey: 'umc-job-logs', tabPath: '/tool/job' })
 const logTotal = ref(0)
 const logQuery = reactive({ pageNum: 1, pageSize: 20, status: '' })
 
@@ -135,6 +139,9 @@ onMounted(loadData)
 
 <template>
   <div class="space-y-0">
+  <div class="px-4 py-2 border-b border-border">
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+  </div>
     <!-- Tab bar -->
     <div class="flex border-b border-border bg-card rounded-t-lg px-4">
       <button v-for="tab in [{ key: 'jobs', label: '任务列表' }, { key: 'logs', label: '执行日志' }]"
