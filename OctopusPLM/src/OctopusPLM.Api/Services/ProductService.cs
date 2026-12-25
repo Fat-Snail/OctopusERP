@@ -27,7 +27,8 @@ public class ProductService
     public async Task<(List<ProductListRow> Rows, int Total)> GetListAsync(
         int page, int size, long? categoryId, string? keyword, string? status,
         decimal? minPrice = null, decimal? maxPrice = null,
-        DateTime? createdFrom = null, DateTime? createdTo = null, string? itemType = null)
+        DateTime? createdFrom = null, DateTime? createdTo = null, string? itemType = null,
+        string? rules = null)
     {
         var query = _db.Products.AsQueryable();
 
@@ -49,6 +50,8 @@ public class ProductService
             query = query.Where(p => p.CreatedAt >= createdFrom.Value);
         if (createdTo.HasValue)
             query = query.Where(p => p.CreatedAt <= createdTo.Value.AddDays(1));
+
+        query = PlmFilterSpecs.ApplyProducts(query, rules);
 
         var total = await query.CountAsync();
 

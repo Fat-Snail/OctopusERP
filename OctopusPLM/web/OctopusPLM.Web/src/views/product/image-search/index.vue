@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Upload, ScanSearch, X, ArrowLeft, Loader2, Info, AlertTriangle } from '@lucide/vue'
 import ButtonVue from '@/components/ui/button.vue'
@@ -7,6 +7,8 @@ import BadgeVue from '@/components/ui/badge.vue'
 import { searchByImage } from '@/api/product'
 import type { ImageSearchItem } from '@/api/product/types'
 import { oidcService } from '@/services/oidcService'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/plmFilterFields'
 
 const router = useRouter()
 const modelLoaded = ref(true)
@@ -29,6 +31,14 @@ const previewUrl = ref<string | null>(null)
 const selectedFile = ref<File | null>(null)
 const loading = ref(false)
 const results = ref<ImageSearchItem[]>([])
+const flatResults = computed(() => results.value.map(h => ({
+  ...h.product,
+  score: h.score,
+  imageDescription: h.imageDescription,
+  product: h.product,
+})))
+const filter = useDynamicLocalCustomFilter({ rows: flatResults, pageKey: 'plm:image-search-results', tabPath: '/plm/product/image-search' })
+const { filteredRows, fields } = filter
 const queryDescription = ref('')
 const searched = ref(false)
 const errorMsg = ref('')
@@ -260,11 +270,12 @@ function formatPrice(min: number, max: number) {
 
         <!-- Results list -->
         <div v-else class="space-y-3">
+          <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
           <p class="text-[12px] text-muted-foreground">
-            找到 <span class="text-foreground font-medium">{{ results.length }}</span> 个相似商品
+            找到 <span class="text-foreground font-medium">{{ filteredRows.length }}</span> 个相似商品
           </p>
           <div
-            v-for="(hit, idx) in results"
+            v-for="(hit, idx) in filteredRows"
             :key="hit.product.productId"
             class="flex items-start gap-3 p-3 border border-border rounded-[var(--radius-lg)] bg-card hover:border-primary/40 hover:bg-subtle transition-colors cursor-pointer"
             @click="router.push(`/plm/product/edit/${hit.product.productId}`)"

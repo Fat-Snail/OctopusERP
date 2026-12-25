@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
 import { usePlmPermsStore } from '@/store/modules/plmPerms'
 import { getMyMenus, type MenuNode } from '@/api/access'
+import { useWorkspaceTabs } from '@/composables/useWorkspaceTabs'
 
 const route = useRoute()
 const router = useRouter()
@@ -61,6 +62,9 @@ function visibleGroups(): NavGroup[] {
 }
 
 const groups = computed<NavGroup[]>(visibleGroups)
+
+const { registerMenus } = useWorkspaceTabs()
+watch(groups, gs => registerMenus(gs.flatMap(g => g.items.map(i => ({ path: i.path, title: i.label, group: g.group })))), { immediate: true })
 
 const localGroups: NavGroup[] = [
   {

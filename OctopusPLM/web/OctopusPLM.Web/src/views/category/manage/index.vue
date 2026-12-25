@@ -36,6 +36,8 @@ import type {
 } from "@/api/category/types";
 
 import { usePlmPermsStore } from '@/store/modules/plmPerms'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/plmFilterFields'
 
 // 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
 const perms = usePlmPermsStore()
@@ -265,18 +267,20 @@ async function saveBind() {
 
 // ── Attribute list ────────────────────────────────────────────────────────────
 const attributes = ref<PlmAttribute[]>([]);
+const attributeFilter = useDynamicLocalCustomFilter({ rows: attributes, pageKey: 'plm:category-attributes', tabPath: '/plm/category/manage' });
 const attrLoading = ref(false);
 const attrKeyword = ref("");
 
 const filteredAttributes = computed(() => {
   const kw = attrKeyword.value.toLowerCase();
+  const base = attributeFilter.filteredRows.value;
   return kw
-    ? attributes.value.filter(
+    ? base.filter(
         a =>
           a.name.toLowerCase().includes(kw) ||
           (a.code ?? "").toLowerCase().includes(kw)
       )
-    : attributes.value;
+    : base;
 });
 
 async function loadAttributes() {
@@ -619,6 +623,7 @@ onMounted(() => {
         </ButtonVue>
       </div>
       <div class="flex-1 overflow-y-auto">
+        <CustomFilterBar :filter="attributeFilter" :fields="attributeFilter.fields" :count-matches="attributeFilter.countMatches" />
         <div
           v-if="attrLoading"
           class="text-center py-8 text-[12px] text-muted-foreground"

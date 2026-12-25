@@ -115,6 +115,7 @@ export interface ProductListQuery {
   createdTo?: string
   withStock?: boolean
   withSales?: boolean
+  rules?: string
 }
 
 export interface ProductListResult {

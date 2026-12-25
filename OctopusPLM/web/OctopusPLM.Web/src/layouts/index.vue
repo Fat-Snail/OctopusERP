@@ -14,7 +14,9 @@ const pageTitle = computed(() => route.meta['title'] as string | undefined)
       <div class="flex flex-col h-full">
         <PageHeader v-if="pageTitle" :title="pageTitle" />
         <div class="flex-1 overflow-y-auto p-5">
-          <router-view />
+          <KeepAlive :max="12">
+            <component :is="route.matched[route.matched.length - 1]?.components?.default" :key="route.fullPath" />
+          </KeepAlive>
         </div>
       </div>
     </AppShell>

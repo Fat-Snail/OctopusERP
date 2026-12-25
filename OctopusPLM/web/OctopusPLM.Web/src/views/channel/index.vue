@@ -16,6 +16,8 @@ import type { ChannelDef, ChannelCategoryMappingItem, ChannelAttrMappingItem } f
 import type { PlmAttribute } from '@/api/category/types'
 
 import { usePlmPermsStore } from '@/store/modules/plmPerms'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/plmFilterFields'
 
 // 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
 const perms = usePlmPermsStore()
@@ -91,6 +93,8 @@ async function handleDeleteChannel(ch: ChannelDef) {
 
 // ── Category Mappings ─────────────────────────────────────────────────────────
 const mappings = ref<ChannelCategoryMappingItem[]>([])
+const filter = useDynamicLocalCustomFilter({ rows: mappings, pageKey: 'plm:channel-mappings', tabPath: '/plm/channel' })
+const { filteredRows, fields } = filter
 const selectedMapping = ref<ChannelCategoryMappingItem | null>(null)
 const mappingsLoading = ref(false)
 
@@ -353,11 +357,12 @@ onMounted(() => { loadChannels(); loadCategoryTree(); loadAttributes() })
         </div>
         <div v-else-if="mappingsLoading" class="text-center py-8 text-[12px] text-muted-foreground">加载中...</div>
         <template v-else>
-          <div v-if="mappings.length === 0" class="flex flex-col items-center justify-center py-10 text-[12px] text-muted-foreground">
+          <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+          <div v-if="filteredRows.length === 0" class="flex flex-col items-center justify-center py-10 text-[12px] text-muted-foreground">
             暂无类目映射，点击右上角 + 新建
           </div>
           <div
-            v-for="m in mappings"
+            v-for="m in filteredRows"
             :key="m.mappingId"
             :class="[
               'border-b border-border last:border-0 px-3 py-2.5 cursor-pointer transition-colors group',

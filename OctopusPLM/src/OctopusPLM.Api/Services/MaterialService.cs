@@ -10,7 +10,7 @@ public sealed record PagedMaterials(IReadOnlyList<Material> Rows, int Total, int
 
 public sealed class MaterialService(PlmDbContext db)
 {
-    public async Task<PagedMaterials> SearchAsync(string? keyword, string? type, string? status, bool selectableOnly, int page, int pageSize, CancellationToken ct)
+    public async Task<PagedMaterials> SearchAsync(string? keyword, string? type, string? status, bool selectableOnly, int page, int pageSize, CancellationToken ct, string? rules = null)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
         var query = db.Materials.AsNoTracking().AsQueryable();
@@ -22,6 +22,7 @@ public sealed class MaterialService(PlmDbContext db)
         if (!string.IsNullOrWhiteSpace(type)) query = query.Where(x => x.MaterialType == type);
         if (selectableOnly) query = query.Where(x => x.Status == "active");
         else if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status);
+        query = PlmFilterSpecs.ApplyMaterials(query, rules);
         var total = await query.CountAsync(ct);
         var rows = await query.OrderBy(x => x.MaterialCode).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return new(rows, total, page, pageSize);

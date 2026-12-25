@@ -11,8 +11,8 @@ namespace OctopusPLM.Api.Controllers;
 public sealed class MaterialsController(MaterialService service) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Search(string? keyword, string? type, string? status, bool selectableOnly = false, int page = 1, int pageSize = 20, CancellationToken ct = default)
-        => Ok(new { code = 200, msg = "ok", data = await service.SearchAsync(keyword, type, status, selectableOnly, page, pageSize, ct) });
+    public async Task<IActionResult> Search(string? keyword, string? type, string? status, bool selectableOnly = false, int page = 1, int pageSize = 20, CancellationToken ct = default, string? rules = null)
+        => Ok(new { code = 200, msg = "ok", data = await service.SearchAsync(keyword, type, status, selectableOnly, page, pageSize, ct, rules) });
 
     [HttpPost, Authorize(Policy = "MaterialManage")]
     public async Task<IActionResult> Create(MaterialWriteRequest request, CancellationToken ct) => await Execute(async () => await service.CreateAsync(request, UserId(), UserName(), ct));

@@ -54,6 +54,32 @@ import type {
 } from "@/api/product/types";
 
 import { usePlmPermsStore } from '@/store/modules/plmPerms'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { isCompleteRule, type FilterField, type FilterGroup } from '@/lib/filterRules'
+
+// 自定义筛选字段白名单（与后端 PlmFilterSpecs.ProductFields 对齐）
+const PRODUCT_FILTER_FIELDS: FilterField[] = [
+  { key: 'productName', label: '商品名称', type: 'text' },
+  { key: 'categoryId', label: '类目ID', type: 'number' },
+  { key: 'status', label: '状态', type: 'enum', options: [
+    { value: 'draft', label: '草稿' }, { value: 'pending_review', label: '待审核' },
+    { value: 'approved', label: '已通过' }, { value: 'rejected', label: '已驳回' },
+    { value: 'active', label: '已上架' }, { value: 'discontinued', label: '已下架' },
+  ] },
+  { key: 'itemType', label: '商品类型', type: 'enum', options: [
+    { value: 'finished', label: '成品' }, { value: 'semi_finished', label: '半成品' },
+  ] },
+  { key: 'sourceChannel', label: '来源渠道', type: 'text' },
+  { key: 'sourceId', label: '来源ID', type: 'text' },
+  { key: 'sourceCategoryName', label: '来源类目', type: 'text' },
+  { key: 'seasonCode', label: '季节编码', type: 'text' },
+  { key: 'styleCode', label: '款式编码', type: 'text' },
+  { key: 'series', label: '系列', type: 'text' },
+  { key: 'createdBy', label: '创建人ID', type: 'number' },
+  { key: 'createdAt', label: '创建时间', type: 'date' },
+  { key: 'updatedAt', label: '更新时间', type: 'date' },
+]
 
 // 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
 const perms = usePlmPermsStore()
@@ -591,6 +617,19 @@ async function loadStats() {
   }
 }
 
+const filter = useCustomFilter({
+  pageKey: 'plm:product-list',
+  tabPath: '/plm/product',
+  onChanged: () => { page.value = 1; void loadData() },
+})
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const complete = group.rules.filter(isCompleteRule)
+  if (!complete.length) return total.value
+  const res = await getProductList({ size: 1, rules: JSON.stringify({ logic: group.logic, rules: complete }) })
+  return res.total
+}
+
 async function loadData() {
   loading.value = true;
   try {
@@ -607,7 +646,8 @@ async function loadData() {
         maxPriceFilter.value !== "" ? Number(maxPriceFilter.value) : undefined,
       createdFrom: createdFromFilter.value || undefined,
       createdTo: createdToFilter.value || undefined,
-      withStock: true
+      withStock: true,
+      rules: filter.rulesParam.value
     });
     list.value = res.rows;
     total.value = res.total;
@@ -1029,6 +1069,9 @@ onUnmounted(() => {
         <ButtonVue variant="outline" size="sm" @click="search">应用</ButtonVue>
       </div>
     </div>
+
+    <!-- 用户自定义筛选（视图条 + 规则抽屉） -->
+    <CustomFilterBar :filter="filter" :fields="PRODUCT_FILTER_FIELDS" :count-matches="countMatches" />
 
     <!-- Toolbar -->
     <div class="flex items-center gap-2 flex-wrap">

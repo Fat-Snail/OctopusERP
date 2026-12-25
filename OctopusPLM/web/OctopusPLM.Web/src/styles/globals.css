@@ -143,8 +143,8 @@
   }
 
   /* Density overrides via data attribute */
-  [data-density="compact"] { --density: 0.85; }
-  [data-density="comfy"]   { --density: 1.15; }
+  html[data-density="compact"] { --density: 0.85; }
+  html[data-density="comfy"]   { --density: 1.15; }
 
   /* Scrollbar styling */
   .scrollbar-thin {

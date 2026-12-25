@@ -13,6 +13,8 @@ import {
 } from "./validation";
 
 import { usePlmPermsStore } from '@/store/modules/plmPerms'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/plmFilterFields'
 
 // 写操作按钮与后端命名策略同源隐藏（策略表见 PlmPolicies.Rules）。
 const perms = usePlmPermsStore()
@@ -62,6 +64,8 @@ const manufacturingHttp = createAuthedHttp("/api/manufacturing");
 const templateHttp = createAuthedHttp("/api/bom-templates");
 const products = ref<Product[]>([]);
 const versions = ref<VersionRow[]>([]);
+const filter = useDynamicLocalCustomFilter({ rows: versions, pageKey: 'plm:manufacturing-versions', tabPath: '/plm/manufacturing' });
+const { filteredRows, fields } = filter;
 const materialOptions = ref<MaterialRow[]>([]);
 const materialLoading = ref(false);
 const activeMaterialRow = ref<number | null>(null);
@@ -632,6 +636,7 @@ onMounted(load);
         }}
       </button>
     </div>
+    <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
     <div class="bg-card border border-border rounded-lg overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-muted">
@@ -647,7 +652,7 @@ onMounted(load);
         </thead>
         <tbody>
           <tr
-            v-for="v in versions"
+            v-for="v in filteredRows"
             :key="v.manufacturingVersionId"
             class="border-t border-border"
           >

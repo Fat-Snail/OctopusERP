@@ -60,9 +60,10 @@ public class ProductController : ControllerBase
         [FromQuery] DateTime? createdTo = null,
         [FromQuery] string? itemType = null,
         [FromQuery] bool withStock = false,
-        [FromQuery] bool withSales = false)
+        [FromQuery] bool withSales = false,
+        [FromQuery] string? rules = null)
     {
-        var (rows, total) = await _service.GetListAsync(page, size, categoryId, keyword, status, minPrice, maxPrice, createdFrom, createdTo, itemType);
+        var (rows, total) = await _service.GetListAsync(page, size, categoryId, keyword, status, minPrice, maxPrice, createdFrom, createdTo, itemType, rules);
 
         if (withStock || withSales)
         {

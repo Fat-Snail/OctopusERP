@@ -130,6 +130,11 @@ builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcMenuService(
     builder.Configuration,
     sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcMenuService>>(),
     "PLM"));
+builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcUserService(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    builder.Configuration,
+    sp.GetRequiredService<ILogger<OctopusCommon.Services.UmcUserService>>(),
+    "PLM"));
 builder.Services.AddSingleton<OctopusPLM.Api.Services.VectorService>();
 builder.Services.AddSingleton<OctopusPLM.Api.Services.ModelDownloadService>();
 builder.Services.AddSingleton<OctopusPLM.Api.Services.VectorScanService>();

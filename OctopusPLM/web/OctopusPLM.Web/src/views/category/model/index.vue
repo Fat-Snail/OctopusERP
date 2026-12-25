@@ -14,6 +14,8 @@ import type {
   CategoryModelDetailResponse, CategoryTreeNode, CategoryModelVersionSummary,
   CategoryAttributeGrouped, CategoryAttributeResponse, PlmAttribute,
 } from '@/api/category/types'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/plmFilterFields'
 
 // ── Tree ──────────────────────────────────────────────────────────────────────
 const loadingTree = ref(false)
@@ -43,6 +45,8 @@ function findFirstLeaf(nodes: CategoryTreeNode[]): CategoryTreeNode | null {
 const loadingModel = ref(false)
 const model = ref<CategoryModelDetailResponse | null>(null)
 const versions = ref<CategoryModelVersionSummary[]>([])
+const filter = useDynamicLocalCustomFilter({ rows: versions, pageKey: 'plm:category-model-versions', tabPath: '/plm/category-model' })
+const { filteredRows, fields } = filter
 const selectedVersionId = ref<number | null>(null)
 const versionAttrs = ref<CategoryAttributeGrouped[]>([])
 const loadingAttrs = ref(false)
@@ -389,6 +393,8 @@ onMounted(loadTree)
           </div>
         </div>
 
+        <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+
         <!-- Version list with selection -->
         <div class="bg-card border border-border rounded-[var(--radius)] p-5">
           <div class="text-[13px] font-semibold text-foreground mb-3">版本列表</div>
@@ -407,7 +413,7 @@ onMounted(loadTree)
               </thead>
               <tbody>
                 <tr
-                  v-for="v in versions"
+                  v-for="v in filteredRows"
                   :key="v.modelVersionId"
                   :class="[
                     'border-b border-border transition-colors cursor-pointer',
