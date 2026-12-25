@@ -2,6 +2,9 @@
 import { ref, onMounted, computed } from 'vue'
 import { Search, Plus, ClipboardCheck } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { LEAVE_FIELDS, KPI_FIELDS } from '@/lib/hrmFilterFields'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getEmployees, getLeaveBalance, adjustLeaveBalance, getKpis, createKpi, submitKpi, type Employee, type LeaveBalance, type Kpi } from '@/api'
@@ -16,6 +19,9 @@ const selectedEmp = ref<number | null>(null)
 const keyword = ref('')
 const leaveRows = ref<LeaveBalance[]>([])
 const kpiRows = ref<Kpi[]>([])
+
+const { filteredRows: filteredLeaveRows, ...leaveFilter } = useLocalCustomFilter({ rows: leaveRows, fields: LEAVE_FIELDS, pageKey: 'hrm-leave', tabPath: '/leave-kpi' })
+const { filteredRows: filteredKpiRows, ...kpiFilter } = useLocalCustomFilter({ rows: kpiRows, fields: KPI_FIELDS, pageKey: 'hrm-kpi', tabPath: '/leave-kpi' })
 const loadingLeave = ref(false)
 const loadingKpi = ref(false)
 
@@ -90,7 +96,8 @@ onMounted(async () => { await loadEmployees(); await Promise.all([loadLeave(), l
 
       <div v-if="!selectedEmp" class="bg-card border border-border rounded-[var(--radius-lg)] p-8 text-center text-[12px] text-muted-foreground">请先选择一名员工</div>
 
-      <div v-else-if="tab === 'leave'" class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+      <div v-else-if="tab === 'leave'" class="bg-card border border-border rounded-[var(--radius-lg)] p-3 space-y-3">
+        <CustomFilterBar :filter="leaveFilter" :fields="LEAVE_FIELDS" :count-matches="leaveFilter.countMatches" />
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr>
             <th class="text-left px-4 py-2.5 font-medium">假期类型</th><th class="text-left px-4 py-2.5 font-medium">年度</th>
@@ -99,8 +106,8 @@ onMounted(async () => { await loadEmployees(); await Promise.all([loadLeave(), l
           </tr></thead>
           <tbody>
             <tr v-if="loadingLeave"><td colspan="5" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="leaveRows.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无假期余额</td></tr>
-            <tr v-for="r in leaveRows" :key="r.balanceId" class="border-t border-border">
+            <tr v-else-if="filteredLeaveRows.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无假期余额</td></tr>
+            <tr v-for="r in filteredLeaveRows" :key="r.balanceId" class="border-t border-border">
               <td class="px-4 py-2.5">{{ leaveType[r.leaveType] ?? r.leaveType }}</td><td class="px-4 py-2.5 text-muted-foreground">{{ r.year }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ r.totalDays }}</td><td class="px-4 py-2.5 text-right font-mono-tnum">{{ r.usedDays }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum font-medium">{{ r.remainingDays }}</td>
@@ -109,7 +116,8 @@ onMounted(async () => { await loadEmployees(); await Promise.all([loadLeave(), l
         </table>
       </div>
 
-      <div v-else class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+      <div v-else class="bg-card border border-border rounded-[var(--radius-lg)] p-3 space-y-3">
+        <CustomFilterBar :filter="kpiFilter" :fields="KPI_FIELDS" :count-matches="kpiFilter.countMatches" />
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr>
             <th class="text-left px-4 py-2.5 font-medium">考核周期</th><th class="text-left px-4 py-2.5 font-medium">标题</th>
@@ -118,8 +126,8 @@ onMounted(async () => { await loadEmployees(); await Promise.all([loadLeave(), l
           </tr></thead>
           <tbody>
             <tr v-if="loadingKpi"><td colspan="6" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="kpiRows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无 KPI 记录</td></tr>
-            <tr v-for="k in kpiRows" :key="k.kpiId" class="border-t border-border">
+            <tr v-else-if="filteredKpiRows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无 KPI 记录</td></tr>
+            <tr v-for="k in filteredKpiRows" :key="k.kpiId" class="border-t border-border">
               <td class="px-4 py-2.5 font-mono-tnum">{{ k.period }}</td><td class="px-4 py-2.5">{{ k.title }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ k.score ?? '—' }}</td><td class="px-4 py-2.5">{{ k.grade ?? '—' }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="k.status" :labels="kpiStatus" /></td>

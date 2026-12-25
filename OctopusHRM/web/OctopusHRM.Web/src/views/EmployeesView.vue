@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { Plus, Search, UserMinus } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { EMPLOYEE_FIELDS } from '@/lib/hrmFilterFields'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getEmployees, createEmployee, resignEmployee, type Employee } from '@/api'
@@ -13,6 +16,8 @@ import { maskText } from '@/utils/sensitive'
 const perms = useHrmPermsStore()
 
 const rows = ref<Employee[]>([])
+
+const { filteredRows, ...filter } = useLocalCustomFilter({ rows, fields: EMPLOYEE_FIELDS, pageKey: 'hrm-employees', tabPath: '/employees' })
 const loading = ref(false)
 const keyword = ref('')
 const statusFilter = ref('')
@@ -66,14 +71,15 @@ onMounted(load)
         <button v-if="perms.hasPerm('hrm:employee:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增员工</button>
       </template>
     </PageHeader>
-    <div class="p-5">
+    <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="EMPLOYEE_FIELDS" :count-matches="filter.countMatches" />
       <div class="flex items-center gap-3 mb-4">
         <input v-model="keyword" placeholder="姓名 / 工号" class="h-8 px-3 border border-border rounded bg-card text-[12px] w-56" @keyup.enter="load" />
         <select v-model="statusFilter" class="h-8 px-2 border border-border rounded bg-card text-[12px]" @change="load">
           <option value="">全部状态</option><option value="active">在职</option><option value="probation">试用</option><option value="resigned">已离职</option>
         </select>
         <button class="flex items-center gap-1 h-8 px-3 border border-border rounded bg-card text-[12px] cursor-pointer" @click="load"><Search :size="13" /> 查询</button>
-        <span class="ml-auto text-[11px] text-muted-foreground">共 {{ rows.length }} 人</span>
+        <span class="ml-auto text-[11px] text-muted-foreground">共 {{ filteredRows.length }} 人</span>
       </div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
@@ -86,8 +92,8 @@ onMounted(load)
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="9" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="9" class="text-center py-8 text-muted-foreground">暂无员工</td></tr>
-            <tr v-for="r in rows" :key="r.employeeId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredRows.length === 0"><td colspan="9" class="text-center py-8 text-muted-foreground">暂无员工</td></tr>
+            <tr v-for="r in filteredRows" :key="r.employeeId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.employeeNo }}</td>
               <td class="px-4 py-2.5 font-medium">{{ r.fullName }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.department || '—' }}</td>
