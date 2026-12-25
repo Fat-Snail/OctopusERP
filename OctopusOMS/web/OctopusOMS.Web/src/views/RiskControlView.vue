@@ -2,6 +2,9 @@
 import { onMounted, reactive, ref } from 'vue'
 import { Plus, Trash2, CheckCircle, XCircle } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { BLACKLIST_FIELDS, RISK_RULE_FIELDS, RISK_REVIEW_FIELDS } from '@/lib/omsFilterFields'
 import Modal from '@/components/ui/Modal.vue'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 import { maskText } from '@/utils/sensitive'
@@ -18,6 +21,10 @@ const tab = ref<'blacklist' | 'rules' | 'reviews'>('blacklist')
 const blacklist = ref<RiskBlacklist[]>([])
 const rules = ref<RiskRule[]>([])
 const reviews = ref<RiskReview[]>([])
+
+const { filteredRows: filteredBlacklist, ...blacklistFilter } = useLocalCustomFilter({ rows: blacklist, fields: BLACKLIST_FIELDS, pageKey: 'oms-risk-blacklist', tabPath: '/risk' })
+const { filteredRows: filteredRiskRules, ...riskRuleFilter } = useLocalCustomFilter({ rows: rules, fields: RISK_RULE_FIELDS, pageKey: 'oms-risk-rules', tabPath: '/risk' })
+const { filteredRows: filteredReviews, ...reviewFilter } = useLocalCustomFilter({ rows: reviews, fields: RISK_REVIEW_FIELDS, pageKey: 'oms-risk-reviews', tabPath: '/risk' })
 const open = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -106,6 +113,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
       <p v-if="error" class="text-[12px] text-danger">{{ error }}</p>
       <p v-if="notice" class="text-[12px] text-primary">{{ notice }}</p>
 
+      <CustomFilterBar v-if="tab === 'blacklist'" :filter="blacklistFilter" :fields="BLACKLIST_FIELDS" :count-matches="blacklistFilter.countMatches" />
       <!-- 黑名单 -->
       <div v-if="tab === 'blacklist'" class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
@@ -115,8 +123,8 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
             <th class="text-right px-4 py-2.5 font-medium">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-if="blacklist.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无黑名单项</td></tr>
-            <tr v-for="b in blacklist" :key="b.blacklistId" class="border-t border-border">
+            <tr v-if="filteredBlacklist.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无黑名单项</td></tr>
+            <tr v-for="b in filteredBlacklist" :key="b.blacklistId" class="border-t border-border">
               <td class="px-4 py-2.5">{{ matchLabels[b.matchType] || b.matchType }}</td>
               <td class="px-4 py-2.5 font-mono">{{ maskText(b.matchValue, perms.canViewSensitive) }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ b.reason || '—' }}</td>
@@ -130,7 +138,8 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
       </div>
 
       <!-- 风控规则 -->
-      <div v-else-if="tab === 'rules'" class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+      <div v-else-if="tab === 'rules'" class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden p-3 space-y-3">
+      <CustomFilterBar :filter="riskRuleFilter" :fields="RISK_RULE_FIELDS" :count-matches="riskRuleFilter.countMatches" />
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr>
             <th class="text-left px-4 py-2.5 font-medium">规则名称</th><th class="text-left px-4 py-2.5 font-medium">类型</th>
@@ -138,8 +147,8 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
             <th class="text-left px-4 py-2.5 font-medium">条件</th><th class="text-right px-4 py-2.5 font-medium">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-if="rules.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无风控规则</td></tr>
-            <tr v-for="r in rules" :key="r.ruleId" class="border-t border-border">
+            <tr v-if="filteredRiskRules.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无风控规则</td></tr>
+            <tr v-for="r in filteredRiskRules" :key="r.ruleId" class="border-t border-border">
               <td class="px-4 py-2.5 font-medium">{{ r.ruleName }}</td>
               <td class="px-4 py-2.5">{{ ruleLabels[r.ruleType] || r.ruleType }}</td>
               <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded text-[11px]" :class="r.action === 'block' ? 'bg-muted text-danger' : 'bg-muted text-primary'">{{ r.action === 'block' ? '直接拦截' : '人工复核' }}</span></td>
@@ -154,6 +163,7 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
       </div>
 
       <!-- 复核队列 -->
+      <CustomFilterBar v-if="tab === 'reviews'" :filter="reviewFilter" :fields="RISK_REVIEW_FIELDS" :count-matches="reviewFilter.countMatches" />
       <div v-else class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr>
@@ -162,8 +172,8 @@ onMounted(async () => { await loadBlacklist(); await loadRules(); await loadRevi
             <th class="text-left px-4 py-2.5 font-medium">状态</th><th class="text-right px-4 py-2.5 font-medium">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-if="reviews.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无复核任务</td></tr>
-            <tr v-for="v in reviews" :key="v.reviewId" class="border-t border-border">
+            <tr v-if="filteredReviews.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无复核任务</td></tr>
+            <tr v-for="v in filteredReviews" :key="v.reviewId" class="border-t border-border">
               <td class="px-4 py-2.5 font-mono-tnum">#{{ v.reviewId }}</td>
               <td class="px-4 py-2.5 font-mono-tnum">{{ v.orderId }}</td>
               <td class="px-4 py-2.5 font-mono">{{ v.source }}</td>

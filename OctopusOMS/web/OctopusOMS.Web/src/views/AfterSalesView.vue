@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { Plus, CheckCircle, CircleCheck, XCircle, Play, Ban, Eye, History } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { AFTER_SALE_FIELDS } from '@/lib/omsFilterFields'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -18,6 +21,8 @@ import {
 } from '@/api'
 
 const rows = ref<AfterSale[]>([])
+
+const { filteredRows, ...filter } = useLocalCustomFilter({ rows, fields: AFTER_SALE_FIELDS, pageKey: 'oms-after-sales', tabPath: '/after-sales' })
 const loading = ref(false)
 const statusFilter = ref('')
 const typeFilter = ref('')
@@ -110,6 +115,7 @@ onMounted(load)
       </template>
     </PageHeader>
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="AFTER_SALE_FIELDS" :count-matches="filter.countMatches" />
       <p v-if="error" class="text-[12px] text-danger">{{ error }}</p>
       <p v-if="notice" class="text-[12px] text-primary">{{ notice }}</p>
       <div class="flex items-center gap-3">
@@ -121,7 +127,7 @@ onMounted(load)
           <option value="">全部类型</option>
           <option v-for="(v, k) in typeLabels" :key="k" :value="k">{{ v }}</option>
         </select>
-        <span class="ml-auto text-[11px] text-muted-foreground">共 {{ rows.length }} 条</span>
+        <span class="ml-auto text-[11px] text-muted-foreground">共 {{ filteredRows.length }} 条</span>
       </div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
@@ -135,8 +141,8 @@ onMounted(load)
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="9" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="9" class="text-center py-8 text-muted-foreground">暂无售后单</td></tr>
-            <tr v-for="r in rows" :key="r.afterSaleId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredRows.length === 0"><td colspan="9" class="text-center py-8 text-muted-foreground">暂无售后单</td></tr>
+            <tr v-for="r in filteredRows" :key="r.afterSaleId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.afterSaleNo }}</td><td class="px-4 py-2.5 font-mono-tnum">{{ r.orderId }}</td>
               <td class="px-4 py-2.5">{{ typeLabels[r.afterSaleType] ?? r.afterSaleType }}</td>
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.amount) }}</td>

@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { Plus, Pencil, Trash2, RefreshCw, Send, History } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { INVENTORY_RULE_FIELDS, INVENTORY_STOCK_FIELDS, INVENTORY_EVENT_FIELDS } from '@/lib/omsFilterFields'
 import Modal from '@/components/ui/Modal.vue'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 
@@ -19,6 +22,10 @@ const tab = ref<'rules' | 'stocks' | 'events'>('rules')
 const rows = ref<InventoryRule[]>([])
 const stocks = ref<InventoryStock[]>([])
 const events = ref<InventorySyncEvent[]>([])
+
+const { filteredRows: filteredRules, ...ruleFilter } = useLocalCustomFilter({ rows: rows, fields: INVENTORY_RULE_FIELDS, pageKey: 'oms-inventory-rules', tabPath: '/inventory' })
+const { filteredRows: filteredStocks, ...stockFilter } = useLocalCustomFilter({ rows: stocks, fields: INVENTORY_STOCK_FIELDS, pageKey: 'oms-inventory-stocks', tabPath: '/inventory' })
+const { filteredRows: filteredEvents, ...eventFilter } = useLocalCustomFilter({ rows: events, fields: INVENTORY_EVENT_FIELDS, pageKey: 'oms-inventory-events', tabPath: '/inventory' })
 const shops = ref<Shop[]>([])
 const loading = ref(false)
 const open = ref(false)
@@ -189,6 +196,7 @@ onMounted(async () => {
 
       <p v-if="notice" class="text-[12px] text-primary">{{ notice }}</p>
 
+      <CustomFilterBar v-if="tab === 'rules'" :filter="ruleFilter" :fields="INVENTORY_RULE_FIELDS" :count-matches="ruleFilter.countMatches" />
       <!-- 规则列表 -->
       <div v-if="tab === 'rules'" class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
@@ -203,8 +211,8 @@ onMounted(async () => {
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="7" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="7" class="text-center py-8 text-muted-foreground">暂无规则</td></tr>
-            <tr v-for="r in rows" :key="r.ruleId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredRules.length === 0"><td colspan="7" class="text-center py-8 text-muted-foreground">暂无规则</td></tr>
+            <tr v-for="r in filteredRules" :key="r.ruleId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-medium">{{ r.ruleName }}</td>
               <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded bg-muted text-muted-foreground">{{ typeLabel[r.ruleType] || r.ruleType }}</span></td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ shopName(r.shopId) }}</td>
@@ -227,6 +235,7 @@ onMounted(async () => {
 
       <!-- 库存账 -->
       <div v-else-if="tab === 'stocks'" class="space-y-4">
+      <CustomFilterBar :filter="stockFilter" :fields="INVENTORY_STOCK_FIELDS" :count-matches="stockFilter.countMatches" />
         <div class="bg-card border border-border rounded-[var(--radius-lg)] p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
           <div class="space-y-2">
             <p class="text-[12px] font-medium">手工调整库存</p>
@@ -271,8 +280,8 @@ onMounted(async () => {
             </tr></thead>
             <tbody>
               <tr v-if="loading"><td colspan="5" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-              <tr v-else-if="stocks.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无库存数据</td></tr>
-              <tr v-for="s in stocks" :key="s.stockId" class="border-t border-border hover:bg-[var(--subtle)]">
+              <tr v-else-if="filteredStocks.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无库存数据</td></tr>
+              <tr v-for="s in filteredStocks" :key="s.stockId" class="border-t border-border hover:bg-[var(--subtle)]">
                 <td class="px-4 py-2.5 font-mono">{{ s.channelSkuCode }}</td>
                 <td class="px-4 py-2.5">{{ s.warehouseCode }}</td>
                 <td class="px-4 py-2.5 font-mono-tnum">{{ s.availableQty }}</td>
@@ -285,7 +294,8 @@ onMounted(async () => {
       </div>
 
       <!-- 回写事件 -->
-      <div v-else class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+      <div v-else class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden p-3 space-y-3">
+      <CustomFilterBar :filter="eventFilter" :fields="INVENTORY_EVENT_FIELDS" :count-matches="eventFilter.countMatches" />
         <div class="p-3 border-b border-border flex items-center gap-2">
           <span class="text-[12px] text-muted-foreground">渠道库存回写事件（失败自动重试，连续 3 次失败告警）</span>
           <button class="ml-auto px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="loadEvents">刷新</button>
@@ -303,8 +313,8 @@ onMounted(async () => {
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="8" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="events.length === 0"><td colspan="8" class="text-center py-8 text-muted-foreground">暂无回写事件</td></tr>
-            <tr v-for="e in events" :key="e.eventId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredEvents.length === 0"><td colspan="8" class="text-center py-8 text-muted-foreground">暂无回写事件</td></tr>
+            <tr v-for="e in filteredEvents" :key="e.eventId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum">#{{ e.eventId }}</td>
               <td class="px-4 py-2.5">#{{ e.shopId }}</td>
               <td class="px-4 py-2.5 font-mono">{{ e.channelSkuCode }}</td>

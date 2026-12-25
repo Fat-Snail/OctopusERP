@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onActivated } from 'vue'
 import { useRoute } from 'vue-router'
 import { Search, Eye, Wallet, Warehouse, Ban, Truck } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -11,6 +11,10 @@ import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 import { maskText } from '@/utils/sensitive'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { ORDER_FIELDS } from '@/lib/omsFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 
 // 订单生命周期（支付/转正式/下推/取消）走 oms:order:manage；
 // 发货回传是渠道动作，走 oms:channel:manage，两者不能混用一个开关。
@@ -89,6 +93,12 @@ const statusLabels: Record<string, string> = {
   created: '已创建', presale: '预售中', paid: '已支付', processing: '处理中', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款', risk_hold: '风控待复核',
 }
 
+const filter = useCustomFilter({
+  pageKey: 'oms-orders',
+  tabPath: '/orders',
+  onChanged: () => { pageNum.value = 1; void load() },
+})
+
 async function load() {
   loading.value = true
   try {
@@ -102,11 +112,20 @@ async function load() {
       dateTo: dateTo.value || undefined,
       orderType: orderTypeFilter.value || undefined,
       createdBy: createdByFilter.value || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = res.rows
     total.value = res.total
   } catch { rows.value = [] } finally { loading.value = false }
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getOrders({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+
+onActivated(load)
 
 function shopName(id: number) { return shops.value.find(s => s.shopId === id)?.shopName ?? `#${id}` }
 
@@ -151,9 +170,10 @@ onMounted(async () => {
 
 <template>
   <div>
-    <PageHeader title="订单管理" sub="渠道订单的查询、支付、下推 WMS 与发货" />
-    <div class="p-5">
-      <p v-if="message" class="mb-4 text-[12px] text-danger">{{ message }}</p>
+    <PageHeader title="订单管理" system-badge="OMS" sub="渠道订单的查询、支付、下推 WMS 与发货" :meta="`共 ${total} 条订单 · 服务端白名单动态条件`" />
+    <div class="p-5 space-y-3">
+      <p v-if="message" class="text-[12px] text-danger">{{ message }}</p>
+      <CustomFilterBar :filter="filter" :fields="ORDER_FIELDS" :count-matches="countMatches" />
       <div class="flex flex-wrap items-center gap-2 mb-4">
         <div class="relative">
           <Search class="absolute left-2 top-[7px] text-muted-foreground pointer-events-none" :size="13" />

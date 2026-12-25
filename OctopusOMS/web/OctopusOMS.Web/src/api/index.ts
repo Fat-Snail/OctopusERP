@@ -135,6 +135,8 @@ export interface OrderQuery {
   orderType?: string
   /** UMC 用户 ID（如李四=3） */
   createdBy?: number
+  /** 自定义筛选规则 JSON（后端白名单表达式） */
+  rules?: string
   pageNum: number
   pageSize: number
 }

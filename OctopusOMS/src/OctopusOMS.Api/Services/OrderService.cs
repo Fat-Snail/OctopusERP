@@ -20,7 +20,8 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         long? shopId, string? status, int pageNum, int pageSize,
         string? keyword = null, long? channelId = null,
         DateTime? dateFrom = null, DateTime? dateTo = null,
-        string? orderType = null, long? createdBy = null, IReadOnlyList<long>? scopeCreatedBy = null)
+        string? orderType = null, long? createdBy = null, IReadOnlyList<long>? scopeCreatedBy = null,
+        string? rules = null)
     {
         var q = db.Orders.Include(x => x.Items).AsQueryable();
         if (shopId.HasValue) q = q.Where(x => x.ShopId == shopId.Value);
@@ -42,6 +43,9 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         // 服务端强制数据范围：优先级高于前端 createdBy，业务员无法传入他人 ID 绕过
         if (scopeCreatedBy is not null)
             q = scopeCreatedBy.Count == 0 ? q.Where(_ => false) : q.Where(x => scopeCreatedBy.Contains(x.CreatedBy));
+        // 自定义筛选：服务端白名单表达式，非法规则忽略；在数据范围过滤之后叠加，无法越权
+        var expr = DynamicFilterBuilder.Build<OmsOrder>(DynamicFilterBuilder.Parse(rules), OmsFilterSpecs.Orders);
+        if (expr is not null) q = q.Where(expr);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.OrderDate).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(rows);

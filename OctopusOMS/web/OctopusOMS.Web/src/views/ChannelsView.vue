@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { RefreshCw, Truck, Package, Activity } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { CHANNEL_FIELDS, SHOP_FIELDS } from '@/lib/omsFilterFields'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
@@ -15,6 +18,9 @@ import {
 
 const channels = ref<Channel[]>([])
 const shops = ref<Shop[]>([])
+
+const { filteredRows: filteredChannels, ...channelFilter } = useLocalCustomFilter({ rows: channels, fields: CHANNEL_FIELDS, pageKey: 'oms-channels', tabPath: '/channels' })
+const { filteredRows: filteredShops, ...shopFilter } = useLocalCustomFilter({ rows: shops, fields: SHOP_FIELDS, pageKey: 'oms-shops', tabPath: '/channels' })
 const adapters = ref<AdapterInfo[]>([])
 const loading = ref(false)
 const message = ref('')
@@ -92,8 +98,9 @@ onMounted(load)
       </div>
 
       <!-- 渠道 + 店铺 -->
+      <CustomFilterBar :filter="channelFilter" :fields="CHANNEL_FIELDS" :count-matches="channelFilter.countMatches" />
       <div class="grid grid-cols-3 gap-4">
-        <div v-for="c in channels" :key="c.channelId" class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
+        <div v-for="c in filteredChannels" :key="c.channelId" class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
           <div class="flex items-center justify-between">
             <span class="text-[13px] font-semibold">{{ c.channelName }}</span>
             <StatusBadge :value="c.status" />
@@ -103,6 +110,7 @@ onMounted(load)
         </div>
       </div>
 
+      <CustomFilterBar :filter="shopFilter" :fields="SHOP_FIELDS" :count-matches="shopFilter.countMatches" />
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <div class="px-4 py-3 border-b border-border text-[13px] font-semibold">店铺列表</div>
         <table class="w-full text-[12px]">
@@ -114,8 +122,8 @@ onMounted(load)
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="7" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="shops.length === 0"><td colspan="7" class="text-center py-8 text-muted-foreground">暂无店铺</td></tr>
-            <tr v-for="s in shops" :key="s.shopId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredShops.length === 0"><td colspan="7" class="text-center py-8 text-muted-foreground">暂无店铺</td></tr>
+            <tr v-for="s in filteredShops" :key="s.shopId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum">{{ s.shopCode }}</td><td class="px-4 py-2.5 font-medium">{{ s.shopName }}</td>
               <td class="px-4 py-2.5">{{ chName(s.channelId) }}</td><td class="px-4 py-2.5 text-muted-foreground">{{ s.region || '—' }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ s.currency }}</td><td class="px-4 py-2.5"><StatusBadge :value="s.status" /></td>

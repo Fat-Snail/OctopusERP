@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { Plus } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { MAPPING_FIELDS } from '@/lib/omsFilterFields'
 import Modal from '@/components/ui/Modal.vue'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 
@@ -10,6 +13,8 @@ const perms = useOmsPermsStore()
 import { getMappings, getChannels, createMapping, type SkuMapping, type Channel } from '@/api'
 
 const rows = ref<SkuMapping[]>([])
+
+const { filteredRows, ...filter } = useLocalCustomFilter({ rows, fields: MAPPING_FIELDS, pageKey: 'oms-mappings', tabPath: '/mappings' })
 const channels = ref<Channel[]>([])
 const loading = ref(false)
 const open = ref(false)
@@ -47,7 +52,8 @@ onMounted(async () => {
         <button v-if="perms.hasPerm('oms:catalog:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增映射</button>
       </template>
     </PageHeader>
-    <div class="p-5">
+    <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="MAPPING_FIELDS" :count-matches="filter.countMatches" />
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr>
@@ -57,8 +63,8 @@ onMounted(async () => {
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="5" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无映射</td></tr>
-            <tr v-for="r in rows" :key="r.mappingId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredRows.length === 0"><td colspan="5" class="text-center py-8 text-muted-foreground">暂无映射</td></tr>
+            <tr v-for="r in filteredRows" :key="r.mappingId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5">{{ chName(r.channelId) }}</td>
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.channelSkuCode }}</td>
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.plmProductId }}</td>

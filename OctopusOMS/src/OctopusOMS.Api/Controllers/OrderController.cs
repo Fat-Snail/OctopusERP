@@ -24,10 +24,11 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
         [FromQuery] string? keyword, [FromQuery] long? channelId,
         [FromQuery] DateTime? dateFrom, [FromQuery] DateTime? dateTo,
         [FromQuery] string? orderType, [FromQuery] long? createdBy,
-        [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] string? rules = null)
     {
         var (rows, total) = await svc.GetListAsync(shopId, status, pageNum, pageSize,
-            keyword, channelId, dateFrom, dateTo, orderType, createdBy, await ScopeAsync());
+            keyword, channelId, dateFrom, dateTo, orderType, createdBy, await ScopeAsync(), rules);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 
