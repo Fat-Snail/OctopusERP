@@ -52,4 +52,5 @@ export interface CreatePurchaseRequest {
 export interface PurchaseQuery {
   supplierId?: number
   status?: PurchaseStatus
+  rules?: string
 }

@@ -17,9 +17,9 @@ public class SupplierController(SupplierService svc, SupplierScorecardService sc
         => Ok(new { code = 200, msg = "ok", data = await scorecard.GetAsync(category, ct) });
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? keyword, [FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> List([FromQuery] string? keyword, [FromQuery] string? status, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
     {
-        var data = await svc.GetListAsync(keyword, status, pageNum, pageSize);
+        var data = await svc.GetListAsync(keyword, status, pageNum, pageSize, rules);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

@@ -3,6 +3,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { RefreshCw, ArrowLeft, Users, TrendingUp, ShieldCheck, AlertTriangle } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { SUPPLIER_SCORECARD_FIELDS } from '@/lib/mesFilterFields'
 import { getSupplierScorecard } from '@/api/supplier'
 import type { SupplierScorecardRow } from '@/api/supplier/types'
 import { categoryLabel } from '@/api/supplier/types'
@@ -10,6 +13,9 @@ import { fmtMoney, fmtPct, fmtQty, fmtTime, messageOf } from '@/utils/format'
 
 const router = useRouter()
 const rows = ref<SupplierScorecardRow[]>([])
+
+const { filteredRows: filteredRows, ...filter } = useLocalCustomFilter({ rows: rows, fields: SUPPLIER_SCORECARD_FIELDS, pageKey: 'mes-scorecard', tabPath: '/supplier-scorecard' })
+
 const loading = ref(false)
 const error = ref('')
 const generatedAt = ref('')
@@ -93,6 +99,7 @@ function rateClass(v: number | null): string {
     </PageHeader>
 
     <div class="p-5 space-y-4">
+      <CustomFilterBar :filter="filter" :fields="SUPPLIER_SCORECARD_FIELDS" :count-matches="filter.countMatches" />
       <div v-if="error" class="px-3 py-2 rounded-[var(--radius)] bg-[color-mix(in_oklch,var(--danger)_12%,transparent)] text-[var(--danger)] text-[12px]">{{ error }}</div>
 
       <!-- 汇总卡片 -->
@@ -159,7 +166,7 @@ function rateClass(v: number | null): string {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in rows" :key="row.supplierId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
+              <tr v-for="row in filteredRows" :key="row.supplierId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
                 <td class="px-3 py-2.5">
                   <div class="text-[12px] font-medium text-foreground">{{ row.supplierName }}</div>
                   <div class="text-[11px] font-mono-tnum text-muted-foreground">{{ row.supplierCode }}</div>
@@ -194,7 +201,7 @@ function rateClass(v: number | null): string {
                   <span :class="row.exceptionCount > 0 ? 'text-[var(--danger)] font-medium' : 'text-muted-foreground'">{{ row.exceptionCount }}</span>
                 </td>
               </tr>
-              <tr v-if="rows.length === 0">
+              <tr v-if="filteredRows.length === 0">
                 <td colspan="9" class="text-center py-12 text-[13px] text-muted-foreground">暂无供应商绩效数据</td>
               </tr>
             </tbody>

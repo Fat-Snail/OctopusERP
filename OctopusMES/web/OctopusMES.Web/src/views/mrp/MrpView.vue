@@ -2,6 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { RefreshCw, Send, Search } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { MRP_FIELDS } from '@/lib/mesFilterFields'
 import { useMesPermsStore } from '@/store/modules/mesPerms'
 import {
   getMrpRelease,
@@ -20,6 +23,9 @@ const perms = useMesPermsStore()
 const canRun = computed(() => perms.hasPerm('mes:mrp:manage'))
 
 const runs = ref<MrpRunSummary[]>([])
+
+const { filteredRows: filteredRuns, ...filter } = useLocalCustomFilter({ rows: runs, fields: MRP_FIELDS, pageKey: 'mes-mrp', tabPath: '/mrp' })
+
 const selectedRunId = ref<number | null>(null)
 const detail = ref<MrpRunResult | null>(null)
 const release = ref<MrpReleaseResult | null>(null)
@@ -166,6 +172,7 @@ onMounted(async () => {
     </PageHeader>
 
     <div class="p-5 space-y-4">
+      <CustomFilterBar :filter="filter" :fields="MRP_FIELDS" :count-matches="filter.countMatches" />
       <div v-if="error" class="rounded-[var(--radius-lg)] border border-[color-mix(in_oklch,var(--danger)_30%,transparent)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-4 py-2.5 text-[12px] text-[var(--danger)]">
         {{ error }}
       </div>
@@ -215,10 +222,10 @@ onMounted(async () => {
       <div class="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-4">
         <section class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden self-start">
           <div class="px-4 py-3 border-b border-border text-[13px] font-semibold text-foreground">运行历史</div>
-          <div v-if="runs.length === 0" class="p-5 text-[12px] text-muted-foreground">尚无 MRP 运算记录</div>
+          <div v-if="filteredRuns.length === 0" class="p-5 text-[12px] text-muted-foreground">尚无 MRP 运算记录</div>
           <div v-else class="max-h-[520px] overflow-y-auto">
             <button
-              v-for="run in runs"
+              v-for="run in filteredRuns"
               :key="run.runId"
               class="w-full text-left px-4 py-3 border-0 border-b border-border last:border-0 bg-transparent cursor-pointer hover:bg-[var(--subtle)]"
               :class="selectedRunId === run.runId ? 'bg-primary-soft' : ''"

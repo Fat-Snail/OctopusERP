@@ -17,9 +17,9 @@ public class WorkOrderController(WorkOrderService svc, PlmProductService plmProd
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] string? keyword,
-        [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
     {
-        var data = await svc.GetListAsync(status, pageNum, pageSize, keyword);
+        var data = await svc.GetListAsync(status, pageNum, pageSize, keyword, rules);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

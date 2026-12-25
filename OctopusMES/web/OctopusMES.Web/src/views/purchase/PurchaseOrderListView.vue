@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { ref, computed, h, onMounted, onActivated, onUnmounted } from 'vue'
 import {
   useTable,
   coreFeatures,
@@ -14,6 +14,10 @@ import { Plus, X, Settings2 } from '@lucide/vue'
 import { getPurchaseList } from '@/api/purchase'
 import type { PurchaseListRow, PurchaseStatus } from '@/api/purchase/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { PURCHASE_FIELDS } from '@/lib/mesFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 import UserBadge from '@/components/app/UserBadge.vue'
 
 const rows = ref<PurchaseListRow[]>([])
@@ -24,6 +28,8 @@ const pageSize = 20
 
 const statusFilter = ref<PurchaseStatus | ''>('')
 
+const filter = useCustomFilter({ pageKey: 'mes-purchase-orders', tabPath: '/purchase-order', onChanged: () => { pageNum.value = 1; void loadData() } })
+
 async function loadData() {
   loading.value = true
   try {
@@ -31,6 +37,7 @@ async function loadData() {
       pageNum: pageNum.value,
       pageSize,
       status: statusFilter.value || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -39,7 +46,17 @@ async function loadData() {
   } finally {
     loading.value = false
   }
+
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getPurchaseList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+
+onActivated(loadData)
+
 
 function search() { pageNum.value = 1; loadData() }
 function reset() { statusFilter.value = ''; pageNum.value = 1; loadData() }
@@ -178,6 +195,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="PURCHASE_FIELDS" :count-matches="countMatches" />
       <!-- Filter bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <select

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { ref, computed, h, onMounted, onActivated, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   useTable,
@@ -15,6 +15,10 @@ import { Plus, X, Settings2, Search } from '@lucide/vue'
 import { getWorkOrderList, getWorkOrderById } from '@/api/workorder'
 import type { WorkOrderListRow, WorkOrderStatus, WorkOrderDetail } from '@/api/workorder/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { WORK_ORDER_FIELDS } from '@/lib/mesFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
 
@@ -34,6 +38,8 @@ const route = useRoute()
 const statusFilter = ref<WorkOrderStatus | ''>('')
 const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
 
+const filter = useCustomFilter({ pageKey: 'mes-work-orders', tabPath: '/work-order', onChanged: () => { pageNum.value = 1; void loadData() } })
+
 async function loadData() {
   loading.value = true
   try {
@@ -42,6 +48,7 @@ async function loadData() {
       pageSize,
       status: statusFilter.value || undefined,
       keyword: keyword.value.trim() || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -50,7 +57,15 @@ async function loadData() {
   } finally {
     loading.value = false
   }
+
 }
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getWorkOrderList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+
+onActivated(loadData)
 
 function search() { pageNum.value = 1; loadData() }
 function reset() { statusFilter.value = ''; keyword.value = ''; pageNum.value = 1; loadData() }
@@ -231,6 +246,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="WORK_ORDER_FIELDS" :count-matches="countMatches" />
       <!-- Filter bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">

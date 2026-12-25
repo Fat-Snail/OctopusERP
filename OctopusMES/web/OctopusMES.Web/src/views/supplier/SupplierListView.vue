@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { ref, computed, h, onMounted, onActivated, onUnmounted } from 'vue'
 import {
   useTable,
   coreFeatures,
@@ -16,6 +16,10 @@ import { getSupplierList, createSupplier, deleteSupplier } from '@/api/supplier'
 import type { SupplierListRow, CreateSupplierRequest, SupplierLevel, SupplierStatus, SupplierCategory } from '@/api/supplier/types'
 import { categoryLabel } from '@/api/supplier/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { SUPPLIER_FIELDS } from '@/lib/mesFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 
 import { useMesPermsStore } from '@/store/modules/mesPerms'
 import { maskPhone } from '@/utils/sensitive'
@@ -33,6 +37,8 @@ const keyword = ref('')
 const levelFilter = ref<SupplierLevel | ''>('')
 const statusFilter = ref<SupplierStatus | ''>('')
 
+const filter = useCustomFilter({ pageKey: 'mes-suppliers', tabPath: '/supplier', onChanged: () => { pageNum.value = 1; void loadData() } })
+
 async function loadData() {
   loading.value = true
   try {
@@ -42,6 +48,7 @@ async function loadData() {
       keyword: keyword.value || undefined,
       level: levelFilter.value || undefined,
       status: statusFilter.value || undefined,
+      rules: filter.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -50,7 +57,17 @@ async function loadData() {
   } finally {
     loading.value = false
   }
+
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getSupplierList({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+
+onActivated(loadData)
+
 
 function search() { pageNum.value = 1; loadData() }
 function reset() { keyword.value = ''; levelFilter.value = ''; statusFilter.value = ''; pageNum.value = 1; loadData() }
@@ -255,6 +272,7 @@ async function handleDelete(id: number) {
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="SUPPLIER_FIELDS" :count-matches="countMatches" />
       <!-- Search bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">

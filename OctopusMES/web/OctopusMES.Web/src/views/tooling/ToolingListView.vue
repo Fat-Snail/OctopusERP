@@ -2,6 +2,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { Plus, Search, X, Pencil, RefreshCw } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { TOOLING_FIELDS } from '@/lib/mesFilterFields'
 import { useMesPermsStore } from '@/store/modules/mesPerms'
 import { getToolingList, createTooling, updateTooling } from '@/api/tooling'
 import {
@@ -24,6 +27,9 @@ const perms = useMesPermsStore()
 const canManage = computed(() => perms.hasPerm('mes:tooling:manage'))
 
 const rows = ref<ToolingRow[]>([])
+
+const { filteredRows: filteredRows, ...filter } = useLocalCustomFilter({ rows: rows, fields: TOOLING_FIELDS, pageKey: 'mes-tooling', tabPath: '/tooling' })
+
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -176,7 +182,7 @@ function supplierLabel(id: number | null): string {
 
 <template>
   <div>
-    <PageHeader title="模具台账" :sub="`模具 / 工装 ${rows.length} 副 · 归属 · 寿命模次 · 摊销方式（摊入单价 / 单独报价 / 一次性）`">
+    <PageHeader title="模具台账" :sub="`模具 / 工装 ${filteredRows.length} 副 · 归属 · 寿命模次 · 摊销方式（摊入单价 / 单独报价 / 一次性）`">
       <template #actions>
         <button class="flex items-center gap-1.5 h-8 px-3 border border-input rounded-[var(--radius)] text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent" :disabled="loading" @click="loadData">
           <RefreshCw :size="13" :class="loading ? 'animate-spin' : ''" />刷新
@@ -192,6 +198,7 @@ function supplierLabel(id: number | null): string {
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="TOOLING_FIELDS" :count-matches="filter.countMatches" />
       <div v-if="notice" class="flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius)] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] text-[var(--success)] text-[12px]">
         <span>{{ notice }}</span>
         <button class="border-0 bg-transparent cursor-pointer text-current opacity-70 hover:opacity-100" @click="notice = ''"><X :size="12" /></button>
@@ -240,7 +247,7 @@ function supplierLabel(id: number | null): string {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in rows" :key="row.toolingId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
+              <tr v-for="row in filteredRows" :key="row.toolingId" class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors">
                 <td class="px-3 py-2.5">
                   <div class="text-[12px] font-medium text-foreground">{{ row.name }}</div>
                   <div class="text-[11px] font-mono-tnum text-muted-foreground">{{ row.toolingCode }} · {{ fmtTime(row.updatedAt) }}</div>
@@ -283,7 +290,7 @@ function supplierLabel(id: number | null): string {
                   <span v-else class="text-[11px] text-muted-foreground">—</span>
                 </td>
               </tr>
-              <tr v-if="rows.length === 0">
+              <tr v-if="filteredRows.length === 0">
                 <td colspan="11" class="text-center py-12 text-[13px] text-muted-foreground">暂无模具台账</td>
               </tr>
             </tbody>
@@ -371,7 +378,7 @@ function supplierLabel(id: number | null): string {
 
             <div>
               <label class="block text-[12px] font-medium text-foreground mb-1.5">备注（摊销口径、寿命说明等）</label>
-              <textarea v-model="form.remark" rows="2" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+              <textarea v-model="form.remark" filteredRows="2" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
             </div>
           </div>
           <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-border">

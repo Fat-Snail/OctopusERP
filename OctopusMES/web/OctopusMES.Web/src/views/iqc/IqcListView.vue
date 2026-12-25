@@ -2,6 +2,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { Plus, Search, X, Pencil, RefreshCw, AlertTriangle } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { IQC_FIELDS } from '@/lib/mesFilterFields'
 import { useMesPermsStore } from '@/store/modules/mesPerms'
 import { getIqcList, createIqc, updateIqc } from '@/api/iqc'
 import {
@@ -25,6 +28,9 @@ const perms = useMesPermsStore()
 const canManage = computed(() => perms.hasPerm('mes:iqc:manage'))
 
 const rows = ref<IqcRow[]>([])
+
+const { filteredRows: filteredRows, ...filter } = useLocalCustomFilter({ rows: rows, fields: IQC_FIELDS, pageKey: 'mes-iqc', tabPath: '/iqc' })
+
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -208,7 +214,7 @@ async function handleSubmit() {
 
 <template>
   <div>
-    <PageHeader title="来料检验（IQC）" :sub="`检验记录 ${rows.length} 条 · 抽检 / 不良类型（刮花·色差·烫金偏移）/ 处置（接收·返工·退货·补货·让步）`">
+    <PageHeader title="来料检验（IQC）" :sub="`检验记录 ${filteredRows.length} 条 · 抽检 / 不良类型（刮花·色差·烫金偏移）/ 处置（接收·返工·退货·补货·让步）`">
       <template #actions>
         <button class="flex items-center gap-1.5 h-8 px-3 border border-input rounded-[var(--radius)] text-[12px] text-foreground hover:bg-subtle transition-colors cursor-pointer bg-transparent" :disabled="loading" @click="loadData">
           <RefreshCw :size="13" :class="loading ? 'animate-spin' : ''" />刷新
@@ -224,6 +230,7 @@ async function handleSubmit() {
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="IQC_FIELDS" :count-matches="filter.countMatches" />
       <div v-if="notice" class="flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius)] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] text-[var(--success)] text-[12px]">
         <span>{{ notice }}</span>
         <button class="border-0 bg-transparent cursor-pointer text-current opacity-70 hover:opacity-100" @click="notice = ''"><X :size="12" /></button>
@@ -273,7 +280,7 @@ async function handleSubmit() {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in rows" :key="row.inspectionId" :class="['border-b border-border last:border-0 transition-colors', row.hasException ? 'bg-[color-mix(in_oklch,var(--danger)_5%,transparent)] hover:bg-[color-mix(in_oklch,var(--danger)_8%,transparent)]' : 'hover:bg-[var(--subtle)]']">
+              <tr v-for="row in filteredRows" :key="row.inspectionId" :class="['border-b border-border last:border-0 transition-colors', row.hasException ? 'bg-[color-mix(in_oklch,var(--danger)_5%,transparent)] hover:bg-[color-mix(in_oklch,var(--danger)_8%,transparent)]' : 'hover:bg-[var(--subtle)]']">
                 <td class="px-3 py-2.5">
                   <div class="text-[12px] font-mono-tnum text-foreground">{{ row.inspectionCode }}</div>
                   <div class="text-[11px] font-mono-tnum text-muted-foreground">{{ fmtDate(row.inspectedAt) }}</div>
@@ -315,7 +322,7 @@ async function handleSubmit() {
                   <span v-else class="text-[11px] text-muted-foreground">—</span>
                 </td>
               </tr>
-              <tr v-if="rows.length === 0">
+              <tr v-if="filteredRows.length === 0">
                 <td colspan="8" class="text-center py-12 text-[13px] text-muted-foreground">暂无检验记录</td>
               </tr>
             </tbody>
@@ -395,7 +402,7 @@ async function handleSubmit() {
 
             <div>
               <label class="block text-[12px] font-medium text-foreground mb-1.5">备注（异常描述、已通知供应商、仓库暂扣说明等）</label>
-              <textarea v-model="form.remark" rows="3" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+              <textarea v-model="form.remark" filteredRows="3" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
             </div>
           </div>
           <div class="flex items-center justify-end gap-2 px-5 py-4 border-t border-border">

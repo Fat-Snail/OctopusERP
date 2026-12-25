@@ -57,4 +57,5 @@ export interface WorkOrderQuery {
   status?: WorkOrderStatus
   plmProductId?: number
   keyword?: string
+  rules?: string
 }

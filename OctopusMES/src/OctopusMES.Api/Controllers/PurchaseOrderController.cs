@@ -14,13 +14,13 @@ public class PurchaseOrderController(PurchaseOrderService svc, PortalIdentitySer
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] long? supplierId, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] long? supplierId, [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20, [FromQuery] string? rules = null)
     {
         // P16 行级过滤：门户供应商强制只看本人采购单，忽略前端传入的 supplierId（防越权）
         var boundId = await portalIdentity.GetSupplierIdAsync(UserId);
         if (boundId.HasValue) supplierId = boundId.Value;
 
-        var data = await svc.GetListAsync(status, supplierId, pageNum, pageSize);
+        var data = await svc.GetListAsync(status, supplierId, pageNum, pageSize, rules);
         return Ok(new { code = 200, msg = "ok", data });
     }
 

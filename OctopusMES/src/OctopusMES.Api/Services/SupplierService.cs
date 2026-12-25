@@ -5,7 +5,7 @@ namespace OctopusMES.Api.Services;
 
 public class SupplierService(MesDbContext db)
 {
-    public async Task<object> GetListAsync(string? keyword, string? status, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(string? keyword, string? status, int pageNum, int pageSize, string? rules = null)
     {
         var q = db.Suppliers.AsQueryable();
         if (!string.IsNullOrWhiteSpace(keyword))
@@ -13,6 +13,8 @@ public class SupplierService(MesDbContext db)
         if (!string.IsNullOrWhiteSpace(status))
             q = q.Where(x => x.Status == status);
 
+        var expr = DynamicFilterBuilder.Build<MesSupplier>(DynamicFilterBuilder.Parse(rules), MesFilterSpecs.Suppliers);
+        if (expr is not null) q = q.Where(expr);
         var total = await q.CountAsync();
         var list = await q.OrderBy(x => x.SupplierCode).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         return new { rows = list, total };

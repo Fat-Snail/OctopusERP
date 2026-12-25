@@ -6,12 +6,14 @@ namespace OctopusMES.Api.Services;
 
 public class PurchaseOrderService(MesDbContext db, IOaFlowClient oaFlow, UmcUserService umc)
 {
-    public async Task<object> GetListAsync(string? status, long? supplierId, int pageNum, int pageSize)
+    public async Task<object> GetListAsync(string? status, long? supplierId, int pageNum, int pageSize, string? rules = null)
     {
         var q = db.PurchaseOrders.Include(x => x.Supplier).AsQueryable();
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
         if (supplierId.HasValue) q = q.Where(x => x.SupplierId == supplierId.Value);
 
+        var expr = DynamicFilterBuilder.Build<MesPurchaseOrder>(DynamicFilterBuilder.Parse(rules), MesFilterSpecs.PurchaseOrders);
+        if (expr is not null) q = q.Where(expr);
         var total = await q.CountAsync();
         var list = await q.OrderByDescending(x => x.CreatedAt).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(list);

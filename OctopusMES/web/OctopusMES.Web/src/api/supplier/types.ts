@@ -43,6 +43,7 @@ export interface SupplierQuery {
   keyword?: string
   level?: SupplierLevel
   status?: SupplierStatus
+  rules?: string
 }
 
 /** YE-34 供应商绩效台账（交期达成率 / 质量合格率 / 异常次数 / 采购金额） */

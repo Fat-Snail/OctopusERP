@@ -10,6 +10,9 @@ import {
 } from '@/api/garment'
 import type { GarmentTeam, CandidateLeader, UpsertGarmentTeamRequest } from '@/api/garment/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { GARMENT_TEAM_FIELDS } from '@/lib/mesFilterFields'
 
 import { useMesPermsStore } from '@/store/modules/mesPerms'
 
@@ -17,6 +20,9 @@ import { useMesPermsStore } from '@/store/modules/mesPerms'
 // 前端同源隐藏按钮，避免用户点了才收到 403。
 const perms = useMesPermsStore()
 const teams = ref<GarmentTeam[]>([])
+
+const { filteredRows: filteredTeams, ...filter } = useLocalCustomFilter({ rows: teams, fields: GARMENT_TEAM_FIELDS, pageKey: 'mes-garment-teams', tabPath: '/garment-team' })
+
 const loading = ref(false)
 const includeInactive = ref(false)
 const keyword = ref('')
@@ -121,7 +127,7 @@ function onLeaderSelect(umcUserId: number) {
   }
 }
 
-const sortedTeams = computed(() => [...teams.value].sort((a, b) => a.sortOrder - b.sortOrder))
+const sortedTeams = computed(() => [...filteredTeams.value].sort((a, b) => a.sortOrder - b.sortOrder))
 
 onMounted(() => loadTeams())
 </script>
@@ -140,6 +146,7 @@ onMounted(() => loadTeams())
   </PageHeader>
 
   <div class="p-5 space-y-3">
+    <CustomFilterBar :filter="filter" :fields="GARMENT_TEAM_FIELDS" :count-matches="filter.countMatches" />
     <!-- 筛选栏 -->
     <div class="bg-card border border-border rounded-[var(--radius)] px-3 py-2.5 flex items-center gap-2">
       <input
@@ -161,7 +168,7 @@ onMounted(() => loadTeams())
     <!-- 列表 -->
     <div class="bg-card border border-border rounded-[var(--radius)] overflow-hidden">
       <div v-if="loading" class="p-8 text-center text-muted-foreground text-[13px]">加载中…</div>
-      <div v-else-if="teams.length === 0" class="p-8 text-center text-muted-foreground text-[13px]">无车间组</div>
+      <div v-else-if="filteredTeams.length === 0" class="p-8 text-center text-muted-foreground text-[13px]">无车间组</div>
       <table v-else class="w-full text-[12.5px]">
         <thead class="bg-muted/50">
           <tr>

@@ -3,6 +3,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Search, X, Eye, Trash2, FileText } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { RFQ_FIELDS } from '@/lib/mesFilterFields'
 import { useMesPermsStore } from '@/store/modules/mesPerms'
 import { getRfqList, createRfq } from '@/api/rfq'
 import {
@@ -19,6 +22,9 @@ const perms = useMesPermsStore()
 const canManage = computed(() => perms.hasPerm('mes:rfq:manage'))
 
 const rows = ref<RfqListRow[]>([])
+
+const { filteredRows: filteredRows, ...filter } = useLocalCustomFilter({ rows: rows, fields: RFQ_FIELDS, pageKey: 'mes-rfq', tabPath: '/rfq' })
+
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -146,7 +152,7 @@ function openDetail(row: RfqListRow) {
 
 <template>
   <div>
-    <PageHeader title="询价管理" :sub="`询价单（RFQ）共 ${rows.length} 张 · 拆项报价 · 阶梯价 · 比价定标`">
+    <PageHeader title="询价管理" :sub="`询价单（RFQ）共 ${filteredRows.length} 张 · 拆项报价 · 阶梯价 · 比价定标`">
       <template #actions>
         <button
           v-if="canManage"
@@ -159,6 +165,7 @@ function openDetail(row: RfqListRow) {
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="RFQ_FIELDS" :count-matches="filter.countMatches" />
       <div v-if="notice" class="flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius)] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] text-[var(--success)] text-[12px]">
         <span>{{ notice }}</span>
         <button class="border-0 bg-transparent cursor-pointer text-current opacity-70 hover:opacity-100" @click="notice = ''"><X :size="12" /></button>
@@ -210,7 +217,7 @@ function openDetail(row: RfqListRow) {
             </thead>
             <tbody>
               <tr
-                v-for="row in rows"
+                v-for="row in filteredRows"
                 :key="row.rfqId"
                 class="border-b border-border last:border-0 hover:bg-[var(--subtle)] transition-colors cursor-pointer"
                 @click="openDetail(row)"
@@ -251,7 +258,7 @@ function openDetail(row: RfqListRow) {
                   </button>
                 </td>
               </tr>
-              <tr v-if="rows.length === 0">
+              <tr v-if="filteredRows.length === 0">
                 <td colspan="9" class="text-center py-12 text-[13px] text-muted-foreground">暂无询价单</td>
               </tr>
             </tbody>
@@ -294,7 +301,7 @@ function openDetail(row: RfqListRow) {
 
             <div>
               <label class="block text-[12px] font-medium text-foreground mb-1.5">询价说明</label>
-              <textarea v-model="form.remark" rows="2" placeholder="拆项口径、量档条件、模具归属等说明" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
+              <textarea v-model="form.remark" filteredRows="2" placeholder="拆项口径、量档条件、模具归属等说明" class="w-full px-3 py-2 text-[12px] border border-border rounded-[var(--radius)] bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary" />
             </div>
 
             <div>
