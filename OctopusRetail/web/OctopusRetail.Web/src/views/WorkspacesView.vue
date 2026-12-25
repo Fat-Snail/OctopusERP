@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { roleLabel, tenantNoun, tenantTypeLabel } from '@/lib/tenant'
 import { createTenant } from '@/api/workspace'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/retailFilterFields'
 
 const workspace = useWorkspaceStore()
+const workspaces = computed(() => workspace.workspaces)
+const filter = useDynamicLocalCustomFilter({ rows: workspaces, pageKey: 'retail:workspaces', tabPath: '/workspaces' })
+const { filteredRows, fields } = filter
 
 const form = reactive({ name: '', code: '', type: 'store' })
 const creating = ref(false)
@@ -110,9 +115,11 @@ async function submitCreate() {
       </form>
     </div>
 
-    <ul v-else class="mt-6 space-y-3">
+    <template v-else>
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+      <ul class="mt-6 space-y-3">
       <li
-        v-for="w in workspace.workspaces"
+        v-for="w in filteredRows"
         :key="w.tenantId"
         class="flex items-center justify-between rounded-lg border bg-white px-4 py-3"
         :class="w.tenantId === workspace.activeTenantId ? 'border-blue-400' : 'border-gray-200'"
@@ -143,6 +150,7 @@ async function submitCreate() {
           切换到此{{ tenantNoun(w.tenantType) }}
         </button>
       </li>
-    </ul>
+      </ul>
+    </template>
   </div>
 </template>

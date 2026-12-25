@@ -11,6 +11,8 @@ import { tenantNoun } from '@/lib/tenant'
 import { roleLabel } from '@/lib/tenant'
 import { useWorkspaceStore } from '@/stores/workspace'
 import OrgSwitcher from '@/components/OrgSwitcher.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/retailFilterFields'
 
 /**
  * 组织成员管理。
@@ -22,6 +24,8 @@ import OrgSwitcher from '@/components/OrgSwitcher.vue'
 const workspace = useWorkspaceStore()
 
 const members = ref<OrgMember[]>([])
+const filter = useDynamicLocalCustomFilter({ rows: members, pageKey: 'retail:members', tabPath: '/members' })
+const { filteredRows, fields } = filter
 const loading = ref(false)
 const busyId = ref<number | null>(null)
 const error = ref<string | null>(null)
@@ -151,12 +155,14 @@ onMounted(load)
 
     <div class="rounded-lg border bg-white">
       <div class="flex items-center justify-between border-b px-5 py-3">
-        <h2 class="text-sm font-medium">共 {{ members.length }} 人</h2>
+        <h2 class="text-sm font-medium">共 {{ filteredRows.length }} 人</h2>
         <button class="text-xs text-gray-500 hover:text-gray-800" @click="load">刷新</button>
       </div>
 
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+
       <p v-if="loading" class="p-5 text-sm text-gray-400">加载中…</p>
-      <p v-else-if="members.length === 0" class="p-5 text-sm text-gray-400">暂无成员</p>
+      <p v-else-if="filteredRows.length === 0" class="p-5 text-sm text-gray-400">暂无成员</p>
 
       <table v-else class="w-full text-sm">
         <thead class="text-left text-xs text-gray-500">
@@ -170,7 +176,7 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <template v-for="m in members" :key="m.membershipId">
+          <template v-for="m in filteredRows" :key="m.membershipId">
             <tr class="border-b last:border-0 align-top">
               <td class="px-5 py-2">
                 <div class="font-medium">{{ name(m) }}</div>

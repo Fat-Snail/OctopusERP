@@ -10,3 +10,39 @@ body {
   background: #f6f7f9;
   color: #1f2329;
 }
+
+/* ── Specimen 视觉规范：主题与密度（与 Octopus 其他子系统一致） ── */
+:root {
+  --bg: #ffffff;
+  --subtle: #f6f7f9;
+  --card: #ffffff;
+  --foreground: #1f2329;
+  --muted: #646a73;
+  --border: #e5e6eb;
+  --primary: #2563eb;
+  --primary-soft: #eff6ff;
+  --primary-soft-fg: #1d4ed8;
+  --danger: #dc2626;
+  --warning: #d97706;
+  --row-h: 34px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --density: 1;
+}
+html.dark {
+  color-scheme: dark;
+  --bg: #0a0a0c;
+  --subtle: #121217;
+  --card: #18181f;
+  --foreground: #e8e8ef;
+  --muted: #9095a1;
+  --border: #2a2a34;
+  --primary: #60a5fa;
+  --primary-soft: #1e293b;
+  --primary-soft-fg: #93c5fd;
+  --danger: #f87171;
+  --warning: #fbbf24;
+}
+html.dark body { background: var(--bg); color: var(--foreground); }
+html[data-density="compact"] { --row-h: 28px; }
+html[data-density="comfy"] { --row-h: 42px; }

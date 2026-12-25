@@ -22,29 +22,34 @@ const router = createRouter({
     {
       path: '/workspaces',
       name: 'workspaces',
+      meta: { title: '工作空间' },
       component: () => import('@/views/WorkspacesView.vue'),
     },
     {
       path: '/invites',
       name: 'invites',
+      meta: { title: '邀请管理' },
       component: () => import('@/views/InvitesView.vue'),
     },
     {
       // 组织成员管理：禁用/改密/移出（零售用户不走 UMC，必须有这个入口）
       path: '/members',
       name: 'members',
+      meta: { title: '成员管理' },
       component: () => import('@/views/MembersView.vue'),
     },
     {
       // To-C 商城：租户内已登录成员浏览在售商品
       path: '/mall',
       name: 'mall',
+      meta: { title: '商城前台' },
       component: () => import('@/views/StorefrontView.vue'),
     },
     {
       // 商品管理：仅 owner/manager 可见（后端也有角色校验）
       path: '/mall/products',
       name: 'mall-manage',
+      meta: { title: '商品管理' },
       component: () => import('@/views/MallManageView.vue'),
     },
     {

@@ -12,8 +12,12 @@ import {
   type PlmProductSummary,
   type PlmSelection,
 } from '@/api/mall'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/retailFilterFields'
 
 const products = ref<MallProduct[]>([])
+const productFilter = useDynamicLocalCustomFilter({ rows: products, pageKey: 'retail:mall-products', tabPath: '/mall/products' })
+const { filteredRows, fields } = productFilter
 const loading = ref(false)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
@@ -23,6 +27,8 @@ const selfForm = reactive({ name: '', price: 0, availableQty: 0 })
 const plmKeyword = ref('')
 const plmSearching = ref(false)
 const plmResults = ref<PlmProductSummary[]>([])
+const plmFilter = useDynamicLocalCustomFilter({ rows: plmResults, pageKey: 'retail:plm-selection', tabPath: '/mall/products' })
+const { filteredRows: filteredPlm, fields: plmFields } = plmFilter
 const plmSelected = ref<PlmSelection | null>(null)
 const plmSkuId = ref(0)
 const plmPrice = ref(0)
@@ -201,9 +207,10 @@ onMounted(load)
           </button>
         </div>
 
+        <CustomFilterBar v-if="plmResults.length && !plmSelected" :filter="plmFilter" :fields="plmFields" :count-matches="plmFilter.countMatches" />
         <ul v-if="plmResults.length && !plmSelected" class="mt-2 max-h-48 overflow-auto rounded-md border border-gray-100">
           <li
-            v-for="p in plmResults"
+            v-for="p in filteredPlm"
             :key="p.productId"
             class="flex cursor-pointer items-center justify-between border-b border-gray-100 px-3 py-2 text-sm last:border-0 hover:bg-gray-50"
             @click="pickPlm(p)"
@@ -244,6 +251,8 @@ onMounted(load)
       </div>
     </div>
 
+    <CustomFilterBar :filter="productFilter" :fields="fields" :count-matches="productFilter.countMatches" />
+
     <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
       <table class="w-full text-sm">
         <thead class="bg-gray-50 text-left text-xs text-gray-500">
@@ -258,8 +267,8 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-if="loading"><td colspan="6" class="px-4 py-4 text-center text-gray-400">加载中…</td></tr>
-          <tr v-else-if="!products.length"><td colspan="6" class="px-4 py-4 text-center text-gray-400">暂无商品</td></tr>
-          <tr v-for="p in products" :key="p.id" class="border-t border-gray-100">
+          <tr v-else-if="!filteredRows.length"><td colspan="6" class="px-4 py-4 text-center text-gray-400">暂无商品</td></tr>
+          <tr v-for="p in filteredRows" :key="p.id" class="border-t border-gray-100">
             <td class="px-4 py-2">{{ p.name }}</td>
             <td class="px-4 py-2 text-gray-500">{{ p.sourceType === 'plm' ? 'PLM' : '自建' }}</td>
             <td class="px-4 py-2">¥{{ p.price }}</td>

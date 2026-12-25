@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { onMounted, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import WorkspaceSwitcher from '@/components/WorkspaceSwitcher.vue'
+import AppShell from '@/components/app/AppShell.vue'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useWorkspaceTabs } from '@/composables/useWorkspaceTabs'
 import { logout } from '@/services/oidcService'
 
 const route = useRoute()
 const router = useRouter()
 const workspace = useWorkspaceStore()
+const { syncFromRoute } = useWorkspaceTabs()
 
-const isPublicPage = () => route.meta.public === true
+const isPublicPage = computed(() => route.meta.public === true)
+
+watch(() => route.path, p => syncFromRoute(p, route.meta['title'] as string | undefined), { immediate: true })
 
 async function bootstrap() {
-  if (isPublicPage()) return
+  if (isPublicPage.value) return
   // 已登录但尚未加载 workspace（例如刷新页面）时补一次
   if (!workspace.hasWorkspaces) {
     await workspace.load()
@@ -32,56 +36,10 @@ async function onLogout() {
 </script>
 
 <template>
-  <div class="min-h-screen">
-    <header
-      v-if="!isPublicPage()"
-      class="flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-5 py-3"
-    >
-      <div class="flex items-center gap-3">
-        <span class="text-base font-semibold">OctopusRetail</span>
-        <span class="text-xs text-gray-400">工作台</span>
-      </div>
-
-      <div class="flex items-center gap-3">
-        <WorkspaceSwitcher v-if="workspace.hasWorkspaces" />
-        <router-link
-          v-if="workspace.hasWorkspaces"
-          to="/mall"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
-        >
-          商城
-        </router-link>
-        <template v-if="workspace.canInvite">
-          <router-link
-            to="/members"
-            class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
-          >
-            成员管理
-          </router-link>
-          <router-link
-            to="/invites"
-            class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
-          >
-            邀请管理
-          </router-link>
-          <router-link
-            to="/mall/products"
-            class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
-          >
-            商品管理
-          </router-link>
-        </template>
-        <button
-          class="rounded-md px-3 py-1.5 text-sm text-gray-500 hover:bg-gray-100"
-          @click="onLogout"
-        >
-          退出
-        </button>
-      </div>
-    </header>
-
-    <main>
-      <router-view />
-    </main>
-  </div>
+  <AppShell v-if="!isPublicPage" @logout="onLogout">
+    <KeepAlive :max="12">
+      <component :is="route.matched[route.matched.length - 1]?.components?.default" :key="route.fullPath" />
+    </KeepAlive>
+  </AppShell>
+  <router-view v-else />
 </template>

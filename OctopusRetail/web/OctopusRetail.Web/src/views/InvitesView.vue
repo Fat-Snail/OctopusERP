@@ -4,10 +4,14 @@ import { createInvite, listInvites, revokeInvite, type CreateInvitePayload } fro
 import type { CreateInviteResponse, Invite } from '@/api/types'
 import { useWorkspaceStore } from '@/stores/workspace'
 import OrgSwitcher from '@/components/OrgSwitcher.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/retailFilterFields'
 
 const workspace = useWorkspaceStore()
 
 const invites = ref<Invite[]>([])
+const filter = useDynamicLocalCustomFilter({ rows: invites, pageKey: 'retail:invites', tabPath: '/invites' })
+const { filteredRows, fields } = filter
 const loading = ref(false)
 const message = ref<string | null>(null)
 const error = ref<string | null>(null)
@@ -216,8 +220,10 @@ onMounted(load)
         <button class="text-xs text-gray-500 hover:text-gray-800" @click="load">刷新</button>
       </div>
 
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+
       <p v-if="loading" class="p-5 text-sm text-gray-400">加载中…</p>
-      <p v-else-if="invites.length === 0" class="p-5 text-sm text-gray-400">暂无邀请记录</p>
+      <p v-else-if="filteredRows.length === 0" class="p-5 text-sm text-gray-400">暂无邀请记录</p>
 
       <table v-else class="w-full text-sm">
         <thead class="text-left text-xs text-gray-500">
@@ -231,7 +237,7 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="i in invites" :key="i.inviteId" class="border-b last:border-0">
+          <tr v-for="i in filteredRows" :key="i.inviteId" class="border-b last:border-0">
             <td class="px-5 py-2">{{ i.phone ?? i.inviteCode ?? '—' }}</td>
             <td class="px-5 py-2">{{ i.roleInTenant }}</td>
             <td class="px-5 py-2">{{ i.usedCount }} / {{ i.maxUses }}</td>
