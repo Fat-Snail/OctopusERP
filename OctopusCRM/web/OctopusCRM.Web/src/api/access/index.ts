@@ -39,3 +39,21 @@ export interface MyMenus {
 export async function getMyMenus(): Promise<MyMenus> {
   return unwrap(await http.get<ApiResponse<MyMenus>>('/my-menus'))
 }
+
+/** GET /api/me — 当前用户身份与 UMC 租户上下文 */
+export interface MeProfile {
+  userId: number
+  userName: string
+  nickName?: string | null
+  email?: string | null
+  tenantId?: number | null
+  tenant?: string | null
+  dept?: string | null
+  scopeLabel?: string | null
+  crmRoles: string[]
+}
+
+export async function getMe(): Promise<MeProfile> {
+  const meHttp = createAuthedHttp('/api/me')
+  return unwrap(await meHttp.get<ApiResponse<MeProfile>>(''))
+}

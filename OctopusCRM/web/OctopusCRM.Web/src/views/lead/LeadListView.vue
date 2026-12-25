@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onActivated } from 'vue'
 import { Plus, Search, X } from '@lucide/vue'
 import { getLeadList, createLead, updateLeadStage, convertLead } from '@/api/lead'
 import type { LeadRow, LeadQuery, CreateLeadRequest } from '@/api/lead/types'
 import { sourceLabel, modelLabel, stageLabel } from '@/api/lead/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { LEAD_FIELDS } from '@/lib/crmFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 import { useCrmPermsStore } from '@/store/modules/crmPerms'
 
 const perms = useCrmPermsStore()
@@ -27,6 +31,7 @@ async function loadData() {
       stage: stageFilter.value || undefined,
       pageNum: pageNum.value,
       pageSize,
+      rules: cf.rulesParam.value,
     }
     const res = await getLeadList(params)
     rows.value = res.rows
@@ -36,10 +41,28 @@ async function loadData() {
   }
 }
 
+const cf = useCustomFilter({
+  pageKey: 'crm-lead',
+  tabPath: '/lead',
+  onChanged: () => { pageNum.value = 1; void loadData() },
+})
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const res = await getLeadList({
+    keyword: keyword.value || undefined,
+    source: sourceFilter.value || undefined,
+    stage: stageFilter.value || undefined,
+    pageNum: 1,
+    pageSize: 1,
+    rules: group.rules.length ? JSON.stringify(group) : undefined,
+  })
+  return res.total
+}
+
 function search() { pageNum.value = 1; loadData() }
 function reset() {
   keyword.value = ''; sourceFilter.value = ''; stageFilter.value = ''
-  pageNum.value = 1; loadData()
+  cf.reset()
 }
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 function prevPage() { if (pageNum.value > 1) { pageNum.value--; loadData() } }
@@ -86,7 +109,7 @@ function stageClass(stage: string): string {
   return 'bg-[color-mix(in_oklch,var(--warning)_14%,transparent)] text-[var(--warning)]'
 }
 
-onMounted(loadData)
+onActivated(() => { cf.refreshViews(); void loadData() })
 </script>
 
 <template>
@@ -104,6 +127,8 @@ onMounted(loadData)
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="cf" :fields="LEAD_FIELDS" :count-matches="countMatches" />
+
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">
           <Search :size="13" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />

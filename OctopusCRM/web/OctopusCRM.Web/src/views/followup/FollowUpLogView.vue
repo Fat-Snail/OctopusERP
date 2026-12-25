@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { RefreshCw } from '@lucide/vue'
 import { getFollowUpLog } from '@/api/customer'
 import type { FollowUpLogRow } from '@/api/customer/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { FOLLOW_UP_LOG_FIELDS } from '@/lib/crmFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 
 const router = useRouter()
 const rows = ref<FollowUpLogRow[]>([])
@@ -21,12 +25,13 @@ async function loadData() {
   loading.value = true
   errorMsg.value = ''
   try {
-    const params: { ownerUserId?: number; customer?: string; keyword?: string; from?: string; to?: string } = {}
+    const params: { ownerUserId?: number; customer?: string; keyword?: string; from?: string; to?: string; rules?: string } = {}
     if (ownerFilter.value) params.ownerUserId = Number(ownerFilter.value)
     if (customerFilter.value.trim()) params.customer = customerFilter.value.trim()
     if (keywordFilter.value.trim()) params.keyword = keywordFilter.value.trim()
     if (fromFilter.value) params.from = fromFilter.value
     if (toFilter.value) params.to = toFilter.value
+    params.rules = cf.rulesParam.value
     rows.value = await getFollowUpLog(params)
   } catch (e) {
     rows.value = []
@@ -36,13 +41,31 @@ async function loadData() {
   }
 }
 
+const cf = useCustomFilter({
+  pageKey: 'crm-followup-log',
+  tabPath: '/follow-up-log',
+  onChanged: () => { void loadData() },
+})
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const params: { ownerUserId?: number; customer?: string; keyword?: string; from?: string; to?: string; rules?: string } = {
+    rules: group.rules.length ? JSON.stringify(group) : undefined,
+  }
+  if (ownerFilter.value) params.ownerUserId = Number(ownerFilter.value)
+  if (customerFilter.value.trim()) params.customer = customerFilter.value.trim()
+  if (keywordFilter.value.trim()) params.keyword = keywordFilter.value.trim()
+  if (fromFilter.value) params.from = fromFilter.value
+  if (toFilter.value) params.to = toFilter.value
+  return (await getFollowUpLog(params)).length
+}
+
 function reset() {
   ownerFilter.value = ''
   customerFilter.value = ''
   keywordFilter.value = ''
   fromFilter.value = ''
   toFilter.value = ''
-  loadData()
+  cf.reset()
 }
 
 function formatTime(value: string): string {
@@ -54,7 +77,7 @@ function sourceLabel(source: string): string {
   return source === 'reminder' ? '提醒完成' : '手动登记'
 }
 
-onMounted(loadData)
+onActivated(() => { cf.refreshViews(); void loadData() })
 </script>
 
 <template>
@@ -66,6 +89,8 @@ onMounted(loadData)
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="cf" :fields="FOLLOW_UP_LOG_FIELDS" :count-matches="countMatches" />
+
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex flex-wrap items-center gap-2">
         <input
           v-model="ownerFilter"

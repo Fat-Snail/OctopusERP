@@ -23,9 +23,9 @@ public class CustomerController(CustomerService customerService, CustomerCreditS
     public async Task<IActionResult> GetList(
         [FromQuery] string? keyword, [FromQuery] string? level,
         [FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int size = 20,
-        [FromQuery] string? scope = null, [FromQuery] string? stage = null)
+        [FromQuery] string? scope = null, [FromQuery] string? stage = null, [FromQuery] string? rules = null)
     {
-        var (rows, total) = await customerService.GetListAsync(keyword, level, status, page, size, scope, stage);
+        var (rows, total) = await customerService.GetListAsync(keyword, level, status, page, size, scope, stage, rules);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 
@@ -43,9 +43,10 @@ public class CustomerController(CustomerService customerService, CustomerCreditS
     [HttpGet("follow-up-log")]
     public async Task<IActionResult> GetFollowUpLog(
         [FromQuery] long? ownerUserId, [FromQuery] string? customer,
-        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? keyword)
+        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? keyword,
+        [FromQuery] string? rules = null)
     {
-        var rows = await customerService.GetFollowUpLogAsync(ownerUserId, customer, from, to, keyword);
+        var rows = await customerService.GetFollowUpLogAsync(ownerUserId, customer, from, to, keyword, rules);
         if (rows == null)
             return Ok(new { code = 404, msg = "仅集团账号可查看跟进日志", data = (object?)null });
         return Ok(new { code = 200, msg = "ok", data = rows });

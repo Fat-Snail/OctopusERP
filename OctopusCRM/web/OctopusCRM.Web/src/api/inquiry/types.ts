@@ -22,4 +22,5 @@ export interface InquiryQuery {
   keyword?: string
   status?: InquiryStatus
   customerId?: number
+  rules?: string
 }

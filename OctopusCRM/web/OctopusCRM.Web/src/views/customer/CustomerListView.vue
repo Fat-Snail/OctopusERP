@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { ref, computed, h, onMounted, onActivated, onUnmounted } from 'vue'
 import {
   useTable,
   coreFeatures,
@@ -25,6 +25,10 @@ import {
   ownershipLabel, stageLabel,
 } from '@/api/customer/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { CUSTOMER_FIELDS } from '@/lib/crmFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 import { useCrmPermsStore } from '@/store/modules/crmPerms'
 
 // 客户档案维护属于 crm:customer:manage（业务岗）；后端已同步标注权限。
@@ -55,6 +59,7 @@ async function loadData() {
       status: statusFilter.value || undefined,
       scope: scopeFilter.value,
       stage: stageFilter.value || undefined,
+      rules: cf.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -65,6 +70,26 @@ async function loadData() {
   }
 }
 
+const cf = useCustomFilter({
+  pageKey: 'crm-customer',
+  tabPath: '/customer',
+  onChanged: () => { pageNum.value = 1; void loadData() },
+})
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const result = await getCustomerList({
+    pageNum: 1,
+    pageSize: 1,
+    keyword: keyword.value || undefined,
+    level: levelFilter.value || undefined,
+    status: statusFilter.value || undefined,
+    scope: scopeFilter.value,
+    stage: stageFilter.value || undefined,
+    rules: group.rules.length ? JSON.stringify(group) : undefined,
+  })
+  return result.total
+}
+
 function search() { pageNum.value = 1; loadData() }
 function reset() {
   keyword.value = ''
@@ -72,11 +97,10 @@ function reset() {
   statusFilter.value = ''
   scopeFilter.value = 'all'
   stageFilter.value = ''
-  pageNum.value = 1
-  loadData()
+  cf.reset()
 }
 
-onMounted(loadData)
+onActivated(() => { cf.refreshViews(); void loadData() })
 
 // ── Column customization ──────────────────────────────────────────────────────
 const STORAGE_KEY = 'crm-customer-list-cols-v4'
@@ -409,6 +433,8 @@ async function runDuplicate() {
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="cf" :fields="CUSTOMER_FIELDS" :count-matches="countMatches" />
+
       <!-- Search bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">

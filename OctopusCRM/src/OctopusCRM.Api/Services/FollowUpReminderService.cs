@@ -80,7 +80,7 @@ public class FollowUpReminderService(CrmDbContext db, IHttpContextAccessor http)
     }
 
     /// <summary>列表：按数据范围过滤，可按状态筛选。返回带到期状态的视图。</summary>
-    public async Task<List<ReminderView>> GetListAsync(long? assignedTo, string? status)
+    public async Task<List<ReminderView>> GetListAsync(long? assignedTo, string? status, string? rules = null)
     {
         var today = DateTime.Today;
         var month = today.ToString("yyyy-MM");
@@ -88,6 +88,9 @@ public class FollowUpReminderService(CrmDbContext db, IHttpContextAccessor http)
         var q = db.FollowUpReminders.AsNoTracking().AsQueryable();
         if (owner.HasValue) q = q.Where(r => r.AssignedTo == owner.Value);
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(r => r.Status == status);
+        var extra = DynamicFilterBuilder.Build<CrmFollowUpReminder>(
+            DynamicFilterBuilder.Parse(rules), CrmFilterSpecs.FollowUpReminders());
+        if (extra is not null) q = q.Where(extra);
         var rows = await q.OrderBy(r => r.DayOfMonth).ThenBy(r => r.ReminderCode).ToListAsync();
         return rows.Select(r => ToView(r, today, month)).ToList();
     }

@@ -20,9 +20,10 @@ public class FollowUpReminderController(FollowUpReminderService svc) : Controlle
     /// 返回带到期状态（done/overdue/due_today/upcoming/paused）的视图。
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> GetList([FromQuery] long? assignedTo, [FromQuery] string? status)
+    public async Task<IActionResult> GetList([FromQuery] long? assignedTo, [FromQuery] string? status,
+        [FromQuery] string? rules = null)
     {
-        var rows = await svc.GetListAsync(assignedTo, status);
+        var rows = await svc.GetListAsync(assignedTo, status, rules);
         return Ok(new { code = 200, msg = "ok", data = rows });
     }
 

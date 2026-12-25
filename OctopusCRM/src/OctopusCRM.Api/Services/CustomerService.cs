@@ -200,7 +200,7 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
 
     public async Task<(List<CustomerListRow> Rows, int Total)> GetListAsync(
         string? keyword, string? level, string? status, int page = 1, int size = 20,
-        string? scopeFilter = null, string? stage = null)
+        string? scopeFilter = null, string? stage = null, string? rules = null)
     {
         await RecoverExpiredAsync();
         var q = VisibleQuery();
@@ -216,6 +216,9 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
         if (!string.IsNullOrWhiteSpace(level)) q = q.Where(x => x.Level == level);
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(x => x.Status == status);
         if (!string.IsNullOrWhiteSpace(stage)) q = q.Where(x => x.LifecycleStage == stage);
+        var extra = DynamicFilterBuilder.Build<CrmCustomer>(
+            DynamicFilterBuilder.Parse(rules), CrmFilterSpecs.Customers());
+        if (extra is not null) q = q.Where(extra);
 
         var total = await q.CountAsync();
         var customers = await q.AsNoTracking()
@@ -620,57 +623,61 @@ public class CustomerService(CrmDbContext db, CustomerScopeService scope)
     /// 日期窗口按联系时间过滤，左闭右开；最多返回 500 条避免大表无界扫描。
     /// </summary>
     public async Task<List<FollowUpLogView>?> GetFollowUpLogAsync(
-        long? ownerUserId, string? customerKeyword, string? from, string? to, string? keyword)
+        long? ownerUserId, string? customerKeyword, string? from, string? to, string? keyword, string? rules = null)
     {
         if (!scope.IsAdmin) return null;
 
         var q = from f in db.CustomerFollowUps.AsNoTracking()
                 join c in db.Customers.AsNoTracking() on f.CustomerId equals c.CustomerId into gj
                 from c in gj.DefaultIfEmpty()
-                select new { f, c };
+                select new CrmFilterSpecs.FollowUpLogRow { F = f, C = c };
 
         if (scope.IsTenantAdmin)
         {
             var deptIds = scope.TenantDeptIds;
             var userIds = scope.TenantUserIds;
-            q = q.Where(x => x.c != null &&
-                ((x.c.OwnerDeptId.HasValue && deptIds.Contains(x.c.OwnerDeptId.Value)) ||
-                 (x.c.OwnerUserId.HasValue && userIds.Contains(x.c.OwnerUserId.Value))));
+            q = q.Where(x => x.C != null &&
+                ((x.C.OwnerDeptId.HasValue && deptIds.Contains(x.C.OwnerDeptId.Value)) ||
+                 (x.C.OwnerUserId.HasValue && userIds.Contains(x.C.OwnerUserId.Value))));
         }
 
         if (ownerUserId.HasValue)
-            q = q.Where(x => x.c != null && x.c.OwnerUserId == ownerUserId.Value);
+            q = q.Where(x => x.C != null && x.C.OwnerUserId == ownerUserId.Value);
         if (!string.IsNullOrWhiteSpace(customerKeyword))
         {
             var kw = customerKeyword.Trim();
-            q = q.Where(x => x.c != null && (x.c.CustomerName.Contains(kw) || x.c.CustomerCode.Contains(kw)));
+            q = q.Where(x => x.C != null && (x.C.CustomerName.Contains(kw) || x.C.CustomerCode.Contains(kw)));
         }
         if (!string.IsNullOrWhiteSpace(keyword))
         {
             var kw = keyword.Trim();
-            q = q.Where(x => x.f.Content.Contains(kw)
-                || (x.f.NextAction ?? "").Contains(kw)
-                || (x.f.CreatedByName ?? "").Contains(kw));
+            q = q.Where(x => x.F.Content.Contains(kw)
+                || (x.F.NextAction ?? "").Contains(kw)
+                || (x.F.CreatedByName ?? "").Contains(kw));
         }
         var start = ParseLogDate(from);
-        if (start.HasValue) q = q.Where(x => x.f.ContactedAt >= start.Value);
+        if (start.HasValue) q = q.Where(x => x.F.ContactedAt >= start.Value);
         var endExclusive = ParseLogDate(to)?.AddDays(1);
-        if (endExclusive.HasValue) q = q.Where(x => x.f.ContactedAt < endExclusive.Value);
+        if (endExclusive.HasValue) q = q.Where(x => x.F.ContactedAt < endExclusive.Value);
 
-        var rows = await q.OrderByDescending(x => x.f.ContactedAt)
-            .ThenByDescending(x => x.f.FollowUpId).Take(500).ToListAsync();
-        var ownerNames = await OwnerNamesAsync(rows.Select(x => x.c?.OwnerUserId ?? 0));
+        var extra = DynamicFilterBuilder.Build<CrmFilterSpecs.FollowUpLogRow>(
+            DynamicFilterBuilder.Parse(rules), CrmFilterSpecs.FollowUpLogs());
+        if (extra is not null) q = q.Where(extra);
+
+        var rows = await q.OrderByDescending(x => x.F.ContactedAt)
+            .ThenByDescending(x => x.F.FollowUpId).Take(500).ToListAsync();
+        var ownerNames = await OwnerNamesAsync(rows.Select(x => x.C?.OwnerUserId ?? 0));
 
         return rows.Select(x =>
         {
-            var ownerId = x.c?.OwnerUserId;
+            var ownerId = x.C?.OwnerUserId;
             var ownerName = ownerId.HasValue && ownerNames.TryGetValue(ownerId.Value, out var n) ? n : null;
             return new FollowUpLogView(
-                x.f.FollowUpId, x.f.CustomerId,
-                x.c?.CustomerCode ?? "", x.c?.CustomerName ?? $"客户#{x.f.CustomerId}",
+                x.F.FollowUpId, x.F.CustomerId,
+                x.C?.CustomerCode ?? "", x.C?.CustomerName ?? $"客户#{x.F.CustomerId}",
                 ownerId, ownerName,
-                x.f.CreatedBy, x.f.CreatedByName, x.f.Channel, x.f.Source,
-                x.f.Content, x.f.NextAction, x.f.ContactedAt, x.f.CreatedAt);
+                x.F.CreatedBy, x.F.CreatedByName, x.F.Channel, x.F.Source,
+                x.F.Content, x.F.NextAction, x.F.ContactedAt, x.F.CreatedAt);
         }).ToList();
     }
 

@@ -27,6 +27,7 @@ export interface FollowUpReminderView {
 export interface FollowUpQuery {
   assignedTo?: number
   status?: string
+  rules?: string
 }
 
 /** 新建 / 编辑提醒入参 */

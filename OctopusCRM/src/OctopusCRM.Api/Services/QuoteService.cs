@@ -57,7 +57,7 @@ public class QuoteService(CrmDbContext db, PlmProductService plm, IHttpContextAc
 
     public async Task<(List<QuoteListRow> Rows, int Total)> GetListAsync(
         long? customerId, long? inquiryId, string? status, string? keyword,
-        long? rootQuoteId, bool onlyCurrent, int page = 1, int size = 20)
+        long? rootQuoteId, bool onlyCurrent, int page = 1, int size = 20, string? rulesJson = null)
     {
         var query = db.Quotes.AsQueryable();
         if (customerId.HasValue) query = query.Where(x => x.CustomerId == customerId.Value);
@@ -65,6 +65,33 @@ public class QuoteService(CrmDbContext db, PlmProductService plm, IHttpContextAc
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status);
         if (rootQuoteId.HasValue) query = query.Where(x => x.RootQuoteId == rootQuoteId.Value || x.QuoteId == rootQuoteId.Value);
         if (onlyCurrent) query = query.Where(x => x.Status != "superseded" && x.Status != "closed");
+
+        var filterGroup = QuoteFilterBuilder.Parse(rulesJson);
+        if (filterGroup is not null)
+        {
+            long[]? matchedCustomerIds = null;
+            long[]? matchedInquiryIds = null;
+            if (QuoteFilterBuilder.RequiresCustomerLookup(filterGroup))
+            {
+                var names = filterGroup.Rules
+                    .Where(r => string.Equals(r.Field, "customerName", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Value))
+                    .Select(r => r.Value!.Trim()).Distinct().ToArray();
+                matchedCustomerIds = names.Length == 0 ? []
+                    : await db.Customers.Where(c => names.Any(n => c.CustomerName.Contains(n)))
+                        .Select(c => c.CustomerId).ToArrayAsync();
+            }
+            if (QuoteFilterBuilder.RequiresInquiryLookup(filterGroup))
+            {
+                var codes = filterGroup.Rules
+                    .Where(r => string.Equals(r.Field, "inquiryCode", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Value))
+                    .Select(r => r.Value!.Trim()).Distinct().ToArray();
+                matchedInquiryIds = codes.Length == 0 ? []
+                    : await db.Inquiries.Where(i => codes.Any(n => i.InquiryCode.Contains(n)))
+                        .Select(i => i.InquiryId).ToArrayAsync();
+            }
+            var rulesExpr = QuoteFilterBuilder.Build(filterGroup, matchedCustomerIds, matchedInquiryIds);
+            if (rulesExpr is not null) query = query.Where(rulesExpr);
+        }
 
         if (!string.IsNullOrWhiteSpace(keyword))
         {

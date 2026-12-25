@@ -23,4 +23,5 @@ export interface ContractQuery {
   keyword?: string
   status?: ContractStatus
   customerId?: number
+  rules?: string
 }

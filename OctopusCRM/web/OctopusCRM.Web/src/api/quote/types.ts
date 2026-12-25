@@ -64,6 +64,8 @@ export interface QuoteQuery {
   inquiryId?: number
   rootQuoteId?: number
   onlyCurrent?: boolean
+  /** AND/OR 规则组 JSON（字段白名单由后端校验） */
+  rules?: string
 }
 
 export interface QuoteVersionRow {

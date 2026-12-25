@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, h, onMounted, onUnmounted } from 'vue'
+import { ref, computed, h, onMounted, onActivated, onUnmounted } from 'vue'
 import {
   useTable,
   coreFeatures,
@@ -14,6 +14,10 @@ import { Search, X, Settings2 } from '@lucide/vue'
 import { getInquiryList } from '@/api/inquiry'
 import type { InquiryListRow, InquiryStatus } from '@/api/inquiry/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { INQUIRY_FIELDS } from '@/lib/crmFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 
 const rows = ref<InquiryListRow[]>([])
 const total = ref(0)
@@ -32,6 +36,7 @@ async function loadData() {
       pageSize,
       keyword: keyword.value || undefined,
       status: statusFilter.value || undefined,
+      rules: cf.rulesParam.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -42,10 +47,27 @@ async function loadData() {
   }
 }
 
-function search() { pageNum.value = 1; loadData() }
-function reset() { keyword.value = ''; statusFilter.value = ''; pageNum.value = 1; loadData() }
+const cf = useCustomFilter({
+  pageKey: 'crm-inquiry',
+  tabPath: '/inquiry',
+  onChanged: () => { pageNum.value = 1; void loadData() },
+})
 
-onMounted(loadData)
+async function countMatches(group: FilterGroup): Promise<number> {
+  const result = await getInquiryList({
+    pageNum: 1,
+    pageSize: 1,
+    keyword: keyword.value || undefined,
+    status: statusFilter.value || undefined,
+    rules: group.rules.length ? JSON.stringify(group) : undefined,
+  })
+  return result.total
+}
+
+function search() { pageNum.value = 1; loadData() }
+function reset() { keyword.value = ''; statusFilter.value = ''; cf.reset() }
+
+onActivated(() => { cf.refreshViews(); void loadData() })
 
 const STORAGE_KEY = 'crm-inquiry-list-cols-v1'
 interface ColDef { key: string; label: string; defaultOn: boolean }
@@ -152,6 +174,8 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
     <PageHeader title="询盘管理" :sub="`共 ${total} 条询盘`" />
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="cf" :fields="INQUIRY_FIELDS" :count-matches="countMatches" />
+
       <!-- Search bar -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <div class="relative">

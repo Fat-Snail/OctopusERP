@@ -16,14 +16,15 @@ public class InquiryController(InquiryService inquiryService, PortalIdentityServ
     [HttpGet]
     public async Task<IActionResult> GetList(
         [FromQuery] long? customerId, [FromQuery] string? status,
-        [FromQuery] string? keyword, [FromQuery] int page = 1, [FromQuery] int size = 20)
+        [FromQuery] string? keyword, [FromQuery] int page = 1, [FromQuery] int size = 20,
+        [FromQuery] string? rules = null)
     {
         // P16 行级过滤：门户客户强制只看本人，忽略前端传入的 customerId（防越权）；
         // 内部员工（未绑定）保持原行为，可用 customerId 查询任意客户。
         var boundId = await portalIdentity.GetCustomerIdAsync(GetCurrentUserId());
         if (boundId.HasValue) customerId = boundId.Value;
 
-        var (rows, total) = await inquiryService.GetListAsync(customerId, status, keyword, page, size);
+        var (rows, total) = await inquiryService.GetListAsync(customerId, status, keyword, page, size, rules);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 

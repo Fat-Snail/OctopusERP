@@ -17,7 +17,7 @@ public record InquiryListRow(
 public class InquiryService(CrmDbContext db)
 {
     public async Task<(List<InquiryListRow> Rows, int Total)> GetListAsync(
-        long? customerId, string? status, string? keyword, int page = 1, int size = 20)
+        long? customerId, string? status, string? keyword, int page = 1, int size = 20, string? rules = null)
     {
         var query = db.Inquiries.Include(x => x.Customer).AsQueryable();
 
@@ -25,6 +25,9 @@ public class InquiryService(CrmDbContext db)
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status);
         if (!string.IsNullOrWhiteSpace(keyword))
             query = query.Where(x => x.Title.Contains(keyword) || x.InquiryCode.Contains(keyword));
+        var extra = DynamicFilterBuilder.Build<CrmInquiry>(
+            DynamicFilterBuilder.Parse(rules), CrmFilterSpecs.Inquiries(db));
+        if (extra is not null) query = query.Where(extra);
 
         var total = await query.CountAsync();
 

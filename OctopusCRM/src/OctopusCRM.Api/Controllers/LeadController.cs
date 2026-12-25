@@ -18,9 +18,9 @@ public class LeadController(LeadService leadService) : ControllerBase
     public async Task<IActionResult> GetList(
         [FromQuery] string? keyword, [FromQuery] string? source,
         [FromQuery] string? model, [FromQuery] string? stage,
-        [FromQuery] int page = 1, [FromQuery] int size = 20)
+        [FromQuery] int page = 1, [FromQuery] int size = 20, [FromQuery] string? rules = null)
     {
-        var (rows, total) = await leadService.GetListAsync(keyword, source, model, stage, page, size);
+        var (rows, total) = await leadService.GetListAsync(keyword, source, model, stage, page, size, rules);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 

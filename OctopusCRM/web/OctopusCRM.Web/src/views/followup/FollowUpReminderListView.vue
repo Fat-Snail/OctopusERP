@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onActivated } from 'vue'
 import { CheckCircle2, Plus, Pencil, Trash2 } from '@lucide/vue'
 import {
   getFollowUpList,
@@ -13,6 +13,10 @@ import type { FollowUpReminderView, FollowUpUpsert } from '@/api/followUp/types'
 import { getCustomerList } from '@/api/customer'
 import type { CustomerListRow } from '@/api/customer/types'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { REMINDER_FIELDS } from '@/lib/crmFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 import { useCrmPermsStore } from '@/store/modules/crmPerms'
 
 const perms = useCrmPermsStore()
@@ -48,16 +52,32 @@ async function loadCustomers() {
 async function loadData() {
   loading.value = true
   try {
-    const params: { status?: string; assignedTo?: number } = {}
+    const params: { status?: string; assignedTo?: number; rules?: string } = {}
     if (statusFilter.value) params.status = statusFilter.value
     if (assignedFilter.value) params.assignedTo = Number(assignedFilter.value)
+    params.rules = cf.rulesParam.value
     rows.value = await getFollowUpList(params)
   } finally {
     loading.value = false
   }
 }
 
-function reset() { statusFilter.value = 'active'; assignedFilter.value = ''; loadData() }
+const cf = useCustomFilter({
+  pageKey: 'crm-followup-reminder',
+  tabPath: '/follow-up',
+  onChanged: () => { void loadData() },
+})
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const params: { status?: string; assignedTo?: number; rules?: string } = {
+    rules: group.rules.length ? JSON.stringify(group) : undefined,
+  }
+  if (statusFilter.value) params.status = statusFilter.value
+  if (assignedFilter.value) params.assignedTo = Number(assignedFilter.value)
+  return (await getFollowUpList(params)).length
+}
+
+function reset() { statusFilter.value = 'active'; assignedFilter.value = ''; cf.reset() }
 
 async function handleDone(view: FollowUpReminderView) {
   const r = view.reminder
@@ -133,6 +153,7 @@ const dueStateLabel: Record<string, string> = {
 }
 
 onMounted(() => { loadCustomers(); loadData() })
+onActivated(() => { cf.refreshViews(); void loadData() })
 </script>
 
 <template>
@@ -151,6 +172,8 @@ onMounted(() => { loadCustomers(); loadData() })
     </PageHeader>
 
     <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="cf" :fields="REMINDER_FIELDS" :count-matches="countMatches" />
+
       <div class="bg-card border border-border rounded-[var(--radius-lg)] px-3 py-2.5 flex items-center gap-2 flex-wrap">
         <select v-model="statusFilter" class="h-[var(--row-h)] rounded-[var(--radius)] border border-input bg-card px-3 text-[12px] text-foreground focus-visible:outline-none" @change="loadData">
           <option value="">全部状态</option>

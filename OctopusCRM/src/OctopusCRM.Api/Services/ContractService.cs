@@ -19,7 +19,7 @@ public class ContractService(
     CrmDbContext db, CrmOutboxService outbox, OaApprovalClient oa, CustomerCreditService credit)
 {
     public async Task<(List<ContractListRow> Rows, int Total)> GetListAsync(
-        long? customerId, string? status, int page = 1, int size = 20)
+        long? customerId, string? status, int page = 1, int size = 20, string? rules = null)
     {
         var query = db.Contracts
             .Include(x => x.Quote).ThenInclude(q => q!.Inquiry).ThenInclude(i => i!.Customer)
@@ -27,6 +27,9 @@ public class ContractService(
 
         if (customerId.HasValue) query = query.Where(x => x.CustomerId == customerId.Value);
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status);
+        var extra = DynamicFilterBuilder.Build<CrmContract>(
+            DynamicFilterBuilder.Parse(rules), CrmFilterSpecs.Contracts(db));
+        if (extra is not null) query = query.Where(extra);
 
         var total = await query.CountAsync();
 

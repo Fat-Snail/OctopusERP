@@ -138,6 +138,7 @@ export interface FollowUpLogQuery {
   from?: string
   to?: string
   keyword?: string
+  rules?: string
 }
 
 export interface AccessLogView {
@@ -190,4 +191,5 @@ export interface CustomerQuery {
   status?: CustomerStatus
   scope?: CustomerScope
   stage?: LifecycleStage
+  rules?: string
 }

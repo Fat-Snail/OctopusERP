@@ -45,6 +45,7 @@ export interface LeadQuery {
   source?: string
   model?: string
   stage?: string
+  rules?: string
 }
 
 export interface CreateLeadRequest {

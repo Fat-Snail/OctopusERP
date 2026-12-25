@@ -21,13 +21,13 @@ public class QuoteController(
         [FromQuery] long? customerId, [FromQuery] long? inquiryId,
         [FromQuery] string? status, [FromQuery] string? keyword,
         [FromQuery] long? rootQuoteId, [FromQuery] bool onlyCurrent = false,
-        [FromQuery] int page = 1, [FromQuery] int size = 20)
+        [FromQuery] int page = 1, [FromQuery] int size = 20, [FromQuery] string? rules = null)
     {
         // 兼容前端旧参数名 pageNum/pageSize
         var p = Request.Query.ContainsKey("pageNum") && int.TryParse(Request.Query["pageNum"], out var pn) ? pn : page;
         var s = Request.Query.ContainsKey("pageSize") && int.TryParse(Request.Query["pageSize"], out var ps) ? ps : size;
         var (rows, total) = await quoteService.GetListAsync(
-            customerId, inquiryId, status, keyword, rootQuoteId, onlyCurrent, p, s);
+            customerId, inquiryId, status, keyword, rootQuoteId, onlyCurrent, p, s, rules);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 

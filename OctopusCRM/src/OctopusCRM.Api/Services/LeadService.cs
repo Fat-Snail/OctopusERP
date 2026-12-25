@@ -11,7 +11,7 @@ namespace OctopusCRM.Api.Services;
 public class LeadService(CrmDbContext db)
 {
     public async Task<(List<CrmLead> Rows, int Total)> GetListAsync(
-        string? keyword, string? source, string? model, string? stage, int page = 1, int size = 20)
+        string? keyword, string? source, string? model, string? stage, int page = 1, int size = 20, string? rules = null)
     {
         var query = db.Leads.AsQueryable();
         if (!string.IsNullOrWhiteSpace(keyword))
@@ -20,6 +20,9 @@ public class LeadService(CrmDbContext db)
         if (!string.IsNullOrWhiteSpace(source)) query = query.Where(x => x.SourceChannel == source);
         if (!string.IsNullOrWhiteSpace(model)) query = query.Where(x => x.BusinessModel == model);
         if (!string.IsNullOrWhiteSpace(stage)) query = query.Where(x => x.Stage == stage);
+        var extra = DynamicFilterBuilder.Build<CrmLead>(
+            DynamicFilterBuilder.Parse(rules), CrmFilterSpecs.Leads());
+        if (extra is not null) query = query.Where(extra);
 
         var total = await query.CountAsync();
         var rows = await query
