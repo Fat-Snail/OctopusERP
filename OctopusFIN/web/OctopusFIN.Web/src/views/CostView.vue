@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { PRODUCT_COST_FIELDS } from '@/lib/finFilterFields'
 import { ref, onMounted } from 'vue'
 import { getProductCosts, getCostComponents, recalculateCosts, type ProductCost, type CostComponent } from '@/api'
 import { useFinPermsStore } from '@/store/modules/finPerms'
 
 const perms = useFinPermsStore()
 const costs = ref<ProductCost[]>([])
+
+const { filteredRows: filteredCosts, ...filter } = useLocalCustomFilter({ rows: costs, fields: PRODUCT_COST_FIELDS, pageKey: 'fin-costs', tabPath: '/cost' })
 const loading = ref(false)
 const recalculating = ref(false)
 const expandedCostId = ref<number | null>(null)
@@ -68,10 +73,11 @@ onMounted(async () => {
       </button>
     </div>
 
+    <CustomFilterBar :filter="filter" :fields="PRODUCT_COST_FIELDS" :count-matches="filter.countMatches" />
     <div v-if="message" class="text-[12px] text-muted-foreground">{{ message }}</div>
 
     <div v-if="loading" class="text-[12px] text-muted-foreground">加载中…</div>
-    <div v-else-if="!costs.length" class="rounded-[var(--radius-lg)] border border-dashed border-border p-10 text-center">
+    <div v-else-if="!filteredCosts.length" class="rounded-[var(--radius-lg)] border border-dashed border-border p-10 text-center">
       <p class="text-[14px] font-medium text-foreground">暂无成本数据</p>
       <p class="mt-1.5 text-[12px] text-muted-foreground">成本对象与产品成本由种子落地，或你没有成本查询权限。</p>
     </div>
@@ -92,7 +98,7 @@ onMounted(async () => {
           </tr>
         </thead>
         <tbody>
-          <template v-for="c in costs" :key="c.costId">
+          <template v-for="c in filteredCosts" :key="c.costId">
             <tr class="border-b border-border/50">
               <td class="py-2 px-3 text-foreground font-mono-tnum">{{ c.objectCode }}</td>
               <td class="py-2 px-3 text-foreground">{{ c.objectName }}</td>

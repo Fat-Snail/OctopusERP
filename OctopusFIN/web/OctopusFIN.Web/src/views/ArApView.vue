@@ -2,6 +2,9 @@
 import { ref, onMounted, computed } from 'vue'
 import { Receipt, Wallet } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { AR_INVOICE_FIELDS, AP_INVOICE_FIELDS } from '@/lib/finFilterFields'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getArList, getApList, registerReceipt, registerPayment, getArAging, getApAging, getApPaymentPlan, type ArInvoice, type ApInvoice, type AgingReport, type PaymentPlanReport } from '@/api'
@@ -12,6 +15,9 @@ const perms = useFinPermsStore()
 const tab = ref<'ar' | 'ap' | 'aging'>('ar')
 const arRows = ref<ArInvoice[]>([])
 const apRows = ref<ApInvoice[]>([])
+
+const { filteredRows: filteredArRows, ...arFilter } = useLocalCustomFilter({ rows: arRows, fields: AR_INVOICE_FIELDS, pageKey: 'fin-ar', tabPath: '/ar-ap' })
+const { filteredRows: filteredApRows, ...apFilter } = useLocalCustomFilter({ rows: apRows, fields: AP_INVOICE_FIELDS, pageKey: 'fin-ap', tabPath: '/ar-ap' })
 const loading = ref(false)
 const settleOpen = ref(false)
 const settleTarget = ref<ArInvoice | ApInvoice | null>(null)
@@ -175,7 +181,11 @@ onMounted(() => { load(); loadAging() })
       </template>
       <div v-else class="text-[12px] text-muted-foreground py-8 text-center">暂无账龄数据</div>
     </div>
-    <div v-else class="p-5">
+    <div v-else class="p-5 space-y-3">
+      <div class="space-y-2">
+        <CustomFilterBar v-if="tab === 'ar'" :filter="arFilter" :fields="AR_INVOICE_FIELDS" :count-matches="arFilter.countMatches" />
+        <CustomFilterBar v-if="tab === 'ap'" :filter="apFilter" :fields="AP_INVOICE_FIELDS" :count-matches="apFilter.countMatches" />
+      </div>
       <div class="grid grid-cols-2 gap-4 mb-4">
         <div class="bg-card border border-border rounded-[var(--radius-lg)] p-4">
           <div class="text-[12px] text-muted-foreground">应收未结余额</div>
@@ -201,7 +211,7 @@ onMounted(() => { load(); loadAging() })
           </tr></thead>
           <tbody>
             <template v-if="tab === 'ar'">
-              <tr v-for="r in arRows" :key="r.invoiceId" class="border-t border-border hover:bg-[var(--subtle)]">
+              <tr v-for="r in filteredArRows" :key="r.invoiceId" class="border-t border-border hover:bg-[var(--subtle)]">
                 <td class="px-4 py-2.5 font-mono-tnum">{{ r.invoiceNo }}</td>
                 <td class="px-4 py-2.5">{{ r.customerName }}</td>
                 <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.amount) }}</td>
@@ -213,7 +223,7 @@ onMounted(() => { load(); loadAging() })
               </tr>
             </template>
             <template v-else>
-              <tr v-for="r in apRows" :key="r.invoiceId" class="border-t border-border hover:bg-[var(--subtle)]">
+              <tr v-for="r in filteredApRows" :key="r.invoiceId" class="border-t border-border hover:bg-[var(--subtle)]">
                 <td class="px-4 py-2.5 font-mono-tnum">{{ r.invoiceNo }}</td>
                 <td class="px-4 py-2.5">{{ r.supplierName }}</td>
                 <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.amount) }}</td>
@@ -224,7 +234,7 @@ onMounted(() => { load(); loadAging() })
                 <td class="px-4 py-2.5 text-right"><button v-if="r.status !== 'settled' && r.status !== 'closed' && perms.hasPerm('fin:ap:payment')" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] border border-border rounded bg-card cursor-pointer" @click="openSettle(r)"><Wallet :size="12" /> 登记付款</button><span v-else class="text-muted-foreground">—</span></td>
               </tr>
             </template>
-            <tr v-if="loading || (tab === 'ar' ? arRows.length === 0 : apRows.length === 0)"><td colspan="8" class="text-center py-8 text-muted-foreground">{{ loading ? '加载中...' : '暂无数据' }}</td></tr>
+            <tr v-if="loading || (tab === 'ar' ? filteredArRows.length === 0 : filteredApRows.length === 0)"><td colspan="8" class="text-center py-8 text-muted-foreground">{{ loading ? '加载中...' : '暂无数据' }}</td></tr>
           </tbody>
         </table>
       </div>

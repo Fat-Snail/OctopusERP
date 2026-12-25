@@ -120,7 +120,7 @@ public class VoucherService(FinDbContext db, BudgetService budgetService)
     /// </summary>
     public async Task<(List<FinVoucher> rows, int total)> GetListAsync(
         long? periodId, string? status, string? source, int pageNum, int pageSize,
-        long? scopeSalesRepId = null)
+        long? scopeSalesRepId = null, string? rules = null)
     {
         var q = db.Vouchers.Include(x => x.Entries).AsQueryable();
         if (periodId.HasValue) q = q.Where(x => x.PeriodId == periodId.Value);
@@ -132,6 +132,8 @@ public class VoucherService(FinDbContext db, BudgetService budgetService)
             q = q.Where(v => v.Entries.Any(e => e.SalesRepId == scope)
                              || (v.Source == "manual" && v.CreatedBy == scope));
         }
+        var expr = DynamicFilterBuilder.Build<FinVoucher>(DynamicFilterBuilder.Parse(rules), FinFilterSpecs.Vouchers);
+        if (expr is not null) q = q.Where(expr);
         var total = await q.CountAsync();
         var rows = await q.OrderByDescending(x => x.VoucherDate).ThenByDescending(x => x.VoucherId)
             .Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();

@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { Plus, Search } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { ACCOUNT_FIELDS } from '@/lib/finFilterFields'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { getAccounts, createAccount, type Account } from '@/api'
@@ -10,6 +13,8 @@ import { useFinPermsStore } from '@/store/modules/finPerms'
 const perms = useFinPermsStore()
 
 const rows = ref<Account[]>([])
+
+const { filteredRows, ...filter } = useLocalCustomFilter({ rows, fields: ACCOUNT_FIELDS, pageKey: 'fin-accounts', tabPath: '/accounts' })
 const loading = ref(false)
 const keyword = ref('')
 const typeFilter = ref('')
@@ -47,7 +52,8 @@ onMounted(load)
         <button v-if="perms.hasPerm('fin:account:manage')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="open = true"><Plus :size="14" /> 新增科目</button>
       </template>
     </PageHeader>
-    <div class="p-5">
+    <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="ACCOUNT_FIELDS" :count-matches="filter.countMatches" />
       <div class="flex items-center gap-3 mb-4">
         <input v-model="keyword" placeholder="编码或名称" class="h-8 px-3 border border-border rounded bg-card text-[12px] w-56" @keyup.enter="load" />
         <select v-model="typeFilter" class="h-8 px-2 border border-border rounded bg-card text-[12px]" @change="load">
@@ -55,7 +61,7 @@ onMounted(load)
           <option v-for="(v, k) in typeLabels" :key="k" :value="k">{{ v }}</option>
         </select>
         <button class="flex items-center gap-1 h-8 px-3 border border-border rounded bg-card text-[12px] cursor-pointer" @click="load"><Search :size="13" /> 查询</button>
-        <span class="ml-auto text-[11px] text-muted-foreground">共 {{ rows.length }} 个科目</span>
+        <span class="ml-auto text-[11px] text-muted-foreground">共 {{ filteredRows.length }} 个科目</span>
       </div>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
@@ -66,8 +72,8 @@ onMounted(load)
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="6" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无科目</td></tr>
-            <tr v-for="r in rows" :key="r.accountId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredRows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无科目</td></tr>
+            <tr v-for="r in filteredRows" :key="r.accountId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.accountCode }}</td>
               <td class="px-4 py-2.5 font-medium" :style="{ paddingLeft: `${16 + (r.level - 1) * 18}px` }">{{ r.accountName }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ typeLabels[r.accountType] ?? r.accountType }}</td>

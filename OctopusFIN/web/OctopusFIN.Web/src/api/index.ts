@@ -42,7 +42,7 @@ export interface VoucherEntryInput {
   currency?: string
 }
 
-export async function getVouchers(params: { periodId?: number; status?: string; source?: string; pageNum: number; pageSize: number }): Promise<PagedResult<Voucher>> {
+export async function getVouchers(params: { periodId?: number; status?: string; source?: string; rules?: string; pageNum: number; pageSize: number }): Promise<PagedResult<Voucher>> {
   return unwrap(await http.get<ApiResponse<PagedResult<Voucher>>>('/voucher', { params }))
 }
 
@@ -457,4 +457,22 @@ export async function getCostComponents(costId: number): Promise<CostComponent[]
 
 export async function recalculateCosts(): Promise<{ updated: number }> {
   return unwrap(await http.post<ApiResponse<{ updated: number }>>('/cost/recalculate'))
+}
+
+export interface MeProfile {
+  userId: number
+  userName: string
+  nickName?: string | null
+  email?: string | null
+  tenantId?: number | null
+  tenant?: string | null
+  dept?: string | null
+  scopeLabel?: string | null
+  finRoles: string[]
+}
+
+/** GET /api/me — UMC 身份上下文中的租户/部门/数据范围（只读，不伪造） */
+export async function getMe(): Promise<MeProfile> {
+  const meHttp = createAuthedHttp('/api/me')
+  return unwrap(await meHttp.get<ApiResponse<MeProfile>>(''))
 }

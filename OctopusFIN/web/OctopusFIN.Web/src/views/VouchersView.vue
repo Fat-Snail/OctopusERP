@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onActivated } from 'vue'
 import { Plus, Search, Eye, CheckCircle, Ban } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useCustomFilter } from '@/composables/useCustomFilter'
+import { VOUCHER_FIELDS } from '@/lib/finFilterFields'
+import type { FilterGroup } from '@/lib/filterRules'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import RelatedLinks from '@/components/app/RelatedLinks.vue'
@@ -47,14 +51,28 @@ const balanced = computed(() => Math.abs(totalDebit.value - totalCredit.value) <
 const statusLabels: Record<string, string> = { draft: '草稿', posted: '已过账', void: '已作废' }
 const sourceLabels: Record<string, string> = { manual: '手工', oa: 'OA', mes: 'MES', crm: 'CRM', hrm: 'HRM' }
 
+const filter = useCustomFilter({
+  pageKey: 'fin-vouchers',
+  tabPath: '/vouchers',
+  onChanged: () => { pageNum.value = 1; void loadData() },
+})
+
 async function loadData() {
   loading.value = true
   try {
-    const res = await getVouchers({ pageNum: pageNum.value, pageSize, status: statusFilter.value || undefined, source: sourceFilter.value || undefined })
+    const res = await getVouchers({ pageNum: pageNum.value, pageSize, status: statusFilter.value || undefined, source: sourceFilter.value || undefined, rules: filter.rulesParam.value })
     rows.value = res.rows
     total.value = res.total
   } catch { rows.value = [] } finally { loading.value = false }
 }
+
+async function countMatches(group: FilterGroup): Promise<number> {
+  const rules = group.rules.length ? JSON.stringify(group) : undefined
+  const res = await getVouchers({ pageNum: 1, pageSize: 1, rules })
+  return res.total
+}
+
+onActivated(loadData)
 
 async function openDetail(id: number) {
   try {
@@ -114,7 +132,7 @@ onMounted(async () => {
 
 <template>
   <div>
-    <PageHeader title="凭证管理" sub="复式记账凭证的录入、过账与作废">
+    <PageHeader title="凭证管理" system-badge="FIN" sub="复式记账凭证的录入、过账与作废" :meta="`共 ${total} 张凭证 · 服务端白名单动态条件`">
       <template #actions>
         <button v-if="perms.hasPerm('fin:voucher:write')" class="flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground rounded-[var(--radius)] text-[12px] font-medium border-0 cursor-pointer" @click="openCreate">
           <Plus :size="14" /> 录入凭证
@@ -122,7 +140,8 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <div class="p-5">
+    <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="VOUCHER_FIELDS" :count-matches="countMatches" />
       <div class="flex items-center gap-3 mb-4">
         <input v-model="statusFilter" placeholder="状态（draft/posted/void）" class="h-8 px-3 border border-border rounded-[var(--radius)] bg-card text-[12px] w-48" @keyup.enter="loadData" />
         <input v-model="sourceFilter" placeholder="来源（manual/oa/mes...）" class="h-8 px-3 border border-border rounded-[var(--radius)] bg-card text-[12px] w-48" @keyup.enter="loadData" />

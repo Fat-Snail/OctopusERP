@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { Lock, Unlock } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { PERIOD_FIELDS } from '@/lib/finFilterFields'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import { getPeriods, closePeriod, reopenPeriod, type Period } from '@/api'
 import { useFinPermsStore } from '@/store/modules/finPerms'
@@ -9,6 +12,8 @@ import { useFinPermsStore } from '@/store/modules/finPerms'
 const perms = useFinPermsStore()
 
 const rows = ref<Period[]>([])
+
+const { filteredRows, ...filter } = useLocalCustomFilter({ rows, fields: PERIOD_FIELDS, pageKey: 'fin-periods', tabPath: '/periods' })
 const loading = ref(false)
 const message = ref('')
 const statusLabels: Record<string, string> = { open: '已开启', closed: '已关账' }
@@ -36,7 +41,8 @@ onMounted(load)
 <template>
   <div>
     <PageHeader title="会计期间" sub="月度期间的开启、关账与反结账" />
-    <div class="p-5">
+    <div class="p-5 space-y-3">
+      <CustomFilterBar :filter="filter" :fields="PERIOD_FIELDS" :count-matches="filter.countMatches" />
       <p v-if="message" class="mb-4 text-[12px] text-primary">{{ message }}</p>
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
@@ -47,8 +53,8 @@ onMounted(load)
           </tr></thead>
           <tbody>
             <tr v-if="loading"><td colspan="6" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无期间</td></tr>
-            <tr v-for="r in rows" :key="r.periodId" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="filteredRows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无期间</td></tr>
+            <tr v-for="r in filteredRows" :key="r.periodId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2.5 font-mono-tnum font-medium">{{ r.periodCode }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.year }}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{{ r.month }}</td>

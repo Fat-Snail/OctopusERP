@@ -21,10 +21,11 @@ public class VoucherController(VoucherService svc, FinPermissionService perm) : 
     [RequirePermission(FinPermissions.VoucherRead)]
     public async Task<IActionResult> List(
         [FromQuery] long? periodId, [FromQuery] string? status, [FromQuery] string? source,
-        [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] string? rules = null)
     {
         var scope = await ScopeAsync();
-        var (rows, total) = await svc.GetListAsync(periodId, status, source, pageNum, pageSize, scope);
+        var (rows, total) = await svc.GetListAsync(periodId, status, source, pageNum, pageSize, scope, rules);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
     }
 

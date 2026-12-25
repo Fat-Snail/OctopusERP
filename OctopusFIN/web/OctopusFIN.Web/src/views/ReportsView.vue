@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useLocalCustomFilter } from '@/composables/useLocalCustomFilter'
+import { TRIAL_BALANCE_FIELDS } from '@/lib/finFilterFields'
+import { computed } from 'vue'
 import {
   getPeriods, getTrialBalance, getMonthEndClosing,
   type Period, type TrialBalanceResponse, type MonthEndClosingReport,
@@ -9,6 +13,9 @@ import {
 const periods = ref<Period[]>([])
 const periodId = ref<number | undefined>()
 const tb = ref<TrialBalanceResponse | null>(null)
+
+const tbRows = computed(() => tb.value?.rows ?? [])
+const { filteredRows: filteredTrialRows, ...filter } = useLocalCustomFilter({ rows: tbRows, fields: TRIAL_BALANCE_FIELDS, pageKey: 'fin-trial-balance', tabPath: '/reports' })
 const loading = ref(false)
 const closing = ref<MonthEndClosingReport | null>(null)
 
@@ -62,6 +69,7 @@ onMounted(async () => {
         <button class="h-8 px-3 border border-border rounded bg-card text-[12px] cursor-pointer" @click="load(); loadClosing()">刷新</button>
       </div>
 
+      <CustomFilterBar :filter="filter" :fields="TRIAL_BALANCE_FIELDS" :count-matches="filter.countMatches" />
       <!-- 试算平衡表 -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <div class="flex items-center justify-between px-4 py-3 border-b border-border">
@@ -84,8 +92,8 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-if="loading"><td colspan="6" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="!tb || tb.rows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无数据</td></tr>
-            <tr v-for="(r, i) in (tb?.rows ?? [])" :key="i" class="border-t border-border hover:bg-[var(--subtle)]">
+            <tr v-else-if="!tb || filteredTrialRows.length === 0"><td colspan="6" class="text-center py-8 text-muted-foreground">暂无数据</td></tr>
+            <tr v-for="(r, i) in filteredTrialRows" :key="i" class="border-t border-border hover:bg-[var(--subtle)]">
               <td class="px-4 py-2 font-mono-tnum">{{ r.accountCode }}</td>
               <td class="px-4 py-2">{{ r.accountName }}</td>
               <td class="px-4 py-2 text-center text-muted-foreground">{{ dirLabel(r.direction) }}</td>
@@ -94,7 +102,7 @@ onMounted(async () => {
               <td class="px-4 py-2 text-right font-mono-tnum font-medium">{{ fmt(r.balance) }}</td>
             </tr>
           </tbody>
-          <tfoot v-if="tb && tb.rows.length" class="border-t-2 border-border font-medium bg-[var(--subtle)]">
+          <tfoot v-if="tb && filteredTrialRows.length" class="border-t-2 border-border font-medium bg-[var(--subtle)]">
             <tr>
               <td colspan="3" class="px-4 py-2 text-right">合计</td>
               <td class="px-4 py-2 text-right font-mono-tnum">{{ fmt(tb.totalDebit) }}</td>

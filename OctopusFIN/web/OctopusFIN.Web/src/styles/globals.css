@@ -74,6 +74,9 @@
   --info: oklch(0.62 0.14 220);
 }
 
+html[data-density="compact"] { --density: 0.85; }
+html[data-density="comfy"]   { --density: 1.15; }
+
 .dark {
   --color-background: oklch(0.09 0 0);
   --color-foreground: oklch(0.97 0 0);
@@ -140,9 +143,6 @@
     font-family: var(--font-mono);
     font-feature-settings: "tnum";
   }
-
-  [data-density="compact"] { --density: 0.85; }
-  [data-density="comfy"]   { --density: 1.15; }
 
   .scrollbar-thin {
     scrollbar-width: thin;
