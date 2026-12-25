@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Eye, Check, X, MoreHorizontal, Forward, UserPlus, Undo2 } from '@lucide/vue'
@@ -17,6 +19,8 @@ type ActionType = 'approve' | 'reject' | 'delegate' | 'add_sign' | 'reject_to'
 const router = useRouter()
 const loading = ref(false)
 const list = ref<FlowTask[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-flow-pending', tabPath: '/flow/pending' })
 const actionVisible = ref(false)
 const actionType = ref<ActionType>('approve')
 const comment = ref('')
@@ -100,6 +104,9 @@ onMounted(loadData)
 <template>
   <div>
     <PageHeader title="待我处理" sub="审批中心 · 需要你处理的任务" />
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
       <div v-else-if="!list.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无待处理任务</div>

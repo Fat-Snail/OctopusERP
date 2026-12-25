@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, computed, onMounted } from 'vue'
 import { Eye } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -10,6 +12,8 @@ import ApprovalDetail from '../components/ApprovalDetail.vue'
 
 const loading = ref(false)
 const list = ref<ApprovalResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-approval-all', tabPath: '/approval/all' })
 const statusFilter = ref('')
 const drawerVisible = ref(false)
 const currentApproval = ref<ApprovalResponse | null>(null)
@@ -53,6 +57,9 @@ onMounted(loadData)
   <div>
     <PageHeader title="全部审批" sub="查看系统中所有审批申请" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <!-- Filter -->
       <div class="flex items-center gap-2 mb-4">

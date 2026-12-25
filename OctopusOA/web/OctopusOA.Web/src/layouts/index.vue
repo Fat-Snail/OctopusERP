@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import AppShell from '@/components/app/AppShell.vue'
 import { useOaUserStore } from '@/store/modules/oaUser'
 import { getPendingApprovals } from '@/api/approval'
 import { getUnreadCount } from '@/api/notice'
 import { useNotificationHub } from '@/composables/useNotificationHub'
 
+const route = useRoute()
 const oaUserStore = useOaUserStore()
 const pendingCount = ref(0)
 const unreadCount = ref(0)
@@ -35,6 +37,8 @@ onMounted(async () => {
 
 <template>
   <AppShell :pending-count="pendingCount" :unread-count="unreadCount">
-    <router-view />
+    <KeepAlive :max="12">
+      <component :is="route.matched[route.matched.length - 1]?.components?.default" :key="route.fullPath" />
+    </KeepAlive>
   </AppShell>
 </template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -19,6 +21,8 @@ const filteredList = computed(() => {
   if (statusFilter.value === 1) arr = arr.filter(n => n.isRead)
   return arr
 })
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: filteredList, pageKey: 'oa-notices', tabPath: '/notice/list' })
 
 async function loadData() {
   loading.value = true
@@ -53,6 +57,9 @@ onMounted(loadData)
   <div>
     <PageHeader title="公告中心" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <!-- Filters -->
       <div class="flex items-center gap-3 mb-4">

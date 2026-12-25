@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import { Eye, Undo2 } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -11,6 +13,8 @@ import ApprovalDetail from '../components/ApprovalDetail.vue'
 
 const loading = ref(false)
 const list = ref<ApprovalResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-approval-mine', tabPath: '/approval/mine' })
 const drawerVisible = ref(false)
 const currentApproval = ref<ApprovalResponse | null>(null)
 const currentFormSchema = ref('')
@@ -54,6 +58,9 @@ onMounted(loadData)
   <div>
     <PageHeader title="我的申请" sub="查看你发起的所有申请记录" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
       <div v-else-if="!list.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无申请记录</div>

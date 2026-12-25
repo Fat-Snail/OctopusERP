@@ -2,7 +2,7 @@
 import ModuleRail from './ModuleRail.vue'
 import SubMenu from './SubMenu.vue'
 import TopBar from './TopBar.vue'
-import TabBar from './TabBar.vue'
+import WorkspaceTabs from './WorkspaceTabs.vue'
 
 defineProps<{
   pendingCount?: number
@@ -12,16 +12,11 @@ defineProps<{
 
 <template>
   <div class="flex h-full bg-background overflow-hidden">
-    <!-- 56px module rail -->
     <ModuleRail active-module="oa" />
-
-    <!-- 200px sub menu -->
     <SubMenu :pending-count="pendingCount" :unread-notice-count="unreadCount" />
-
-    <!-- Main content area -->
     <div class="flex-1 min-w-0 flex flex-col overflow-hidden">
       <TopBar :unread-count="unreadCount" />
-      <TabBar />
+      <WorkspaceTabs />
       <main class="flex-1 overflow-y-auto bg-[var(--subtle)]">
         <slot />
       </main>

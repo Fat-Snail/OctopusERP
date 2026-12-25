@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Badge from '@/components/ui/badge.vue'
@@ -11,6 +13,8 @@ import AttendanceCalendar from '../components/AttendanceCalendar.vue'
 
 const today = ref<TodayAttendance | null>(null)
 const list = ref<AttendanceItem[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-attendance-mine', tabPath: '/attendance/mine' })
 const loading = ref(false)
 const submitting = ref(false)
 const month = ref(new Date().toISOString().slice(0, 7))
@@ -64,6 +68,9 @@ onMounted(async () => { await loadToday(); await loadMine() })
   <div>
     <PageHeader title="我的考勤" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 space-y-4">
       <!-- Today punch card -->
       <div class="bg-card border border-border rounded-[var(--radius-lg)] p-4">

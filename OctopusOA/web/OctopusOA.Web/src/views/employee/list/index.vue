@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Link } from '@lucide/vue'
@@ -15,6 +17,8 @@ const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
 const list = ref<EmployeeResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-employees', tabPath: '/employee/list' })
 const query = reactive({ status: '', name: '' })
 const createVisible = ref(false)
 const linkVisible = ref(false)
@@ -95,6 +99,9 @@ onMounted(loadData)
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5">
       <!-- Search bar -->

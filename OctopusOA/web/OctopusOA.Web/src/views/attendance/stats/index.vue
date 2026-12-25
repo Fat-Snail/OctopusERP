@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Badge from '@/components/ui/badge.vue'
@@ -10,6 +12,8 @@ const tab = ref<'stats' | 'abnormal'>('stats')
 const loading = ref(false)
 const stats = ref<AttendanceStats[]>([])
 const abnormalList = ref<AttendanceItem[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: abnormalList, pageKey: 'oa-attendance-abnormal', tabPath: '/attendance/stats' })
 
 async function loadAll() {
   loading.value = true
@@ -26,6 +30,9 @@ onMounted(loadAll)
   <div>
     <PageHeader title="考勤统计" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div class="flex items-center gap-3 mb-4">
         <label class="text-[12px] text-muted-foreground">月份：</label>

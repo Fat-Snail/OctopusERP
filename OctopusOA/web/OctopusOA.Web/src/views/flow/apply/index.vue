@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ChevronLeft, Workflow } from '@lucide/vue'
@@ -11,6 +13,8 @@ import type { FormSchema } from '@/api/approval/types'
 
 const router = useRouter()
 const definitions = ref<FlowDefinition[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: definitions, pageKey: 'oa-flow-apply', tabPath: '/flow/apply' })
 const selected = ref<FlowDefinition | null>(null)
 const title = ref('')
 const formData = ref<Record<string, unknown>>({})
@@ -61,6 +65,9 @@ onMounted(async () => {
       :title="selected ? selected.name : '发起流程'"
       :sub="selected ? '填写表单并提交' : '选择要发起的审批流程'"
     />
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div v-if="!selected">
         <div v-if="!definitions.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无可发起的流程</div>

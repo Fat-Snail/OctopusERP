@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Badge from '@/components/ui/badge.vue'
@@ -12,6 +14,8 @@ import type { OaRoleItem } from '@/api/oa/user'
 const loading = ref(false)
 const submitting = ref(false)
 const users = ref<SyncUserResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: users, pageKey: 'oa-admin-users', tabPath: '/admin/user' })
 const roleOptions = ref<OaRoleItem[]>([])
 const dialogVisible = ref(false)
 const editUser = ref<SyncUserResponse | null>(null)
@@ -57,6 +61,9 @@ onMounted(async () => {
   <div>
     <PageHeader title="用户管理" sub="用户数据从 UMC 同步，此处管理 OA 本地角色分配。" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
       <div v-else-if="!users.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无用户</div>

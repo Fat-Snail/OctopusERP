@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Plus, Trash2 } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -13,6 +15,8 @@ import type { TemplateResponse, NodeRequest } from '@/api/approval/types'
 const loading = ref(false)
 const submitting = ref(false)
 const list = ref<TemplateResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-approval-template', tabPath: '/approval/template' })
 const formVisible = ref(false)
 const nodesVisible = ref(false)
 const isEdit = ref(false)
@@ -107,6 +111,9 @@ onMounted(loadData)
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>

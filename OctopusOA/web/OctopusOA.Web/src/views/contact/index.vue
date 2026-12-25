@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import { Search, RefreshCw } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -10,6 +12,8 @@ import UserDetail from './components/UserDetail.vue'
 
 const deptTree = ref<ContactDeptNode[]>([])
 const users = ref<ContactUser[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: users, pageKey: 'oa-contact-users', tabPath: '/contact' })
 const loading = ref(false)
 const keyword = ref('')
 const selectedDeptId = ref<number | undefined>(undefined)
@@ -67,6 +71,9 @@ onMounted(async () => {
 <template>
   <div>
     <PageHeader title="通讯录" />
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5 flex gap-4 h-[calc(100vh-var(--topbar-h,48px)-56px)] overflow-hidden">
       <!-- Left dept tree -->
       <div class="w-[240px] shrink-0 bg-card border border-border rounded-[var(--radius-lg)] overflow-y-auto flex flex-col">
@@ -113,7 +120,7 @@ onMounted(async () => {
           <span v-if="selectedDeptName" class="text-[12px] text-muted-foreground ml-2">
             部门：<strong>{{ selectedDeptName }}</strong>
           </span>
-          <span class="ml-auto text-[11px] text-muted-foreground">共 {{ users.length }} 人</span>
+          <span class="ml-auto text-[11px] text-muted-foreground">共 {{ filteredRows.length }} 人</span>
         </div>
 
         <div class="flex-1 overflow-y-auto p-3">

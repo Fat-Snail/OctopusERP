@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Settings2, Workflow, LayoutTemplate, X } from '@lucide/vue'
@@ -11,6 +13,8 @@ import { FLOW_TEMPLATES, FLOW_TEMPLATE_DRAFT_KEY, type FlowTemplateDraft } from 
 const router = useRouter()
 const loading = ref(false)
 const rows = ref<FlowDefinition[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'oa-flow-definitions', tabPath: '/flow/definitions' })
 const showTemplates = ref(false)
 
 async function loadData() {
@@ -52,6 +56,9 @@ function useTemplate(t: typeof FLOW_TEMPLATES[number]) {
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>

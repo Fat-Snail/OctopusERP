@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OctopusOA.Api.Persistence;
+using OctopusCommon.Seeding;
+using OctopusCommon.Services;
 using System.Security.Claims;
 
 namespace OctopusOA.Api.Controllers;
@@ -10,12 +12,13 @@ namespace OctopusOA.Api.Controllers;
 public class MeController : ControllerBase
 {
     private readonly OaDbContext _db;
-    public MeController(OaDbContext db) => _db = db;
+    private readonly UmcUserService _umc;
+    public MeController(OaDbContext db, UmcUserService umc) { _db = db; _umc = umc; }
 
     /// <summary>获取当前用户信息（从 JWT Claims 或回退到 Header）</summary>
     [HttpGet("/api/me")]
     [Authorize]
-    public IActionResult Me()
+    public async Task<IActionResult> Me()
     {
         var subject = User.FindFirst("sub")?.Value
             ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -44,6 +47,29 @@ public class MeController : ControllerBase
             _db.SaveChanges();
         }
 
-        return Ok(new { code = 200, msg = "ok", data = user });
+        var snapshot = await _umc.GetAsync(userId);
+        var (tenantId, tenant) = ResolveCompany(snapshot?.DeptId);
+        var roleList = User.FindAll("role").Select(c => c.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var scopeLabel = roleList.Contains("admin") ? "全局管理员"
+            : roleList.Contains(DemoCompanyProfile.YiYouAdminRoleKey) ? "本集团租户管理员"
+            : "本人及公海数据";
+
+        return Ok(new { code = 200, msg = "ok", data = new {
+            user.UmcUserId, user.UserName, user.NickName, user.Email, user.Avatar, user.Status,
+            tenantId, tenant, dept = snapshot?.DeptName, scopeLabel, oaRoles = roleList.ToArray(),
+        } });
+    }
+
+    private static (long? CompanyId, string CompanyName) ResolveCompany(long? deptId)
+    {
+        if (deptId is not { } id) return (null, string.Empty);
+        var byId = DemoCompanyProfile.Departments.ToDictionary(d => d.Id);
+        (long Id, long ParentId, string Name, int Order)? cur = byId.GetValueOrDefault(id);
+        while (cur is not null)
+        {
+            if (cur.Value.ParentId == 0) return (cur.Value.Id, cur.Value.Name);
+            cur = byId.GetValueOrDefault(cur.Value.ParentId);
+        }
+        return (null, string.Empty);
     }
 }

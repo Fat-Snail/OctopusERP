@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, computed, onMounted } from 'vue'
 import { ChevronLeft, ChevronRight, Plus } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -12,6 +14,8 @@ import BookingForm from '../components/BookingForm.vue'
 
 const rooms = ref<MeetingRoom[]>([])
 const bookings = ref<MeetingBooking[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: bookings, pageKey: 'oa-meeting-bookings', tabPath: '/meeting/calendar' })
 const loading = ref(false)
 const anchor = ref(new Date())
 const formVisible = ref(false)
@@ -109,6 +113,9 @@ onMounted(async () => { await loadRooms(); await loadCalendar() })
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5">
       <div class="flex items-center gap-2 mb-4">

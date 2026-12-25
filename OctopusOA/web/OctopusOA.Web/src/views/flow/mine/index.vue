@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Eye } from '@lucide/vue'
@@ -10,6 +12,8 @@ import type { FlowInstanceSummary } from '@/api/flow/types'
 const router = useRouter()
 const loading = ref(false)
 const rows = ref<FlowInstanceSummary[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rows, pageKey: 'oa-flow-mine', tabPath: '/flow/mine' })
 
 const statusMeta: Record<string, { label: string; variant: 'warning' | 'success' | 'danger' | 'secondary' }> = {
   pending: { label: '审批中', variant: 'warning' },
@@ -30,6 +34,9 @@ onMounted(loadData)
 <template>
   <div>
     <PageHeader title="我的申请" sub="我发起的审批流程" />
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
       <div v-else-if="!rows.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无申请</div>

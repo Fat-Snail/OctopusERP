@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Plus } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -12,6 +14,8 @@ import type { MeetingRoom } from '@/api/meeting/types'
 const loading = ref(false)
 const submitting = ref(false)
 const rooms = ref<MeetingRoom[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: rooms, pageKey: 'oa-meeting-rooms', tabPath: '/meeting/room' })
 const formVisible = ref(false)
 const isEdit = ref(false)
 const nameError = ref('')
@@ -80,6 +84,9 @@ onMounted(load)
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import Badge from '@/components/ui/badge.vue'
@@ -8,6 +10,8 @@ import type { MeetingBooking } from '@/api/meeting/types'
 
 const loading = ref(false)
 const list = ref<MeetingBooking[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-meeting-mine', tabPath: '/meeting/mine' })
 
 async function load() {
   loading.value = true
@@ -34,6 +38,9 @@ onMounted(load)
   <div>
     <PageHeader title="我的预订" sub="查看你发起的会议室预订" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
       <div v-else-if="!list.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无预订记录</div>

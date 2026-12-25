@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, reactive, onMounted } from 'vue'
 import { Plus } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -18,6 +20,8 @@ const loading = ref(false)
 const userLoading = ref(false)
 const submitting = ref(false)
 const shifts = ref<AttendanceRule[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: shifts, pageKey: 'oa-attendance-shift', tabPath: '/attendance/shift' })
 const userShifts = ref<UserShift[]>([])
 
 const formVisible = ref(false)
@@ -109,6 +113,9 @@ onMounted(async () => { await load(); await loadUsers() })
         </button>
       </template>
     </PageHeader>
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
 
     <div class="p-5">
       <div class="flex gap-0 border border-border rounded-[var(--radius)] overflow-hidden w-fit mb-4 text-[12px]">

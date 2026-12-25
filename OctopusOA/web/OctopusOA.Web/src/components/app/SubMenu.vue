@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
 import { cn } from '@/lib/utils'
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import { useWorkspaceTabs } from '@/composables/useWorkspaceTabs'
 import { useOaUserStore } from '@/store/modules/oaUser'
 import { getMyMenus, type MenuNode } from '@/api/oa/user'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 
 const props = defineProps<{
   pendingCount?: number
@@ -120,37 +122,52 @@ const groups = computed<NavGroup[]>(() => {
     .filter(g => g.items.length > 0)
 })
 
+const { registerMenus } = useWorkspaceTabs()
+watch(groups, gs => registerMenus(gs.flatMap(g => g.items.map(i => ({ path: i.path, title: i.label, group: g.group })))), { immediate: true })
+
 function isActive(path: string) {
   return route.path === path || route.path.startsWith(path + '/')
+}
+
+const collapsed = ref(localStorage.getItem('octopus:menu-collapsed') === '1')
+function toggleCollapsed() {
+  collapsed.value = !collapsed.value
+  localStorage.setItem('octopus:menu-collapsed', collapsed.value ? '1' : '0')
 }
 </script>
 
 <template>
-  <nav class="w-[200px] shrink-0 bg-card border-r border-border flex flex-col">
+  <nav :class="cn('shrink-0 bg-card border-r border-border flex flex-col transition-[width]', collapsed ? 'w-[52px]' : 'w-[200px]')">
     <!-- Module header -->
-    <div class="px-3.5 pt-3.5 pb-2.5 border-b border-border shrink-0">
-      <div class="text-[13px] font-semibold text-foreground">OA 协同</div>
-      <div class="text-[10.5px] text-muted-foreground font-mono tracking-[0.04em] mt-0.5">OA</div>
+    <div :class="cn('pt-3.5 pb-2.5 border-b border-border shrink-0 flex items-center', collapsed ? 'flex-col gap-1 px-1' : 'justify-between px-3.5')">
+      <div v-if="!collapsed" class="min-w-0">
+        <div class="text-[13px] font-semibold text-foreground truncate">OA 协同</div>
+        <div class="text-[10.5px] text-muted-foreground font-mono tracking-[0.04em] mt-0.5">OA · UMC 菜单</div>
+      </div>
+      <button class="w-7 h-7 flex items-center justify-center rounded-[var(--radius)] text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" :title="collapsed ? '展开菜单' : '收起菜单'" @click="toggleCollapsed">
+        <ChevronRight v-if="collapsed" :size="14" /><ChevronLeft v-else :size="14" />
+      </button>
     </div>
 
     <!-- Nav groups -->
-    <div class="flex-1 overflow-y-auto py-2 px-2 scrollbar-thin">
+    <div :class="cn('flex-1 overflow-y-auto py-2 scrollbar-thin', collapsed ? 'px-1' : 'px-2')">
       <div v-for="grp in groups" :key="grp.group" class="mb-3">
-        <div class="text-[10px] uppercase tracking-[0.06em] font-medium text-muted-foreground px-2 py-1.5">
+        <div v-if="!collapsed" class="text-[10px] uppercase tracking-[0.06em] font-medium text-muted-foreground px-2 py-1.5">
           {{ grp.group }}
         </div>
         <button
           v-for="item in grp.items"
           :key="item.path"
           :class="cn(
-            'w-full flex items-center gap-2 px-2 h-[var(--row-h)] rounded-[var(--radius)] text-[12px] transition-colors cursor-pointer border-0 text-left',
+            'w-full flex items-center justify-center gap-2 h-[var(--row-h)] rounded-[var(--radius)] text-[12px] transition-colors cursor-pointer border-0 text-left',
+            collapsed ? 'px-0' : 'px-2',
             isActive(item.path)
               ? 'bg-primary-soft text-primary-soft-fg font-medium'
               : 'text-muted-foreground hover:bg-muted hover:text-foreground'
           )"
           @click="router.push(item.path)"
         >
-          <span class="flex-1 truncate">{{ item.label }}</span>
+          <span :class="collapsed ? 'truncate' : 'flex-1 truncate'" :title="item.label">{{ collapsed ? item.label.slice(0, 2) : item.label }}</span>
           <span
             v-if="item.badge && item.badge > 0"
             class="bg-primary text-primary-foreground text-[10px] font-semibold px-1.5 py-0 rounded-full leading-[1.6] min-w-[18px] text-center"

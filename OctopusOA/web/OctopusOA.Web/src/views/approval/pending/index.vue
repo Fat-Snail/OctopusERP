@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
+import { useDynamicLocalCustomFilter } from '@/lib/oaFilterFields'
 import { ref, onMounted } from 'vue'
 import { Eye, Check, X } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
@@ -13,6 +15,8 @@ import ApprovalDetail from '../components/ApprovalDetail.vue'
 
 const loading = ref(false)
 const list = ref<ApprovalResponse[]>([])
+
+const { filteredRows, fields, ...filter } = useDynamicLocalCustomFilter({ rows: list, pageKey: 'oa-approval-pending', tabPath: '/approval/pending' })
 const actionVisible = ref(false)
 const actionType = ref<'approve' | 'reject'>('approve')
 const comment = ref('')
@@ -63,6 +67,9 @@ onMounted(loadData)
   <div>
     <PageHeader title="待我审批" sub="需要你处理的审批申请" />
 
+    <div class="px-5 pt-3">
+      <CustomFilterBar :filter="filter" :fields="fields" :count-matches="filter.countMatches" />
+    </div>
     <div class="p-5">
       <div v-if="loading" class="py-12 text-center text-muted-foreground text-[12px]">加载中...</div>
       <div v-else-if="!list.length" class="py-12 text-center text-muted-foreground text-[12px]">暂无待审批事项</div>
