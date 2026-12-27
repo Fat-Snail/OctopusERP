@@ -26,6 +26,7 @@ public class OmsDbContext : DbContext
     // CB-22 物流轨迹回执
     public DbSet<OmsTrackingEvent> TrackingEvents => Set<OmsTrackingEvent>();
     public DbSet<OmsAfterSaleWebhook> AfterSaleWebhooks => Set<OmsAfterSaleWebhook>();
+    public DbSet<OmsOrderLineage> OrderLineages => Set<OmsOrderLineage>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -130,6 +131,12 @@ public class OmsDbContext : DbContext
         b.Entity<OmsAfterSaleWebhook>().HasKey(x => x.EventId);
         b.Entity<OmsAfterSaleWebhook>().Property(x => x.EventId).ValueGeneratedOnAdd();
         b.Entity<OmsAfterSaleWebhook>().HasIndex(x => x.AfterSaleNo);
+
+        b.Entity<OmsOrderLineage>().ToTable("oms_order_lineage");
+        b.Entity<OmsOrderLineage>().HasKey(x => x.LineageId);
+        b.Entity<OmsOrderLineage>().Property(x => x.LineageId).ValueGeneratedOnAdd();
+        b.Entity<OmsOrderLineage>().HasIndex(x => x.OperationId).IsUnique();
+        b.Entity<OmsOrderLineage>().HasIndex(x => x.GroupNo);
 
         b.Entity<OmsShop>()
             .HasOne(x => x.Channel)

@@ -357,3 +357,27 @@ public class OmsAfterSaleWebhook
     public string? PayloadJson { get; set; }
     public DateTime CreatedAt { get; set; }
 }
+
+/// <summary>
+/// 订单层人工拆合单血缘审计：追加写，一次操作一条，与 WMS CB-24 的 GroupNo 口径一致。
+/// OperationId 由调用方生成（clientRequestId），用于幂等去重。
+/// </summary>
+public class OmsOrderLineage
+{
+    public long LineageId { get; set; }
+    public string OperationId { get; set; } = string.Empty;
+    /// <summary>split / merge</summary>
+    public string Action { get; set; } = string.Empty;
+    /// <summary>SPLIT-xxxx / MERGE-xxxx</summary>
+    public string GroupNo { get; set; } = string.Empty;
+    /// <summary>JSON 数组：源订单 ID</summary>
+    public string SourceOrderIds { get; set; } = "[]";
+    /// <summary>JSON 数组：结果订单 ID</summary>
+    public string ResultOrderIds { get; set; } = "[]";
+    public string? Reason { get; set; }
+    public long OperatorId { get; set; }
+    public string? OperatorName { get; set; }
+    /// <summary>金额/SKU 守恒快照与源单明细摘要</summary>
+    public string SnapshotJson { get; set; } = "{}";
+    public DateTime CreatedAt { get; set; }
+}

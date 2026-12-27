@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { ref, onMounted, onActivated } from 'vue'
+import { ref, computed, onMounted, onActivated } from 'vue'
 import { useRoute } from 'vue-router'
-import { Search, Eye, Wallet, Warehouse, Ban, Truck } from '@lucide/vue'
+import { Search, Eye, Wallet, Warehouse, Ban, Truck, GitMerge, GitBranch, History, Plus, Trash2 } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import Modal from '@/components/ui/Modal.vue'
 import RelatedLinks from '@/components/app/RelatedLinks.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
-import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, type Order, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
+import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, mergeOrders, splitOrder, getOrderLineage, getMergeCandidates, type Order, type OrderLineage, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 import { maskText } from '@/utils/sensitive'
 import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
@@ -68,6 +68,7 @@ async function openDetail(id: number) {
     fulfillment.value = await getOrderFulfillment(id)
     detailOpen.value = true
   } catch { /* ignore */ }
+  void loadLineage(id)
   // YE-28：齐套/排产是增强信息，独立取数且失败静默降级
   fulfillmentDetail.value = null
   kittingLoading.value = true
@@ -88,6 +89,127 @@ const cancelForm = ref({ id: 0, reason: '' })
 const shipOpen = ref(false)
 const shipForm = ref({ id: 0, trackingNo: '', carrier: '顺丰速运' })
 const message = ref('')
+
+// ── 订单层人工拆合单与血缘追溯（复用 oms:order:manage，不新增页面/权限码） ──
+const selectedIds = ref<number[]>([])
+const canOperateOrder = (r: Order) =>
+  perms.hasPerm('oms:order:manage') && ['created', 'paid'].includes(r.status) && !r.wmsOutboundOrderId
+const toggleSelect = (id: number) => {
+  const i = selectedIds.value.indexOf(id)
+  if (i >= 0) selectedIds.value.splice(i, 1)
+  else selectedIds.value.push(id)
+}
+const toggleSelectAll = () => {
+  const ids = rows.value.filter(canOperateOrder).map(r => r.orderId)
+  selectedIds.value = ids.every(id => selectedIds.value.includes(id)) ? [] : ids
+}
+
+const mergeOpen = ref(false)
+const mergeReason = ref('')
+const mergeCandidates = ref<Order[]>([])
+const mergeSelected = ref<Order[]>([])
+const mergeLoading = ref(false)
+async function openMergeModal() {
+  if (selectedIds.value.length < 2) return
+  mergeReason.value = ''
+  mergeCandidates.value = []
+  mergeSelected.value = rows.value.filter(r => selectedIds.value.includes(r.orderId))
+  mergeOpen.value = true
+  try { mergeCandidates.value = await getMergeCandidates(selectedIds.value[0]) } catch { /* ignore */ }
+}
+function toggleCandidate(o: Order) {
+  const i = selectedIds.value.indexOf(o.orderId)
+  if (i >= 0) {
+    selectedIds.value.splice(i, 1)
+    mergeSelected.value = mergeSelected.value.filter(x => x.orderId !== o.orderId)
+  } else {
+    selectedIds.value.push(o.orderId)
+    mergeSelected.value = [...mergeSelected.value, o]
+  }
+}
+async function doMerge() {
+  if (selectedIds.value.length < 2) return
+  mergeLoading.value = true
+  try {
+    const res = await mergeOrders({
+      orderIds: selectedIds.value,
+      reason: mergeReason.value,
+      clientRequestId: `UI-MERGE-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    })
+    message.value = `已合单：${res.map(o => o.orderNo).join('、')}`
+    mergeOpen.value = false
+    selectedIds.value = []
+    await load()
+  } catch (e) { message.value = (e as Error).message } finally { mergeLoading.value = false }
+}
+
+const splitOpen = ref(false)
+const splitTarget = ref<Order | null>(null)
+const splitReason = ref('')
+const splitGroups = ref<{ itemIds: number[] }[]>([])
+const splitLoading = ref(false)
+async function openSplitModal(id: number) {
+  splitReason.value = ''
+  try {
+    const o = await getOrder(id)
+    splitTarget.value = o
+    const ids = (o.items ?? []).map(i => i.itemId)
+    const mid = Math.ceil(ids.length / 2)
+    splitGroups.value = [{ itemIds: ids.slice(0, mid) }, { itemIds: ids.slice(mid) }]
+    splitOpen.value = true
+  } catch (e) { message.value = (e as Error).message }
+}
+function assignGroup(itemId: number, groupIdx: number) {
+  splitGroups.value.forEach((g, i) => {
+    g.itemIds = g.itemIds.filter(x => x !== itemId)
+    if (i === groupIdx) g.itemIds.push(itemId)
+  })
+}
+function addSplitGroup() { splitGroups.value.push({ itemIds: [] }) }
+function removeSplitGroup(idx: number) {
+  if (splitGroups.value.length <= 2) return
+  const removed = splitGroups.value.splice(idx, 1)[0]
+  splitGroups.value[0].itemIds.push(...removed.itemIds)
+}
+function groupItems(g: { itemIds: number[] }) {
+  return (splitTarget.value?.items ?? []).filter(i => g.itemIds.includes(i.itemId))
+}
+function groupTotal(g: { itemIds: number[] }) {
+  return groupItems(g).filter(i => !i.isGift).reduce((s, i) => s + Number(i.amount), 0)
+}
+const splitValid = computed(() => {
+  const all = (splitTarget.value?.items ?? []).map(i => i.itemId)
+  const groups = splitGroups.value.filter(g => g.itemIds.length > 0)
+  const assigned = groups.flatMap(g => g.itemIds)
+  return groups.length >= 2 && assigned.length === all.length && new Set(assigned).size === all.length
+})
+async function doSplit() {
+  if (!splitTarget.value || !splitValid.value) return
+  splitLoading.value = true
+  try {
+    const res = await splitOrder(splitTarget.value.orderId, {
+      groups: splitGroups.value.filter(g => g.itemIds.length > 0).map(g => ({ itemIds: g.itemIds })),
+      reason: splitReason.value,
+      clientRequestId: `UI-SPLIT-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    })
+    message.value = `已拆单：${res.map(o => o.orderNo).join('、')}`
+    splitOpen.value = false
+    selectedIds.value = []
+    await load()
+  } catch (e) { message.value = (e as Error).message } finally { splitLoading.value = false }
+}
+
+const lineage = ref<OrderLineage[]>([])
+const lineageLoading = ref(false)
+async function loadLineage(id: number) {
+  lineageLoading.value = true
+  lineage.value = []
+  try { lineage.value = await getOrderLineage(id) } catch { /* ignore */ } finally { lineageLoading.value = false }
+}
+function snapshotOf(l: OrderLineage) {
+  try { return JSON.parse(l.snapshotJson) as { beforeTotal: number; afterTotal: number; beforePaid: number; afterPaid: number } }
+  catch { return null }
+}
 
 const statusLabels: Record<string, string> = {
   created: '已创建', presale: '预售中', paid: '已支付', processing: '处理中', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款', risk_hold: '风控待复核',
@@ -201,22 +323,25 @@ onMounted(async () => {
         <input v-model="dateTo" type="date" title="下单结束日期（含当日）" class="h-8 px-2 rounded border border-border bg-card text-[12px] w-[132px]" />
         <button class="flex items-center gap-1 h-8 px-3 rounded border border-border bg-card text-[12px] cursor-pointer" @click="load"><Search :size="13" /> 查询</button>
         <button class="h-8 px-3 rounded border border-border bg-card text-[12px] cursor-pointer text-muted-foreground" @click="resetFilters">重置</button>
+        <button v-if="perms.hasPerm('oms:order:manage') && selectedIds.length >= 2" class="flex items-center gap-1 h-8 px-3 rounded bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="openMergeModal"><GitMerge :size="13" /> 合单（{{ selectedIds.length }}）</button>
         <span class="ml-auto text-[11px] text-muted-foreground">共 {{ total }} 条</span>
       </div>
 
       <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr>
+            <th v-if="perms.hasPerm('oms:order:manage')" class="w-8 px-2 py-2.5"><input type="checkbox" class="cursor-pointer" :checked="rows.filter(canOperateOrder).length > 0 && rows.filter(canOperateOrder).every(r => selectedIds.includes(r.orderId))" @change="toggleSelectAll" /></th>
             <th class="text-left px-4 py-2.5 font-medium">订单号</th><th class="text-left px-4 py-2.5 font-medium">平台订单号</th>
             <th class="text-left px-4 py-2.5 font-medium">店铺</th><th class="text-left px-4 py-2.5 font-medium">客户</th>
             <th class="text-right px-4 py-2.5 font-medium">订单金额</th><th class="text-left px-4 py-2.5 font-medium">状态</th>
             <th class="text-left px-4 py-2.5 font-medium">创建人</th><th class="text-left px-4 py-2.5 font-medium">下单时间</th><th class="text-right px-4 py-2.5 font-medium">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-if="loading"><td colspan="9" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td colspan="9" class="text-center py-8 text-muted-foreground">暂无订单</td></tr>
+            <tr v-if="loading"><td :colspan="perms.hasPerm('oms:order:manage') ? 10 : 9" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
+            <tr v-else-if="rows.length === 0"><td :colspan="perms.hasPerm('oms:order:manage') ? 10 : 9" class="text-center py-8 text-muted-foreground">暂无订单</td></tr>
             <tr v-for="r in rows" :key="r.orderId" class="border-t border-border hover:bg-[var(--subtle)]">
-              <td class="px-4 py-2.5 font-mono-tnum">{{ r.orderNo }}</td>
+              <td v-if="perms.hasPerm('oms:order:manage')" class="px-2 py-2.5"><input v-if="canOperateOrder(r)" type="checkbox" class="cursor-pointer" :checked="selectedIds.includes(r.orderId)" @change="toggleSelect(r.orderId)" /></td>
+              <td class="px-4 py-2.5 font-mono-tnum">{{ r.orderNo }}<span v-if="r.orderType === 'merged' || r.orderType === 'split'" class="ml-1 text-[10px] px-1 rounded bg-primary-soft text-primary-soft-fg">{{ r.orderType === 'merged' ? '合' : '拆' }}</span></td>
               <td class="px-4 py-2.5 font-mono-tnum text-muted-foreground">{{ r.externalOrderNo }}</td>
               <td class="px-4 py-2.5">{{ shopName(r.shopId) }}</td>
               <td class="px-4 py-2.5">{{ maskText(r.customerName, perms.canViewSensitive) }}</td>
@@ -227,6 +352,7 @@ onMounted(async () => {
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
                   <button title="详情" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="openDetail(r.orderId)"><Eye :size="14" /></button>
+                  <button v-if="canOperateOrder(r)" title="拆单" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="openSplitModal(r.orderId)"><GitBranch :size="14" /></button>
                   <button v-if="r.status === 'created' && perms.hasPerm('oms:order:manage')" title="标记支付" class="p-1 rounded text-muted-foreground hover:text-[var(--success)] hover:bg-muted cursor-pointer border-0 bg-transparent" @click="payForm = { id: r.orderId, amount: Number(r.totalAmount) }; payOpen = true"><Wallet :size="14" /></button>
                   <button v-if="r.status === 'presale' && perms.hasPerm('oms:order:manage')" title="预售转正式" class="h-6 px-2 rounded text-[11px] border border-border bg-card cursor-pointer hover:text-primary" @click="doActivatePresale(r.orderId)">转正式</button>
                   <button v-if="r.status === 'paid' && perms.hasPerm('oms:order:manage')" title="下推 WMS" class="p-1 rounded text-muted-foreground hover:text-primary hover:bg-muted cursor-pointer border-0 bg-transparent" @click="doPushWms(r.orderId)"><Warehouse :size="14" /></button>
@@ -277,6 +403,27 @@ onMounted(async () => {
             <div><span class="text-muted-foreground">轨迹状态：</span>{{ fulfillment.trackingStatus || '—' }}</div>
           </div>
           <RelatedLinks :links="fulfillment.links as RelatedLinkType[]" title="关联单据" />
+        </div>
+        <!-- 拆合单血缘追溯 -->
+        <div class="rounded-md border border-border bg-subtle p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="text-[12px] font-medium text-foreground flex items-center gap-1.5"><History :size="13" /> 拆合单血缘</p>
+            <span v-if="lineageLoading" class="text-[10px] text-muted-foreground">加载中…</span>
+          </div>
+          <p v-if="!lineageLoading && lineage.length === 0" class="text-[11px] text-muted-foreground">暂无拆合单记录</p>
+          <div v-for="l in lineage" :key="l.lineageId" class="rounded border border-border bg-card p-2 space-y-1 text-[11px]">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-1.5 rounded bg-primary-soft text-primary-soft-fg">{{ l.action === 'merge' ? '合单' : '拆单' }}</span>
+              <span class="font-mono-tnum text-muted-foreground">{{ l.groupNo }}</span>
+              <span class="ml-auto text-muted-foreground">{{ l.operatorName || `用户#${l.operatorId}` }} · {{ l.createdAt?.slice(0, 16) }}</span>
+            </div>
+            <div class="font-mono-tnum">{{ l.sourceOrderNos.join(' + ') }} → {{ l.resultOrderNos.join(' + ') }}</div>
+            <div v-if="snapshotOf(l)" class="text-muted-foreground">
+              金额守恒 ¥{{ fmt(snapshotOf(l)?.beforeTotal ?? 0) }} → ¥{{ fmt(snapshotOf(l)?.afterTotal ?? 0) }}
+              · 已付守恒 ¥{{ fmt(snapshotOf(l)?.beforePaid ?? 0) }} → ¥{{ fmt(snapshotOf(l)?.afterPaid ?? 0) }}
+            </div>
+            <div v-if="l.reason" class="text-muted-foreground">原因：{{ l.reason }}</div>
+          </div>
         </div>
         <!-- YE-28 物料齐套 + 排产时间轴 -->
         <div class="rounded-md border border-border bg-subtle p-3 space-y-2">
@@ -351,6 +498,75 @@ onMounted(async () => {
       <template #footer>
         <button class="px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="shipOpen = false">取消</button>
         <button class="px-3 py-1.5 bg-primary text-primary-foreground rounded text-[12px] cursor-pointer border-0" @click="doShip">回传</button>
+      </template>
+    </Modal>
+
+    <!-- 合单 -->
+    <Modal :open="mergeOpen" title="订单合单" width="max-w-[640px]" @close="mergeOpen = false">
+      <div class="space-y-3 text-[12px]">
+        <p class="text-muted-foreground">仅支持同一店铺、买家、收货地址、仓库、币种与支付状态，且未下推 WMS 的订单。</p>
+        <div class="rounded border border-border overflow-hidden">
+          <div class="px-3 py-1.5 bg-muted text-[11px] font-medium">已选订单（{{ mergeSelected.length }}）</div>
+          <div v-for="o in mergeSelected" :key="o.orderId" class="flex items-center justify-between px-3 py-1.5 border-t border-border">
+            <span class="font-mono-tnum">{{ o.orderNo }} <span class="text-muted-foreground">{{ o.externalOrderNo }}</span></span>
+            <span>¥{{ fmt(o.totalAmount) }} · 已付 ¥{{ fmt(o.paidAmount) }}</span>
+          </div>
+        </div>
+        <div v-if="mergeCandidates.length" class="rounded border border-border overflow-hidden">
+          <div class="px-3 py-1.5 bg-muted text-[11px] font-medium">同上下文候选（点击加入/移出）</div>
+          <div v-for="o in mergeCandidates" :key="o.orderId" class="flex items-center justify-between px-3 py-1.5 border-t border-border">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" :checked="selectedIds.includes(o.orderId)" @change="toggleCandidate(o)" />
+              <span class="font-mono-tnum">{{ o.orderNo }}</span>
+              <span class="text-muted-foreground">{{ maskText(o.customerName, perms.canViewSensitive) }}</span>
+            </label>
+            <span>¥{{ fmt(o.totalAmount) }} · {{ statusLabels[o.status] || o.status }}</span>
+          </div>
+        </div>
+        <label class="block">合单原因<input v-model="mergeReason" class="mt-1 w-full h-8 px-2 border border-border rounded bg-card" placeholder="如：同买家同地址合并发货" /></label>
+        <p class="text-[11px] text-muted-foreground">合计金额 ¥{{ fmt(mergeSelected.reduce((s, o) => s + Number(o.totalAmount), 0)) }} · 已付 ¥{{ fmt(mergeSelected.reduce((s, o) => s + Number(o.paidAmount), 0)) }}（守恒写入血缘）</p>
+      </div>
+      <template #footer>
+        <button class="px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="mergeOpen = false">取消</button>
+        <button :disabled="mergeLoading || selectedIds.length < 2" class="px-3 py-1.5 bg-primary text-primary-foreground rounded text-[12px] cursor-pointer border-0 disabled:opacity-50" @click="doMerge">确认合单</button>
+      </template>
+    </Modal>
+
+    <!-- 拆单 -->
+    <Modal :open="splitOpen" title="订单拆单" width="max-w-[680px]" @close="splitOpen = false">
+      <div v-if="splitTarget" class="space-y-3 text-[12px]">
+        <div class="flex items-center justify-between">
+          <span class="font-mono-tnum">{{ splitTarget.orderNo }} · 原金额 ¥{{ fmt(splitTarget.totalAmount) }} · 已付 ¥{{ fmt(splitTarget.paidAmount) }}</span>
+          <button class="flex items-center gap-1 h-7 px-2 rounded border border-border bg-card text-[11px] cursor-pointer" @click="addSplitGroup"><Plus :size="12" /> 新增分组</button>
+        </div>
+        <p class="text-muted-foreground">一期按整条明细归组，不切分单行数量；赠品随所在组走，已付金额按金额比例分摊（尾差归末组）。</p>
+        <div class="grid grid-cols-2 gap-2">
+          <div v-for="(g, gi) in splitGroups" :key="gi" class="rounded border border-border bg-subtle p-2 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-medium">分组 {{ gi + 1 }} · ¥{{ fmt(groupTotal(g)) }}</span>
+              <button v-if="splitGroups.length > 2" title="删除分组（明细移入分组 1）" class="text-muted-foreground hover:text-danger border-0 bg-transparent cursor-pointer p-0" @click="removeSplitGroup(gi)"><Trash2 :size="12" /></button>
+            </div>
+            <div class="text-[11px] text-muted-foreground">{{ groupItems(g).length }} 条明细<template v-if="g.itemIds.length">：{{ groupItems(g).map(i => i.channelSkuCode).join('、') }}</template></div>
+          </div>
+        </div>
+        <div class="rounded border border-border overflow-hidden">
+          <div class="px-3 py-1.5 bg-muted text-[11px] font-medium">明细归属</div>
+          <div v-for="it in splitTarget.items ?? []" :key="it.itemId" class="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border">
+            <span class="truncate">{{ it.productName }} <span class="font-mono-tnum text-muted-foreground">{{ it.channelSkuCode }} × {{ it.quantity }}</span><span v-if="it.isGift" class="ml-1 text-success">赠品</span></span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-mono-tnum">¥{{ fmt(it.amount) }}</span>
+              <select class="h-7 px-1.5 rounded border border-border bg-card text-[11px]" :value="splitGroups.findIndex(g => g.itemIds.includes(it.itemId))" @change="assignGroup(it.itemId, Number(($event.target as HTMLSelectElement).value))">
+                <option v-for="(g, gi) in splitGroups" :key="gi" :value="gi">分组 {{ gi + 1 }}</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <label class="block">拆单原因<input v-model="splitReason" class="mt-1 w-full h-8 px-2 border border-border rounded bg-card" placeholder="如：按仓库/包裹拆分" /></label>
+        <p v-if="!splitValid" class="text-[11px] text-danger">至少需要 2 个非空分组，且每条明细必须归入且仅归入一个分组。</p>
+      </div>
+      <template #footer>
+        <button class="px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="splitOpen = false">取消</button>
+        <button :disabled="splitLoading || !splitValid" class="px-3 py-1.5 bg-primary text-primary-foreground rounded text-[12px] cursor-pointer border-0 disabled:opacity-50" @click="doSplit">确认拆单</button>
       </template>
     </Modal>
 

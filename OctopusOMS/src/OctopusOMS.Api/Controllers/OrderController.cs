@@ -12,7 +12,7 @@ namespace OctopusOMS.Api.Controllers;
 [ApiController]
 [Route("api/order")]
 public class OrderController(OrderService svc, OmsPermissionService perm,
-    FulfillmentEnrichmentService enrichment) : ControllerBase
+    FulfillmentEnrichmentService enrichment, OrderSplitMergeService splitMerge) : ControllerBase
 {
     private long UserId => long.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : 1;
 
@@ -165,6 +165,51 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
         var (data, error) = await svc.CancelAsync(id, req.Reason ?? "");
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
         return Ok(new { code = 200, msg = "已取消", data });
+    }
+
+    /// <summary>人工合单：把多张同上下文订单的明细并入主单，源单作废并写血缘。</summary>
+    [HttpPost("merge")]
+    [RequirePermission(OmsPermissions.OrderManage)]
+    [OperationLog("订单合单")]
+    public async Task<IActionResult> Merge([FromBody] MergeOrderInput req)
+    {
+        foreach (var id in req.OrderIds ?? [])
+            if (!await CanOperateAsync(id)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        var (data, error) = await splitMerge.MergeAsync(req, UserId);
+        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已合单", data });
+    }
+
+    /// <summary>人工拆单：按整条明细重新归组生成子单，原单作废并写血缘。</summary>
+    [HttpPost("{id:long}/split")]
+    [RequirePermission(OmsPermissions.OrderManage)]
+    [OperationLog("订单拆单")]
+    public async Task<IActionResult> Split(long id, [FromBody] SplitOrderInput req)
+    {
+        if (!await CanOperateAsync(id)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        var (data, error) = await splitMerge.SplitAsync(id, req, UserId);
+        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已拆单", data });
+    }
+
+    /// <summary>血缘追溯：列出涉及该订单的所有拆合单操作与守恒快照。</summary>
+    [HttpGet("{id:long}/lineage")]
+    public async Task<IActionResult> GetLineage(long id)
+    {
+        var order = await svc.GetByIdAsync(id);
+        if (order is null || !InScope(order, await ScopeAsync()))
+            return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data = await splitMerge.GetLineageAsync(id) });
+    }
+
+    /// <summary>合单候选：同店铺/买家/地址/仓/币种/状态的可合并订单。</summary>
+    [HttpGet("{id:long}/merge-candidates")]
+    public async Task<IActionResult> GetMergeCandidates(long id)
+    {
+        var order = await svc.GetByIdAsync(id);
+        if (order is null || !InScope(order, await ScopeAsync()))
+            return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        return Ok(new { code = 200, msg = "ok", data = await splitMerge.GetMergeCandidatesAsync(id) });
     }
 }
 

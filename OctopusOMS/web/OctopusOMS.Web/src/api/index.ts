@@ -109,6 +109,8 @@ export interface Order {
   currency: string
   status: string
   orderType: string
+  parentOrderId?: number | null
+  wmsOutboundOrderId?: number | null
   splitGroup: string | null
   warehouseCode: string | null
   allocationRuleId: number | null
@@ -238,6 +240,39 @@ export async function cancelOrder(id: number, reason: string): Promise<Order> {
 
 export async function activatePresale(id: number): Promise<Order> {
   return unwrap(await http.put<ApiResponse<Order>>(`/order/${id}/activate-presale`))
+}
+
+// ── 订单层人工拆合单与血缘 ────────────────────────────────────
+export interface OrderLineage {
+  lineageId: number
+  operationId: string
+  action: 'split' | 'merge'
+  groupNo: string
+  sourceOrderIds: number[]
+  resultOrderIds: number[]
+  sourceOrderNos: string[]
+  resultOrderNos: string[]
+  reason: string | null
+  operatorId: number
+  operatorName: string | null
+  snapshotJson: string
+  createdAt: string
+}
+
+export async function mergeOrders(data: { orderIds: number[]; reason?: string; clientRequestId?: string }): Promise<Order[]> {
+  return unwrap(await http.post<ApiResponse<Order[]>>('/order/merge', data))
+}
+
+export async function splitOrder(id: number, data: { groups: { itemIds: number[] }[]; reason?: string; clientRequestId?: string }): Promise<Order[]> {
+  return unwrap(await http.post<ApiResponse<Order[]>>(`/order/${id}/split`, data))
+}
+
+export async function getOrderLineage(id: number): Promise<OrderLineage[]> {
+  return unwrap(await http.get<ApiResponse<OrderLineage[]>>(`/order/${id}/lineage`))
+}
+
+export async function getMergeCandidates(id: number): Promise<Order[]> {
+  return unwrap(await http.get<ApiResponse<Order[]>>(`/order/${id}/merge-candidates`))
 }
 
 // ── 订单规则（FR-04）───────────────────────────────────────────

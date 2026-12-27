@@ -112,6 +112,7 @@ builder.Services.AddScoped<InventorySyncRetryCoordinator>();
 builder.Services.AddScoped<IInventorySyncAlertSink, InventorySyncAlertSink>();
 builder.Services.AddHostedService<InventorySyncRetryWorker>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<OrderSplitMergeService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<AfterSaleService>();
 builder.Services.AddScoped<AfterSaleWebhookService>();

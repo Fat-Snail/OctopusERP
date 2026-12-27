@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Seeding;
 using System.Data;
+using System.Text.Json;
 
 namespace OctopusOMS.Api.Persistence;
 
@@ -88,6 +89,8 @@ public static class OmsDbSeeder
         SeedCompanyProfileShops(db);
         // 李四两笔成交业务：3 张订单进 oms_order，订单管理页可见（依赖上一步店铺已落地）。
         SeedLiSiOrders(db);
+        // 订单层人工拆合单演示：待合单/待拆单候选 + 已合单/已拆单血缘结果，按业务键幂等。
+        SeedOrderSplitMergeDemo(db);
     }
 
     /// <summary>
@@ -193,6 +196,171 @@ public static class OmsDbSeeder
 
         if (added) db.SaveChanges();
         Console.WriteLine($"[OmsDbSeeder] 李四订单种子完成：{DemoCompanyProfile.LiSiOrders.Length} 张（幂等）");
+    }
+
+    /// <summary>
+    /// 订单层人工拆合单演示数据（P3），按 ExternalOrderNo / OperationId 业务键幂等，存量库重启可补种。
+    /// 覆盖四类可直接在订单管理页操作的场景：
+    /// 1) 待合单候选（2 张 created，勾选后点「合单」即可现场体验）；
+    /// 2) 已合单结果（主单 merged + 2 张作废源单 + 血缘审计）；
+    /// 3) 待拆单候选（1 张 created 多明细含赠品，点「拆单」即可现场体验）；
+    /// 4) 已拆单结果（原单 cancelled + 2 张 paid 子单 + 已付分摊血缘）。
+    /// </summary>
+    public static void SeedOrderSplitMergeDemo(OmsDbContext db)
+    {
+        var shop = db.Shops.FirstOrDefault(s => s.ShopCode == "EY-ALI-01");
+        if (shop == null) return;
+
+        var now = DateTime.UtcNow;
+        const string wh = "WH-YIWU-01";
+        const string customer = "拆合单演示买家";
+        const string address = "浙江省金华市义乌市福田街道国际商贸城 2 区 12 号";
+        var catalog = DemoCompanyProfile.Products; // 0=鸣潮盲盒 68 / 1=霹雳赛车 45 / 2=艾莎玩偶 52
+        var added = false;
+
+        OmsOrder? MakeOrder(string ext, string status, decimal paid, double daysAgo, long preferredId,
+            string orderType, string? groupNo, long? parentOrderId, string? remark,
+            params (int skuIdx, decimal qty, bool gift)[] lines)
+        {
+            if (db.Orders.Any(o => o.ExternalOrderNo == ext)) return null;
+            var orderDate = now.AddDays(-daysAgo);
+            var orderId = db.Orders.Any(o => o.OrderId == preferredId) ? 0 : preferredId;
+            var o = new OmsOrder
+            {
+                OrderId = orderId,
+                OrderNo = $"OMS-{ext}",
+                ShopId = shop.ShopId,
+                ChannelId = shop.ChannelId,
+                ExternalOrderNo = ext,
+                PlatformOrderNo = ext,
+                CustomerName = customer,
+                CustomerPhone = "13900008888",
+                ShipAddress = address,
+                Currency = "CNY",
+                Status = status,
+                PaidAmount = paid,
+                OrderType = orderType,
+                ParentOrderId = parentOrderId,
+                SplitGroup = groupNo,
+                WarehouseCode = wh,
+                OrderDate = orderDate,
+                PaidAt = status == "paid" ? orderDate.AddHours(1) : null,
+                CreatedBy = 1,
+                Remark = remark,
+                CreatedAt = orderDate,
+                UpdatedAt = orderDate,
+            };
+            decimal total = 0;
+            foreach (var (skuIdx, qty, gift) in lines)
+            {
+                var p = catalog[skuIdx];
+                var amount = gift ? 0m : Math.Round(qty * p.Price, 2);
+                o.Items.Add(new OmsOrderItem
+                {
+                    ChannelSkuCode = p.SkuCode,
+                    PlmProductId = DemoCompanyProfile.ProductIdFor(p.SkuCode),
+                    ProductName = p.ProductName,
+                    Spec = p.Series,
+                    Quantity = qty,
+                    UnitPrice = gift ? 0m : p.Price,
+                    Amount = amount,
+                    IsGift = gift,
+                });
+                total += amount;
+            }
+            o.TotalAmount = total;
+            db.Orders.Add(o);
+            added = true;
+            return o;
+        }
+
+        // 1) 待合单候选：同买家、同地址、同仓、同币种、同 created 状态
+        MakeOrder("DEMO-SM-MERGE-READY-1", "created", 0, 0.8, 9701, "normal", null, null,
+            "拆合单演示：待合单候选 A", (0, 2, false));
+        MakeOrder("DEMO-SM-MERGE-READY-2", "created", 0, 0.6, 9702, "normal", null, null,
+            "拆合单演示：待合单候选 B", (1, 1, false), (2, 1, false));
+
+        // 2) 已合单结果：源单作废并指向主单，主单保留合并后的全部明细与已付金额
+        const string mergeGroup = "MERGE-DEMO-0001";
+        MakeOrder("DEMO-SM-MERGED-SRC-1", "cancelled", 68m, 2.4, 9711, "merged", mergeGroup, 9710,
+            $"合单至:OMS-DEMO-SM-MERGED-MAIN | 操作:{mergeGroup}", (0, 1, false));
+        MakeOrder("DEMO-SM-MERGED-SRC-2", "cancelled", 52m, 2.3, 9712, "merged", mergeGroup, 9710,
+            $"合单至:OMS-DEMO-SM-MERGED-MAIN | 操作:{mergeGroup}", (2, 1, false));
+        MakeOrder("DEMO-SM-MERGED-MAIN", "paid", 120m, 2.3, 9710, "merged", mergeGroup, null,
+            "合并来源:OMS-DEMO-SM-MERGED-SRC-1,OMS-DEMO-SM-MERGED-SRC-2 | 操作:" + mergeGroup,
+            (0, 1, false), (2, 1, false));
+
+        // 3) 待拆单候选：多明细 + 赠品行，可在页面按整条明细归组
+        MakeOrder("DEMO-SM-SPLIT-READY", "created", 0, 0.4, 9721, "normal", null, null,
+            "拆合单演示：待拆单候选", (0, 2, false), (1, 1, false), (2, 1, false), (1, 1, true));
+
+        // 4) 已拆单结果：原单 paid 113，子单按金额分摊 68 + 45，赠品随子单 1
+        const string splitGroup = "SPLIT-DEMO-0001";
+        MakeOrder("DEMO-SM-SPLIT-PARENT", "cancelled", 113m, 3.2, 9730, "split", splitGroup, null,
+            "拆单生成:OMS-DEMO-SM-SPLIT-CHILD-1,OMS-DEMO-SM-SPLIT-CHILD-2 | 操作:" + splitGroup,
+            (0, 1, false), (1, 1, false), (2, 1, true));
+        MakeOrder("DEMO-SM-SPLIT-CHILD-1", "paid", 68m, 3.2, 9731, "split", splitGroup, 9730,
+            $"来源单号:OMS-DEMO-SM-SPLIT-PARENT | 操作:{splitGroup}", (0, 1, false), (2, 1, true));
+        MakeOrder("DEMO-SM-SPLIT-CHILD-2", "paid", 45m, 3.2, 9732, "split", splitGroup, 9730,
+            $"来源单号:OMS-DEMO-SM-SPLIT-PARENT | 操作:{splitGroup}", (1, 1, false));
+
+        if (added) db.SaveChanges();
+
+        if (!db.OrderLineages.Any(l => l.OperationId == "DEMO-LINEAGE-MERGE-1"))
+        {
+            db.OrderLineages.Add(new OmsOrderLineage
+            {
+                OperationId = "DEMO-LINEAGE-MERGE-1",
+                Action = "merge",
+                GroupNo = mergeGroup,
+                SourceOrderIds = JsonSerializer.Serialize(new List<long> { 9711, 9712 }),
+                ResultOrderIds = JsonSerializer.Serialize(new List<long> { 9710 }),
+                Reason = "同买家同地址合并发货",
+                OperatorId = 1,
+                OperatorName = "admin",
+                SnapshotJson = JsonSerializer.Serialize(new
+                {
+                    beforeTotal = 120m, afterTotal = 120m, beforePaid = 120m, afterPaid = 120m,
+                    skuQuantities = new Dictionary<string, decimal>
+                    {
+                        [catalog[0].SkuCode] = 1m, [catalog[2].SkuCode] = 1m,
+                    },
+                }),
+                CreatedAt = now.AddDays(-2.3),
+            });
+            added = true;
+        }
+        if (!db.OrderLineages.Any(l => l.OperationId == "DEMO-LINEAGE-SPLIT-1"))
+        {
+            db.OrderLineages.Add(new OmsOrderLineage
+            {
+                OperationId = "DEMO-LINEAGE-SPLIT-1",
+                Action = "split",
+                GroupNo = splitGroup,
+                SourceOrderIds = JsonSerializer.Serialize(new List<long> { 9730 }),
+                ResultOrderIds = JsonSerializer.Serialize(new List<long> { 9731, 9732 }),
+                Reason = "按仓库/包裹拆分",
+                OperatorId = 1,
+                OperatorName = "admin",
+                SnapshotJson = JsonSerializer.Serialize(new
+                {
+                    beforeTotal = 113m, afterTotal = 113m, beforePaid = 113m, afterPaid = 113m,
+                    paidAllocation = new[] { 68m, 45m },
+                    skuQuantities = new Dictionary<string, decimal>
+                    {
+                        [catalog[0].SkuCode] = 1m, [catalog[1].SkuCode] = 1m,
+                        ["GIFT:" + catalog[2].SkuCode] = 1m,
+                    },
+                }),
+                CreatedAt = now.AddDays(-3.2),
+            });
+            added = true;
+        }
+        if (added)
+        {
+            db.SaveChanges();
+            Console.WriteLine("[OmsDbSeeder] 拆合单演示种子完成（待合单/待拆单/已合单/已拆单，幂等）");
+        }
     }
 
     /// <summary>
@@ -648,7 +816,23 @@ CREATE TABLE IF NOT EXISTS oms_after_sale_webhook (
     PayloadJson TEXT NULL,
     CreatedAt TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS IX_oms_after_sale_webhook_no ON oms_after_sale_webhook(AfterSaleNo);";
+CREATE INDEX IF NOT EXISTS IX_oms_after_sale_webhook_no ON oms_after_sale_webhook(AfterSaleNo);
+
+CREATE TABLE IF NOT EXISTS oms_order_lineage (
+    LineageId INTEGER PRIMARY KEY AUTOINCREMENT,
+    OperationId TEXT NOT NULL,
+    Action TEXT NOT NULL,
+    GroupNo TEXT NOT NULL,
+    SourceOrderIds TEXT NOT NULL DEFAULT '[]',
+    ResultOrderIds TEXT NOT NULL DEFAULT '[]',
+    Reason TEXT NULL,
+    OperatorId INTEGER NOT NULL DEFAULT 0,
+    OperatorName TEXT NULL,
+    SnapshotJson TEXT NOT NULL DEFAULT '{}',
+    CreatedAt TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_order_lineage_operation ON oms_order_lineage(OperationId);
+CREATE INDEX IF NOT EXISTS IX_oms_order_lineage_group ON oms_order_lineage(GroupNo);";
                 cmd.ExecuteNonQuery();
             }
 
