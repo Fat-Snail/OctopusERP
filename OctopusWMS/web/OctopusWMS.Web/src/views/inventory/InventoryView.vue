@@ -15,9 +15,10 @@ import {
 import type { ColumnVisibilityState } from '@tanstack/vue-table'
 
 const features = { ...coreFeatures, columnVisibilityFeature }
-import { AlertTriangle, Search, X, Settings2, PackageCheck } from '@lucide/vue'
+import { AlertTriangle, Search, X, Settings2, PackageCheck, ArrowUpDown, ArrowDown, ArrowUp } from '@lucide/vue'
 import { getInventoryList, checkKitting } from '@/api/inventory'
 import type { InventoryRow, KittingResult } from '@/api/inventory/types'
+import { getOmsOrderLockDetail, type OmsOrderLockDetail } from '@/api/oms-order-locks'
 import { STOCK_STATUS_LABEL, CUSTOMS_STATUS_LABEL } from '@/api/inventory/types'
 import PageHeader from '@/components/app/PageHeader.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
@@ -28,6 +29,36 @@ function openProduct(id: number | null) {
   if (!id) return
   drawerProductId.value = id
   drawerOpen.value = true
+}
+
+// ── OMS 订单锁库下钻：查看锁定订单、订单归属公司与销售人员 ──────────
+const lockDetailOpen = ref(false)
+const lockDetail = ref<OmsOrderLockDetail | null>(null)
+const lockDetailLoading = ref(false)
+const lockDetailError = ref('')
+const lockDetailTitle = ref('')
+async function openOrderLocks(row: InventoryRow) {
+  if (!row.sku || !row.warehouseCode) return
+  lockDetailTitle.value = `${row.productName} · ${row.sku} / ${row.warehouseName}`
+  lockDetailOpen.value = true
+  lockDetail.value = null
+  lockDetailError.value = ''
+  lockDetailLoading.value = true
+  try {
+    lockDetail.value = await getOmsOrderLockDetail(row.sku, row.warehouseCode)
+  } catch (e: unknown) {
+    const msg = (e as { message?: string })?.message || ''
+    lockDetailError.value = msg || '锁库明细加载失败，请稍后重试'
+  } finally {
+    lockDetailLoading.value = false
+  }
+}
+function fmtDateTime(v: string | null) {
+  if (!v) return '—'
+  const d = new Date(v)
+  if (Number.isNaN(d.getTime())) return v.slice(0, 19)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
 const rows = ref<InventoryRow[]>([])
@@ -100,6 +131,14 @@ async function runKitting() {
 
 const filter = useCustomFilter({ pageKey: 'wms-inventory', tabPath: '/inventory', onChanged: () => { pageNum.value = 1; void loadData() } })
 
+// 锁库数量排序：无 → 降序 → 升序 → 无，排序在后端按全部匹配库存完成
+const lockSort = ref<'none' | 'desc' | 'asc'>('none')
+function toggleLockSort() {
+  lockSort.value = lockSort.value === 'none' ? 'desc' : lockSort.value === 'desc' ? 'asc' : 'none'
+  pageNum.value = 1
+  void loadData()
+}
+
 async function loadData() {
   loading.value = true
   loadError.value = ''
@@ -112,6 +151,8 @@ async function loadData() {
       stockStatus: stockStatusFilter.value || undefined,
       customsStatus: customsStatusFilter.value || undefined,
       rules: filter.rulesParam.value,
+      orderBy: lockSort.value === 'none' ? undefined : 'orderLockQty',
+      orderDir: lockSort.value === 'none' ? undefined : lockSort.value,
     })
     rows.value = result.rows
     total.value = result.total
@@ -148,6 +189,7 @@ const ALL_COL_DEFS: ColDef[] = [
   { key: 'sku',              label: 'SKU',    defaultOn: true },
   { key: 'quantity',         label: '库存量', defaultOn: true },
   { key: 'reservedQuantity', label: '已占用', defaultOn: false },
+  { key: 'orderLockQty',     label: '锁库数量', defaultOn: true },
   { key: 'availableQuantity',label: '可用量', defaultOn: true },
   { key: 'unit',             label: '单位',   defaultOn: false },
 ]
@@ -224,6 +266,24 @@ const columns = columnHelper.columns([
     id: 'reservedQuantity',
     header: '已占用',
     cell: info => h('span', { class: 'font-mono-tnum text-[11px] text-muted-foreground' }, info.getValue()),
+  }),
+  columnHelper.accessor('orderLockQty', {
+    id: 'orderLockQty',
+    header: '锁库数量',
+    cell: ({ row }) => {
+      const qty = row.original.orderLockQty ?? 0
+      return h(
+        'button',
+        {
+          class: qty > 0
+            ? 'font-mono-tnum text-[11px] font-medium text-primary hover:underline cursor-pointer border-0 bg-transparent p-0'
+            : 'font-mono-tnum text-[11px] text-muted-foreground cursor-pointer border-0 bg-transparent p-0 hover:text-foreground',
+          title: '查看锁库订单、订单归属公司与销售人员',
+          onClick: () => openOrderLocks(row.original),
+        },
+        String(qty),
+      )
+    },
   }),
   columnHelper.accessor('availableQuantity', {
     id: 'availableQuantity',
@@ -363,8 +423,23 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
                 v-for="header in hg.headers"
                 :key="header.id"
                 class="text-left text-[11px] uppercase tracking-[0.04em] text-muted-foreground bg-[var(--subtle)] px-3 py-2.5 font-medium border-b border-border"
+                :aria-sort="header.column.id === 'orderLockQty' && lockSort !== 'none'
+                  ? (lockSort === 'asc' ? 'ascending' : 'descending') : undefined"
               >
-                <FlexRender :render="header.column.columnDef.header" :props="header.getContext()" />
+                <button
+                  v-if="header.column.id === 'orderLockQty'"
+                  type="button"
+                  class="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[11px] uppercase tracking-[0.04em] font-medium cursor-pointer hover:text-foreground"
+                  :class="lockSort !== 'none' ? 'text-primary' : 'text-muted-foreground'"
+                  :title="lockSort === 'none' ? '按锁库数量降序排序' : lockSort === 'desc' ? '当前降序，点击切换升序' : '当前升序，点击取消排序'"
+                  @click="toggleLockSort"
+                >
+                  <FlexRender :render="header.column.columnDef.header" :props="header.getContext()" />
+                  <ArrowDown v-if="lockSort === 'desc'" :size="12" />
+                  <ArrowUp v-else-if="lockSort === 'asc'" :size="12" />
+                  <ArrowUpDown v-else :size="12" class="opacity-55" />
+                </button>
+                <FlexRender v-else :render="header.column.columnDef.header" :props="header.getContext()" />
               </th>
             </tr>
           </thead>
@@ -467,6 +542,59 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize))
           </table>
           <p class="text-[11px] text-muted-foreground">口径：毛需求 = BOM 单机用量 × (1 + 损耗率) × 计划数量；可用库存 = 质量可用且非保税的 Quantity − LockedQuantity。缺料清单即缺口 &gt; 0 的物料项。</p>
         </template>
+      </div>
+    </div>
+
+    <!-- 锁库订单下钻：订单 + 归属公司 + 销售人员 -->
+    <div v-if="lockDetailOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="lockDetailOpen = false">
+      <div class="w-[760px] max-w-full max-h-[85vh] overflow-auto rounded-[var(--radius-lg)] border border-border bg-card p-5 space-y-3">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="text-[15px] font-medium text-foreground">锁库订单明细</h2>
+            <p class="text-[11px] text-muted-foreground mt-0.5">{{ lockDetailTitle }}</p>
+          </div>
+          <button class="text-muted-foreground hover:text-foreground cursor-pointer bg-transparent border-0" @click="lockDetailOpen = false"><X :size="16" /></button>
+        </div>
+        <p v-if="lockDetailLoading" class="text-[12px] text-muted-foreground py-6 text-center">加载中…</p>
+        <p v-else-if="lockDetailError" class="text-[12px] text-destructive">{{ lockDetailError }}</p>
+        <template v-else-if="lockDetail">
+          <div class="rounded-[var(--radius)] border border-border bg-subtle px-3 py-2 text-[12px] flex flex-wrap gap-x-6 gap-y-1">
+            <span>锁库合计：<b class="font-mono-tnum text-primary">{{ lockDetail.totalQuantity }}</b> 件</span>
+            <span>订单数：<b class="font-mono-tnum">{{ lockDetail.rows.length }}</b> 张</span>
+            <span class="text-muted-foreground">口径：OMS 未付款/履约持有凭证，释放时间静态展示</span>
+          </div>
+          <table class="w-full border-collapse text-[12px]">
+            <thead>
+              <tr class="text-left text-[11px] text-muted-foreground border-b border-border">
+                <th class="py-2 pr-2">订单号</th>
+                <th class="py-2 pr-2">订单归属公司</th>
+                <th class="py-2 pr-2">销售人员</th>
+                <th class="py-2 pr-2">客户</th>
+                <th class="py-2 pr-2 text-right">锁库数量</th>
+                <th class="py-2 pr-2">释放时间</th>
+                <th class="py-2">拆合分组</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="l in lockDetail.rows" :key="l.lockId" class="border-b border-border last:border-0 hover:bg-subtle">
+                <td class="py-2 pr-2 font-mono-tnum font-medium">{{ l.orderNo }}</td>
+                <td class="py-2 pr-2">{{ l.ownerCompany || '未知公司' }}<span v-if="l.ownerDept" class="text-[10px] text-muted-foreground ml-1">({{ l.ownerDept }})</span></td>
+                <td class="py-2 pr-2">{{ l.salesName || '未知用户' }}</td>
+                <td class="py-2 pr-2 text-muted-foreground">{{ l.customerName || '—' }}</td>
+                <td class="py-2 pr-2 text-right font-mono-tnum">{{ l.quantity }}</td>
+                <td class="py-2 pr-2 font-mono-tnum">{{ l.expiresAt ? fmtDateTime(l.expiresAt) : '履约持有' }}</td>
+                <td class="py-2 font-mono-tnum text-muted-foreground">{{ l.groupNo || '—' }}</td>
+              </tr>
+              <tr v-if="!lockDetail.rows.length">
+                <td colspan="7" class="text-center py-8 text-[12px] text-muted-foreground">该 SKU / 仓库暂无持有中的锁库订单</td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
+        <p v-else class="text-[12px] text-muted-foreground py-6 text-center">OMS 锁库服务暂不可达，请确认 OMS 服务已启动后重试</p>
+        <div class="flex justify-end">
+          <button class="px-3 py-1.5 border border-border rounded text-[12px] cursor-pointer bg-card" @click="lockDetailOpen = false">关闭</button>
+        </div>
       </div>
     </div>
   </div>

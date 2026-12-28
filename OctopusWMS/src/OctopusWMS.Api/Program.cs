@@ -151,6 +151,7 @@ builder.Services.AddScoped(sp => new OctopusCommon.Services.PlmProductService(
     sp.GetRequiredService<ILogger<OctopusCommon.Services.PlmProductService>>(),
     "WMS"));
 builder.Services.AddScoped<InventoryPushService>();
+builder.Services.AddScoped<OmsOrderLockClient>();
 builder.Services.AddScoped<RmaService>();
 builder.Services.AddScoped<AfterSaleSyncService>();
 builder.Services.AddScoped<MovementService>();

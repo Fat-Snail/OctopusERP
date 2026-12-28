@@ -2,6 +2,7 @@ export interface InventoryRow {
   inventoryId: number
   warehouseId: number
   warehouseName: string
+  warehouseCode: string
   plmProductId: number
   productName: string
   sku: string | null
@@ -13,6 +14,8 @@ export interface InventoryRow {
   quantity: number
   reservedQuantity: number
   availableQuantity: number
+  /** OMS 订单模拟锁库持有量（跨系统反查，点击可下钻订单/归属公司/销售） */
+  orderLockQty: number
   unit: string | null
   safetyStock: number
   updatedAt: string
@@ -37,6 +40,9 @@ export interface InventoryQuery {
   stockStatus?: string
   customsStatus?: string
   rules?: string
+  /** 仅支持 orderLockQty（锁库数量来自 OMS 跨系统反查，由后端按全量结果排序） */
+  orderBy?: 'orderLockQty'
+  orderDir?: 'asc' | 'desc'
 }
 
 /** 齐套检查：按成品 SKU + 数量折算物料毛需求，比对可用库存。 */

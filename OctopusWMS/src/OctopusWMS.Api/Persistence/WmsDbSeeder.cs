@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using OctopusCommon.Seeding;
+using OctopusWMS.Api.Services;
 
 namespace OctopusWMS.Api.Persistence;
 
@@ -70,6 +71,9 @@ public static class WmsDbSeeder
         db.SaveChanges();
         // YE-35 生产仓（蔡明）：仓/库位/线边规则 + 五大环节演示单据快照（幂等，不减少主仓可用库存）。
         SeedCaiMingProductionWarehouse(db);
+        db.SaveChanges();
+        // OMS 订单锁库跨系统演示：义乌成品仓 + 三款在售潮玩，供库存查询展示锁库数量并下钻订单归属。
+        SeedOmsOrderLockDemoStocks(db);
         db.SaveChanges();
         // 阶段 2：存量库回填——把主表已有的跨境字段补进外挂表（幂等，不覆盖已镜像记录）。
         BackfillOutboundCustomsInfo(db);
@@ -3515,6 +3519,54 @@ CREATE INDEX IF NOT EXISTS IX_wms_location_wh_code ON wms_location(WarehouseId, 
         finally
         {
             if (!wasOpen) conn.Close();
+        }
+    }
+
+    /// <summary>
+    /// 与 OMS 锁库演示单据对齐的 WMS 成品库存（幂等业务键 WH-YIWU-01 + SKU）。
+    /// 库存量给足、WMS 自身冻结量为 0，锁库数量完全来自 OMS 订单锁库凭证，便于验证跨系统下钻。
+    /// </summary>
+    public static void SeedOmsOrderLockDemoStocks(WmsDbContext db)
+    {
+        const string whCode = "WH-YIWU-01";
+        var wh = db.Warehouses.FirstOrDefault(w => w.WarehouseCode == whCode);
+        if (wh == null)
+        {
+            wh = new WmsWarehouse
+            {
+                WarehouseCode = whCode,
+                WarehouseName = "义乌成品仓",
+                WarehouseType = "domestic",
+                CountryCode = "CN",
+                CurrencyCode = "CNY",
+                Status = "active",
+                Remark = "OMS 订单模拟锁库演示仓（易潮玩成品）",
+                CreatedAt = DateTime.UtcNow,
+            };
+            db.Warehouses.Add(wh);
+            db.SaveChanges();
+        }
+        var now = DateTime.UtcNow;
+        foreach (var (sku, name, series, _, cost) in DemoCompanyProfile.Products)
+        {
+            if (db.Inventories.Any(i => i.WarehouseId == wh.WarehouseId && i.ProductCode == sku)) continue;
+            db.Inventories.Add(new WmsInventory
+            {
+                WarehouseId = wh.WarehouseId,
+                ProductCode = sku,
+                ProductName = name,
+                Spec = series,
+                Unit = "件",
+                StockStatus = StockStatuses.Available,
+                CustomsStatus = CustomsStatuses.DutyPaid,
+                Quantity = 100,
+                LockedQuantity = 0,
+                SafetyStock = 10,
+                AverageCost = cost,
+                UpdatedAt = now,
+                FirstReceivedAt = now,
+                LastReceivedAt = now,
+            });
         }
     }
 

@@ -3,17 +3,23 @@ using OctopusWMS.Api.Persistence;
 
 namespace OctopusWMS.Api.Services;
 
-public class InventoryService(WmsDbContext db, StockLedgerService ledger)
+public class InventoryService(WmsDbContext db, StockLedgerService ledger, OmsOrderLockClient? omsLocks = null)
 {
     public async Task<object> GetListAsync(long? warehouseId, string? keyword, int pageNum, int pageSize,
-        string? stockType = null, string? stockStatus = null, string? customsStatus = null, string? rules = null)
+        string? stockType = null, string? stockStatus = null, string? customsStatus = null, string? rules = null,
+        string? orderBy = null, string? orderDir = null)
     {
-        // 列表页需要仓库名/SKU/占用/可用量，实体本身没有这些字段，必须投影成前端契约 DTO。
+        // 列表页需要仓库名/编码/SKU/占用/可用量，实体本身没有这些字段，必须投影成前端契约 DTO。
         var invQuery = WmsFilterSpecs.Apply(db.Inventories.AsQueryable(), rules);
         var q = from inv in invQuery
                 join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
                 from wh in whs.DefaultIfEmpty()
-                select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName };
+                select new
+                {
+                    Inv = inv,
+                    WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
+                    WarehouseCode = wh == null ? string.Empty : wh.WarehouseCode,
+                };
         if (warehouseId.HasValue)
             q = q.Where(x => x.Inv.WarehouseId == warehouseId.Value);
         // 旧 stockType 筛选保持兼容：质量类只约束 StockStatus（监管维度由仓库决定），
@@ -39,10 +45,19 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                           || x.WarehouseName.Contains(keyword));
 
         var total = await q.CountAsync();
-        // 分页在数据库完成，投影到内存后再用统一口径派生双维度（EF 无法翻译自定义方法）。
-        var page = await q.OrderByDescending(x => x.Inv.UpdatedAt)
-            .Skip((pageNum - 1) * pageSize).Take(pageSize)
-            .Select(x => new { x.Inv, x.WarehouseName })
+        // 锁库数量来自 OMS 跨系统反查，不在 WMS 表中；按该列排序时先取满足条件的全量行，
+        // 一次性补齐锁库量后再排序、分页，保证排序覆盖全部匹配记录而非仅当前页。
+        var sortByOrderLocks = string.Equals(orderBy, "orderLockQty", StringComparison.OrdinalIgnoreCase)
+            && omsLocks is not null;
+        var safePageNum = Math.Max(1, pageNum);
+        var safePageSize = Math.Max(1, pageSize);
+        var pageQuery = sortByOrderLocks
+            ? q.OrderByDescending(x => x.Inv.UpdatedAt)
+            : q.OrderByDescending(x => x.Inv.UpdatedAt)
+                .Skip((safePageNum - 1) * safePageSize).Take(safePageSize);
+        // 投影到内存后再用统一口径派生双维度（EF 无法翻译自定义方法）。
+        var page = await pageQuery
+            .Select(x => new { x.Inv, x.WarehouseName, x.WarehouseCode })
             .ToListAsync();
         var list = page.Select(x =>
         {
@@ -52,6 +67,7 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                 InventoryId = x.Inv.InventoryId,
                 WarehouseId = x.Inv.WarehouseId,
                 WarehouseName = x.WarehouseName,
+                WarehouseCode = x.WarehouseCode,
                 PlmProductId = x.Inv.PlmProductId,
                 ProductName = x.Inv.ProductName,
                 Sku = x.Inv.ProductCode,
@@ -66,6 +82,25 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                 UpdatedAt = x.Inv.UpdatedAt,
             };
         }).ToList();
+
+        // 跨系统补充 OMS 订单锁库数量（按 SKU + 仓库码），供库存查询展示并下钻订单/归属公司/销售。
+        if (omsLocks is not null)
+        {
+            var heldByKey = await omsLocks.GetSummaryAsync(
+                list.Where(x => !string.IsNullOrWhiteSpace(x.Sku))
+                    .Select(x => (x.Sku!, x.WarehouseCode)));
+            foreach (var row in list)
+                if (!string.IsNullOrWhiteSpace(row.Sku))
+                    row.OrderLockQty = heldByKey.GetValueOrDefault($"{row.Sku}|{row.WarehouseCode}");
+        }
+        if (sortByOrderLocks)
+        {
+            var desc = !string.Equals(orderDir, "asc", StringComparison.OrdinalIgnoreCase);
+            list = (desc
+                ? list.OrderByDescending(x => x.OrderLockQty).ThenByDescending(x => x.UpdatedAt)
+                : list.OrderBy(x => x.OrderLockQty).ThenByDescending(x => x.UpdatedAt))
+                .Skip((safePageNum - 1) * safePageSize).Take(safePageSize).ToList();
+        }
         return new { rows = list, total };
     }
 
@@ -83,7 +118,12 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
         var rows = await (from inv in db.Inventories.Where(x => x.Quantity <= x.SafetyStock)
                           join wh in db.Warehouses on inv.WarehouseId equals wh.WarehouseId into whs
                           from wh in whs.DefaultIfEmpty()
-                          select new { Inv = inv, WarehouseName = wh == null ? string.Empty : wh.WarehouseName })
+                          select new
+                          {
+                              Inv = inv,
+                              WarehouseName = wh == null ? string.Empty : wh.WarehouseName,
+                              WarehouseCode = wh == null ? string.Empty : wh.WarehouseCode,
+                          })
                          .ToListAsync();
         return rows.Select(x =>
         {
@@ -93,6 +133,7 @@ public class InventoryService(WmsDbContext db, StockLedgerService ledger)
                 InventoryId = x.Inv.InventoryId,
                 WarehouseId = x.Inv.WarehouseId,
                 WarehouseName = x.WarehouseName,
+                WarehouseCode = x.WarehouseCode,
                 PlmProductId = x.Inv.PlmProductId,
                 ProductName = x.Inv.ProductName,
                 Sku = x.Inv.ProductCode,
@@ -295,6 +336,7 @@ public record InventoryListItem
     public long InventoryId { get; set; }
     public long WarehouseId { get; set; }
     public string WarehouseName { get; set; } = string.Empty;
+    public string WarehouseCode { get; set; } = string.Empty;
     public long? PlmProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? Sku { get; set; }
@@ -304,8 +346,11 @@ public record InventoryListItem
     /// <summary>阶段 3.2：海关监管状态。</summary>
     public string CustomsStatus { get; set; } = CustomsStatuses.DutyPaid;
     public decimal Quantity { get; set; }
+    /// <summary>WMS 自身冻结量。</summary>
     public decimal ReservedQuantity { get; set; }
     public decimal AvailableQuantity { get; set; }
+    /// <summary>OMS 订单模拟锁库持有量（按 SKU + 仓库码反查，可下钻订单/归属公司/销售）。</summary>
+    public int OrderLockQty { get; set; }
     public string? Unit { get; set; }
     public decimal SafetyStock { get; set; }
     public DateTime UpdatedAt { get; set; }
