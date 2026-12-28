@@ -381,3 +381,52 @@ public class OmsOrderLineage
     public string SnapshotJson { get; set; } = "{}";
     public DateTime CreatedAt { get; set; }
 }
+
+/// <summary>
+/// 订单模拟锁库凭证：逐订单明细 × SKU × 仓库记录一次持有，
+/// 状态流转（held → consumed / released / transferred）配合事件流水追加写，全程可追溯。
+/// </summary>
+public class OmsOrderLock
+{
+    public long LockId { get; set; }
+    public long OrderId { get; set; }
+    public long OrderItemId { get; set; }
+    public string OrderNo { get; set; } = string.Empty;
+    public string ChannelSkuCode { get; set; } = string.Empty;
+    public string WarehouseCode { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    /// <summary>held / consumed / released / transferred</summary>
+    public string Status { get; set; } = "held";
+    public DateTime LockedAt { get; set; }
+    /// <summary>未付款到期时间；null 表示已付款进入履约持有</summary>
+    public DateTime? ExpiresAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    /// <summary>拆合单转移时指向原凭证</summary>
+    public long? ParentLockId { get; set; }
+    /// <summary>关联 oms_order_lineage.OperationId</summary>
+    public string? SourceOperationId { get; set; }
+    public string? ReleaseReason { get; set; }
+    public string? OperatorName { get; set; }
+    public long? AllocationRuleId { get; set; }
+}
+
+/// <summary>锁库事件流水：追加写，锁定/延期/转移/释放/兑现/对账修复均留痕。</summary>
+public class OmsOrderLockEvent
+{
+    public long EventId { get; set; }
+    public long LockId { get; set; }
+    public long OrderId { get; set; }
+    public string OrderNo { get; set; } = string.Empty;
+    /// <summary>lock / renew / transfer / release / consume / expire / reconcile</summary>
+    public string Action { get; set; } = string.Empty;
+    public string? FromStatus { get; set; }
+    public string ToStatus { get; set; } = string.Empty;
+    public string ChannelSkuCode { get; set; } = string.Empty;
+    public string WarehouseCode { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    public string? Reason { get; set; }
+    public string? SourceOperationId { get; set; }
+    public string? OperatorName { get; set; }
+    public string? SnapshotJson { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

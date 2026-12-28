@@ -8,7 +8,7 @@ namespace OctopusOMS.Api.Services;
 
 public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConfiguration config,
     ILogger<OrderService> logger, OrderRuleService rules, InventoryRuleService inventory, RiskService risk,
-    UmcUserService umc)
+    UmcUserService umc, OrderLockService orderLocks)
 {
     /// <summary>
     /// 订单列表多条件筛选。所有条件可叠加；keyword 覆盖订单号/平台单号/客户名/电话，
@@ -89,13 +89,19 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
             .ToDictionaryAsync(m => m.ChannelSkuCode, m => m.PlmProductId);
 
         var totalAmount = input.Items.Sum(i => i.Quantity * i.UnitPrice);
+        await using var tx = await db.Database.BeginTransactionAsync();
         var decision = await rules.EvaluateAsync(shop.ShopId, channelId, input, totalAmount);
 
         // FR-05：库存分配与锁定（启用规则时才生效；无规则维持原逻辑）
         var allocation = await inventory.AllocateAsync(shop.ShopId, channelId,
             input.Items.Select(i => new AllocationItem(i.ChannelSkuCode, i.Quantity)).ToList());
         if (allocation.Blocked) return (null, allocation.Message);
-        if (allocation.ForcePresale) decision = decision with { IsPresale = true };
+        if (allocation.ForcePresale)
+        {
+            // 转预售不锁任何库存，清掉分配明细避免生成无账面支撑的锁库凭证
+            decision = decision with { IsPresale = true };
+            allocation = allocation with { Allocations = new List<AllocationResult>() };
+        }
 
         var now = DateTime.UtcNow;
 
@@ -120,6 +126,12 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
                 });
             }
             await db.SaveChangesAsync();
+            var eligible = input.Items
+                .Select(it => target.Items.FirstOrDefault(x => !x.IsGift &&
+                    x.ChannelSkuCode.Equals(it.ChannelSkuCode, StringComparison.OrdinalIgnoreCase))?.ItemId)
+                .Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
+            await WriteOrderLocksAsync([target], allocation, now, "订单合单分配", eligible);
+            await tx.CommitAsync();
             return (target, null);
         }
 
@@ -184,6 +196,7 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         }
 
         await db.SaveChangesAsync();
+        await WriteOrderLocksAsync(created, allocation, now, "订单创建分配");
 
         // FR-08：命中风控规则（review 动作）→ 为每张子单生成人工复核任务
         if (riskDecision.NeedsReview)
@@ -201,7 +214,21 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
             }
             await db.SaveChangesAsync();
         }
+        await tx.CommitAsync();
         return (created.First(), null);
+    }
+
+    /// <summary>为已落库的订单生成锁库凭证与 lock 事件（与订单创建同事务）。</summary>
+    private async Task WriteOrderLocksAsync(IReadOnlyList<OmsOrder> orders, InventoryDecision allocation,
+        DateTime now, string reason, IReadOnlyCollection<long>? eligibleItemIds = null)
+    {
+        var planned = orders.SelectMany(o => orderLocks.PlanLocks(o, allocation, now, eligibleItemIds)).ToList();
+        if (planned.Count == 0) return;
+        await db.SaveChangesAsync();
+        foreach (var l in planned)
+            orderLocks.WriteEvent(l, "lock", null, "held", reason, null, null,
+                new { orderNo = l.OrderNo, ruleId = allocation.RuleId, expiresAt = l.ExpiresAt });
+        await db.SaveChangesAsync();
     }
 
     /// <summary>支付完成（通常由渠道 webhook 触发）</summary>
@@ -217,6 +244,7 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         order.PaidAt = DateTime.UtcNow;
         order.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        await orderLocks.ClearExpiryAsync(orderId);
         return (order, null);
     }
 
@@ -303,6 +331,7 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
             order.WmsOutboundOrderId = outboundId;
             order.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
+            await orderLocks.ReleaseAsync(orderId, "wms_consumed", action: "consume");
             return (order, null);
         }
         catch (Exception ex)
@@ -334,6 +363,7 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         order.Remark = reason;
         order.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        await orderLocks.ReleaseAsync(orderId, "order_cancelled");
         return (order, null);
     }
 

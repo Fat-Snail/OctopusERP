@@ -32,6 +32,7 @@ public class OmsTestFactory : WebApplicationFactory<Program>
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Inventory:SyncWorkerEnabled"] = "false",
+                ["Inventory:LockExpiryWorkerEnabled"] = "false",
                 // 跨系统测试使用本地确定性 WMS 契约桩，不访问真实网络。
                 ["Webhooks:WmsBaseUrl"] = "http://wms.test",
                 ["Webhooks:WmsSecret"] = "wms-shared-secret-dev",

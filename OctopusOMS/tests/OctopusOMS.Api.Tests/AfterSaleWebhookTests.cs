@@ -22,7 +22,7 @@ public class AfterSaleWebhookTests : IClassFixture<OmsTestFactory>
     public async Task CompletingAfterSale_RecordsWebhookEvent()
     {
         // 从种子订单创建一条退款售后，走完状态机到 completed
-        var orders = await _client.GetFromJsonAsync<JsonDocument>("/api/order");
+        var orders = await _client.GetFromJsonAsync<JsonDocument>("/api/order?status=paid&pageSize=1");
         var orderId = orders!.RootElement.GetProperty("data").GetProperty("rows").EnumerateArray()
             .First().GetProperty("orderId").GetInt64();
         var (cc, created) = await Read(await _client.PostAsJsonAsync("/api/after-sale", new

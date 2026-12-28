@@ -27,6 +27,8 @@ public class OmsDbContext : DbContext
     public DbSet<OmsTrackingEvent> TrackingEvents => Set<OmsTrackingEvent>();
     public DbSet<OmsAfterSaleWebhook> AfterSaleWebhooks => Set<OmsAfterSaleWebhook>();
     public DbSet<OmsOrderLineage> OrderLineages => Set<OmsOrderLineage>();
+    public DbSet<OmsOrderLock> OrderLocks => Set<OmsOrderLock>();
+    public DbSet<OmsOrderLockEvent> OrderLockEvents => Set<OmsOrderLockEvent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -137,6 +139,19 @@ public class OmsDbContext : DbContext
         b.Entity<OmsOrderLineage>().Property(x => x.LineageId).ValueGeneratedOnAdd();
         b.Entity<OmsOrderLineage>().HasIndex(x => x.OperationId).IsUnique();
         b.Entity<OmsOrderLineage>().HasIndex(x => x.GroupNo);
+
+        b.Entity<OmsOrderLock>().ToTable("oms_order_lock");
+        b.Entity<OmsOrderLock>().HasKey(x => x.LockId);
+        b.Entity<OmsOrderLock>().Property(x => x.LockId).ValueGeneratedOnAdd();
+        b.Entity<OmsOrderLock>().HasIndex(x => new { x.OrderId, x.Status });
+        b.Entity<OmsOrderLock>().HasIndex(x => new { x.Status, x.ExpiresAt });
+        b.Entity<OmsOrderLock>().HasIndex(x => x.SourceOperationId);
+
+        b.Entity<OmsOrderLockEvent>().ToTable("oms_order_lock_event");
+        b.Entity<OmsOrderLockEvent>().HasKey(x => x.EventId);
+        b.Entity<OmsOrderLockEvent>().Property(x => x.EventId).ValueGeneratedOnAdd();
+        b.Entity<OmsOrderLockEvent>().HasIndex(x => x.LockId);
+        b.Entity<OmsOrderLockEvent>().HasIndex(x => x.OrderId);
 
         b.Entity<OmsShop>()
             .HasOne(x => x.Channel)

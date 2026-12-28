@@ -576,3 +576,99 @@ export async function completeAfterSale(id: number, financeVoucherNo?: string, w
     financeVoucherNo: financeVoucherNo ?? null, wmsOutboundOrderId: wmsOutboundOrderId ?? null, note: '',
   }))
 }
+
+// ── 订单模拟锁库台账 ────────────────────────────────────────────────
+export interface OrderLockRow {
+  lockId: number
+  orderId: number
+  orderNo: string
+  orderItemId: number
+  customerName: string
+  orderStatus: string
+  channelSkuCode: string
+  productName: string
+  warehouseCode: string
+  quantity: number
+  status: string
+  lockedAt: string
+  expiresAt: string | null
+  closedAt: string | null
+  remainingSeconds: number | null
+  overdueSeconds: number | null
+  releaseReason: string | null
+  sourceOperationId: string | null
+  groupNo: string | null
+  operatorName: string | null
+  allocationRuleId: number | null
+  createdBy: number
+  salesName: string
+  ownerCompany: string
+  ownerDept: string
+}
+
+export interface OrderLockSummary {
+  heldCount: number
+  heldQty: number
+  heldSkuCount: number
+  expiringSoonCount: number
+  expiringSoonQty: number
+  overdueCount: number
+  overdueQty: number
+  cancelledHeldCount: number
+  cancelledHeldQty: number
+  consumedQty: number
+  releasedQty: number
+  byReason: Record<string, number>
+  topSkus: { skuCode: string; quantity: number; warehouseCount: number }[]
+}
+
+export interface OrderLockEvent {
+  eventId: number
+  lockId: number
+  orderId: number
+  orderNo: string
+  action: string
+  fromStatus: string | null
+  toStatus: string
+  channelSkuCode: string
+  warehouseCode: string
+  quantity: number
+  reason: string | null
+  sourceOperationId: string | null
+  operatorName: string | null
+  snapshotJson: string | null
+  createdAt: string
+}
+
+export async function getOrderLocks(params?: {
+  orderNo?: string; skuCode?: string; warehouseCode?: string; status?: string; orderId?: number
+  expiringWithinMinutes?: number; pageNum?: number; pageSize?: number
+}): Promise<{ rows: OrderLockRow[]; total: number }> {
+  return unwrap(await http.get<ApiResponse<{ rows: OrderLockRow[]; total: number }>>('/order-locks', { params }))
+}
+
+export async function getOrderLockSummary(): Promise<OrderLockSummary> {
+  return unwrap(await http.get<ApiResponse<OrderLockSummary>>('/order-locks/summary'))
+}
+
+export async function getOrderLockEvents(params?: { lockId?: number; orderId?: number }): Promise<OrderLockEvent[]> {
+  return unwrap(await http.get<ApiResponse<OrderLockEvent[]>>('/order-locks/events', { params }))
+}
+
+export async function renewOrderLock(id: number, expiresInMinutes: number | null): Promise<boolean> {
+  return unwrap(await http.post<ApiResponse<boolean>>(`/order-locks/${id}/renew`, { expiresInMinutes }))
+}
+
+export async function releaseOrderLocks(orderId: number, data?: {
+  reason?: string; cancelOrder?: boolean; force?: boolean
+}): Promise<number> {
+  return unwrap(await http.post<ApiResponse<number>>(`/order-locks/${orderId}/release`, data ?? {}))
+}
+
+export async function reconcileOrderLocks(): Promise<number> {
+  return unwrap(await http.post<ApiResponse<number>>('/order-locks/reconcile', {}))
+}
+
+export async function expireOrderLocksNow(): Promise<number> {
+  return unwrap(await http.post<ApiResponse<number>>('/order-locks/expire-now', {}))
+}

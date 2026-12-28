@@ -203,8 +203,11 @@ public class InventoryRuleService(OmsDbContext db, ILogger<InventoryRuleService>
                 if (remaining <= 0) break;
                 var stock = stocks.FirstOrDefault(s =>
                     s.ChannelSkuCode == item.ChannelSkuCode && s.WarehouseCode == wh);
-                if (stock == null || stock.AvailableQty <= 0) continue;
-                var take = Math.Min(stock.AvailableQty, remaining);
+                // 可售口径与 FR-06 渠道回写一致：账面 - 已锁 - 在途，避免锁定造成双扣
+                if (stock == null || stock.StockType != "duty_paid") continue;
+                var available = stock.AvailableQty - stock.LockedQty - stock.InTransitQty;
+                if (available <= 0) continue;
+                var take = Math.Min(available, remaining);
                 picked.Add(new WarehouseAllocation(wh, take));
                 locks.Add((stock, take));
                 remaining -= take;
@@ -230,9 +233,9 @@ public class InventoryRuleService(OmsDbContext db, ILogger<InventoryRuleService>
                 decisions, false, true, null);
 
         // 锁定库存（同一 DbContext 事务内由调用方 SaveChanges 提交）
+        // AvailableQty 保持物理账面不变，只累加 LockedQty；释放只减 LockedQty，兑现才同时扣账面。
         foreach (var (stock, qty) in locks)
         {
-            stock.AvailableQty -= qty;
             stock.LockedQty += qty;
             stock.UpdatedAt = DateTime.UtcNow;
         }

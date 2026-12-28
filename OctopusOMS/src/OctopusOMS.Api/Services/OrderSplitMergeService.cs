@@ -9,7 +9,8 @@ namespace OctopusOMS.Api.Services;
 /// 订单层人工拆合单：只重组明细归属，不改变 SKU 总量，因此不触碰 FR-05 已锁定的库存。
 /// 所有操作在单事务内完成，先做边界与守恒断言，再追加写血缘审计；clientRequestId 保证幂等。
 /// </summary>
-public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfiguration config)
+public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfiguration config,
+    OrderLockService orderLocks)
 {
     public async Task<(List<OmsOrder>? orders, string? error)> MergeAsync(MergeOrderInput input, long operatorId)
     {
@@ -70,7 +71,14 @@ public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfig
             return (null, conservationErr);
         }
 
+        await db.SaveChangesAsync();
         var operatorName = await ResolveOperatorNameAsync(operatorId);
+        var lockSummary = await TransferLocksAsync(orders, [target], groupNo, "merge", operatorName, now);
+        if (lockSummary.Error != null)
+        {
+            await tx.RollbackAsync();
+            return (null, lockSummary.Error);
+        }
         db.OrderLineages.Add(new OmsOrderLineage
         {
             OperationId = requestId,
@@ -86,6 +94,7 @@ public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfig
                 beforeTotal, afterTotal = target.TotalAmount,
                 beforePaid, afterPaid = target.PaidAmount,
                 skuQuantities = OrderSplitMergeValidator.SkuQuantities(target.Items),
+                locks = lockSummary.Snapshot,
                 sources = orders.Select(o => new { o.OrderId, o.OrderNo, o.TotalAmount, o.PaidAmount, o.Status }),
             }),
             CreatedAt = now,
@@ -184,6 +193,12 @@ public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfig
         // 先落库生成子单 OrderId，再写血缘中的 ResultOrderIds / SnapshotJson
         await db.SaveChangesAsync();
         var operatorName = await ResolveOperatorNameAsync(operatorId);
+        var lockSummary = await TransferLocksAsync([order], children, groupNo, "split", operatorName, now);
+        if (lockSummary.Error != null)
+        {
+            await tx.RollbackAsync();
+            return (null, lockSummary.Error);
+        }
         db.OrderLineages.Add(new OmsOrderLineage
         {
             OperationId = requestId,
@@ -200,6 +215,7 @@ public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfig
                 beforePaid, afterPaid = children.Sum(c => c.PaidAmount),
                 skuQuantities = OrderSplitMergeValidator.SkuQuantities(afterItems),
                 paidAllocation = paidParts,
+                locks = lockSummary.Snapshot,
                 results = children.Select(c => new { c.OrderId, c.OrderNo, c.TotalAmount, c.PaidAmount }),
             }),
             CreatedAt = now,
@@ -264,6 +280,98 @@ public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfig
             candidate = $"{baseNo}-{index}-{Guid.NewGuid().ToString("N")[..4].ToUpper()}";
         return candidate;
     }
+
+    /// <summary>
+    /// 拆合单锁库凭证转移：源单 held 凭证按 SKU×仓守恒转入结果单，
+    /// 追加写 transfer/lock 事件并串联 groupNo 与 ParentLockId，全程可回放。
+    /// </summary>
+    private async Task<LockTransferResult> TransferLocksAsync(
+        IReadOnlyList<OmsOrder> sourceOrders, IReadOnlyList<OmsOrder> targetOrders,
+        string groupNo, string action, string? operatorName, DateTime now)
+    {
+        var sourceIds = sourceOrders.Select(o => o.OrderId).ToList();
+        var held = await db.OrderLocks.Where(l => sourceIds.Contains(l.OrderId) && l.Status == "held").ToListAsync();
+        if (held.Count == 0) return new(null, new { movedLocks = 0, movedQty = 0, note = "源单无锁库凭证" });
+
+        var buckets = held.Select(l => new LockBucket(l)).ToList();
+        var before = buckets.GroupBy(b => (b.Sku, b.Wh))
+            .ToDictionary(g => g.Key, g => g.Sum(b => b.Qty));
+
+        var created = new List<OmsOrderLock>();
+        foreach (var target in targetOrders)
+        {
+            var pending = OrderLockService.PendingPaymentStatuses.Contains(target.Status)
+                ? buckets.Select(b => b.ExpiresAt).Where(x => x.HasValue)
+                    .Select(x => x!.Value).DefaultIfEmpty(now.Add(OrderLockService.GetTtl(config))).Min()
+                : (DateTime?)null;
+            foreach (var item in target.Items.Where(i => !i.IsGift))
+            {
+                var need = (int)Math.Ceiling(item.Quantity);
+                foreach (var bucket in buckets.Where(b => b.Sku == item.ChannelSkuCode && b.Qty > 0))
+                {
+                    if (need <= 0) break;
+                    var take = Math.Min(need, bucket.Qty);
+                    var row = new OmsOrderLock
+                    {
+                        OrderId = target.OrderId,
+                        OrderItemId = item.ItemId,
+                        OrderNo = target.OrderNo,
+                        ChannelSkuCode = bucket.Sku,
+                        WarehouseCode = bucket.Wh,
+                        Quantity = take,
+                        Status = "held",
+                        LockedAt = now,
+                        ExpiresAt = pending,
+                        ParentLockId = bucket.LockId,
+                        SourceOperationId = groupNo,
+                        AllocationRuleId = bucket.RuleId,
+                        OperatorName = operatorName,
+                    };
+                    db.OrderLocks.Add(row);
+                    created.Add(row);
+                    bucket.Qty -= take;
+                    need -= take;
+                }
+                if (need > 0) return new($"锁库凭证不足：SKU {item.ChannelSkuCode} 缺少 {need} 件", null);
+            }
+        }
+        if (buckets.Any(b => b.Qty > 0)) return new("锁库凭证未完全转移", null);
+
+        var after = created.GroupBy(l => (l.ChannelSkuCode, l.WarehouseCode))
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        if (before.Count != after.Count || before.Any(kv => !after.TryGetValue(kv.Key, out var q) || q != kv.Value))
+            return new("锁库凭证 SKU×仓守恒校验失败", null);
+
+        var reason = action == "merge" ? "order_merged" : "order_split";
+        foreach (var l in held)
+        {
+            var old = l.Status;
+            l.Status = "transferred";
+            l.ClosedAt = now;
+            l.ReleaseReason = reason;
+            l.OperatorName = operatorName;
+            orderLocks.WriteEvent(l, "transfer", old, "transferred", reason, operatorName, groupNo, new { action });
+        }
+        await db.SaveChangesAsync();
+        foreach (var l in created)
+            orderLocks.WriteEvent(l, "lock", null, "held", action == "merge" ? "合单转移" : "拆单转移",
+                operatorName, groupNo, new { parentLockId = l.ParentLockId });
+        await db.SaveChangesAsync();
+
+        return new(null, new { movedLocks = created.Count, movedQty = created.Sum(l => l.Quantity), groupNo });
+    }
+
+    private sealed class LockBucket(OmsOrderLock row)
+    {
+        public long LockId { get; } = row.LockId;
+        public string Sku { get; } = row.ChannelSkuCode;
+        public string Wh { get; } = row.WarehouseCode;
+        public int Qty { get; set; } = row.Quantity;
+        public DateTime? ExpiresAt { get; } = row.ExpiresAt;
+        public long? RuleId { get; } = row.AllocationRuleId;
+    }
+
+    private sealed record LockTransferResult(string? Error, object? Snapshot);
 
     private async Task<string?> ResolveOperatorNameAsync(long operatorId)
     {

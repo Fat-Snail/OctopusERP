@@ -78,9 +78,10 @@ public class InventoryRuleTests : IClassFixture<OmsTestFactory>
             var stocks = await GetJson($"/api/inventory/stocks?skuCode={sku}");
             var rows = Field(stocks, "data").EnumerateArray()
                 .ToDictionary(x => x.GetProperty("warehouseCode").GetString()!);
-            rows[wh1].GetProperty("availableQty").GetInt32().Should().Be(0);
+            // 口径统一：AvailableQty 保持物理账面，只累加 LockedQty，避免渠道可售双扣
+            rows[wh1].GetProperty("availableQty").GetInt32().Should().Be(3);
             rows[wh1].GetProperty("lockedQty").GetInt32().Should().Be(3);
-            rows[wh2].GetProperty("availableQty").GetInt32().Should().Be(2);
+            rows[wh2].GetProperty("availableQty").GetInt32().Should().Be(5);
             rows[wh2].GetProperty("lockedQty").GetInt32().Should().Be(3);
         }
         finally { await DeleteRule(ruleId); }

@@ -107,6 +107,10 @@ builder.Services.AddRateLimiter(o =>
 builder.Services.AddScoped<OrderRuleService>();
 builder.Services.AddScoped<RiskService>();
 builder.Services.AddScoped<InventoryRuleService>();
+builder.Services.AddScoped<OrderLockService>();
+builder.Services.AddScoped<OrderLockQueryService>();
+builder.Services.AddScoped<OrderLockWmsQueryService>();
+builder.Services.AddHostedService<OrderLockExpiryWorker>();
 builder.Services.AddScoped<InventorySyncService>();
 builder.Services.AddScoped<InventorySyncRetryCoordinator>();
 builder.Services.AddScoped<IInventorySyncAlertSink, InventorySyncAlertSink>();

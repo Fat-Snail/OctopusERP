@@ -8,7 +8,7 @@ import Modal from '@/components/ui/Modal.vue'
 import RelatedLinks from '@/components/app/RelatedLinks.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
-import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, mergeOrders, splitOrder, getOrderLineage, getMergeCandidates, type Order, type OrderLineage, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
+import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, mergeOrders, splitOrder, getOrderLineage, getMergeCandidates, getOrderLocks, type Order, type OrderLineage, type OrderLockRow, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 import { maskText } from '@/utils/sensitive'
 import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
@@ -45,6 +45,7 @@ const orderTypes = [
 ]
 const detail = ref<Order | null>(null)
 const detailOpen = ref(false)
+const detailLocks = ref<OrderLockRow[]>([])
 const fulfillment = ref<FulfillmentSummary | null>(null)
 // YE-28 履约详情（齐套 + 排产），与基础履约解耦：取数失败仅隐藏卡片，不影响订单详情
 const fulfillmentDetail = ref<FulfillmentDetail | null>(null)
@@ -69,6 +70,7 @@ async function openDetail(id: number) {
     detailOpen.value = true
   } catch { /* ignore */ }
   void loadLineage(id)
+  void getOrderLocks({ orderId: id, pageSize: 200 }).then(r => { detailLocks.value = r.rows }).catch(() => { detailLocks.value = [] })
   // YE-28：齐套/排产是增强信息，独立取数且失败静默降级
   fulfillmentDetail.value = null
   kittingLoading.value = true
@@ -241,6 +243,30 @@ async function load() {
   } catch { rows.value = [] } finally { loading.value = false }
 }
 
+const fmtDateTime = (v: string | null) => {
+  if (!v) return '—'
+  const d = new Date(v)
+  if (Number.isNaN(d.getTime())) return v.slice(0, 19)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+/** 详情锁库汇总：静态数量与释放时间，不做动态倒计时。 */
+const detailLockQty = computed(() => detailLocks.value.filter(l => l.status === 'held').reduce((s, l) => s + l.quantity, 0))
+const detailReleaseTime = computed(() => {
+  const expiring = detailLocks.value
+    .filter(l => l.status === 'held' && l.expiresAt)
+    .map(l => l.expiresAt!)
+    .sort()
+  return expiring.length ? fmtDateTime(expiring[0]) : (detailLockQty.value > 0 ? '履约持有' : '—')
+})
+function lockReleaseText(l: OrderLockRow): { text: string; tone: string } {
+  if (l.status !== 'held') return { text: fmtDateTime(l.closedAt), tone: 'text-muted-foreground' }
+  if (!l.expiresAt) return { text: '履约持有', tone: 'text-muted-foreground' }
+  const tone = (l.overdueSeconds ?? 0) > 0 ? 'text-danger font-medium'
+    : (l.remainingSeconds ?? Number.MAX_SAFE_INTEGER) <= 1800 ? 'text-warning font-medium' : 'text-foreground'
+  return { text: fmtDateTime(l.expiresAt), tone }
+}
+
 async function countMatches(group: FilterGroup): Promise<number> {
   const rules = group.rules.length ? JSON.stringify(group) : undefined
   const res = await getOrders({ pageNum: 1, pageSize: 1, rules })
@@ -383,6 +409,8 @@ onMounted(async () => {
           <div><span class="text-muted-foreground">分配仓库：</span>{{ detail.warehouseCode || '—' }}</div>
           <div><span class="text-muted-foreground">客户：</span>{{ maskText(detail.customerName, perms.canViewSensitive) }}</div>
           <div><span class="text-muted-foreground">金额：</span>¥ {{ fmt(detail.totalAmount) }} / 已付 ¥ {{ fmt(detail.paidAmount) }}</div>
+          <div><span class="text-muted-foreground">锁库数量：</span><span class="font-mono-tnum font-medium">{{ detailLockQty }} 件</span></div>
+          <div><span class="text-muted-foreground">释放时间：</span><span class="font-mono-tnum">{{ detailReleaseTime }}</span></div>
         </div>
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr><th class="text-left px-2 py-1.5">SKU</th><th class="text-left px-2 py-1.5">商品</th><th class="text-right px-2 py-1.5">数量</th><th class="text-right px-2 py-1.5">单价</th><th class="text-right px-2 py-1.5">小计</th></tr></thead>
@@ -403,6 +431,32 @@ onMounted(async () => {
             <div><span class="text-muted-foreground">轨迹状态：</span>{{ fulfillment.trackingStatus || '—' }}</div>
           </div>
           <RelatedLinks :links="fulfillment.links as RelatedLinkType[]" title="关联单据" />
+        </div>
+        <!-- 锁库凭证与追溯 -->
+        <div class="rounded-md border border-border bg-subtle p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="text-[12px] font-medium text-foreground flex items-center gap-1.5"><Warehouse :size="13" /> 锁库凭证</p>
+            <span class="text-[10px] text-muted-foreground">可售 = 账面 − 锁定 − 在途</span>
+          </div>
+          <p v-if="detailLocks.length === 0" class="text-[11px] text-muted-foreground">暂无锁库凭证</p>
+          <table v-else class="w-full text-[11px]">
+            <thead class="text-muted-foreground"><tr>
+              <th class="text-left py-1">SKU / 仓库</th><th class="text-right py-1">数量</th>
+              <th class="text-left py-1">状态</th><th class="text-left py-1">释放时间</th>
+              <th class="text-left py-1">归属公司 / 销售</th>
+              <th class="text-left py-1">来源分组</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="l in detailLocks" :key="l.lockId" class="border-t border-border">
+                <td class="py-1 font-mono-tnum">{{ l.channelSkuCode }} · {{ l.warehouseCode }}</td>
+                <td class="py-1 text-right font-mono-tnum">{{ l.quantity }}</td>
+                <td class="py-1">{{ l.status }}</td>
+                <td class="py-1 font-mono-tnum" :class="lockReleaseText(l).tone">{{ lockReleaseText(l).text }}</td>
+                <td class="py-1 text-muted-foreground">{{ l.ownerCompany || '未知公司' }}<span v-if="l.salesName"> · {{ l.salesName }}</span></td>
+                <td class="py-1 font-mono-tnum text-muted-foreground">{{ l.groupNo || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <!-- 拆合单血缘追溯 -->
         <div class="rounded-md border border-border bg-subtle p-3 space-y-2">

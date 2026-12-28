@@ -91,6 +91,8 @@ public static class OmsDbSeeder
         SeedLiSiOrders(db);
         // 订单层人工拆合单演示：待合单/待拆单候选 + 已合单/已拆单血缘结果，按业务键幂等。
         SeedOrderSplitMergeDemo(db);
+        // 订单模拟锁库演示：持有/即将到期/作废占用/已兑现/已释放 + 拆合单凭证转移链，按业务键幂等。
+        SeedOrderLockDemo(db);
     }
 
     /// <summary>
@@ -361,6 +363,161 @@ public static class OmsDbSeeder
             db.SaveChanges();
             Console.WriteLine("[OmsDbSeeder] 拆合单演示种子完成（待合单/待拆单/已合单/已拆单，幂等）");
         }
+    }
+
+    /// <summary>
+    /// 订单模拟锁库演示：持有/即将到期/作废占用/已兑现/已释放 + 拆合单凭证转移链，按业务键幂等。
+    /// </summary>
+    public static void SeedOrderLockDemo(OmsDbContext db)
+    {
+        var shop = db.Shops.FirstOrDefault(s => s.ShopCode == "EY-ALI-01");
+        if (shop == null) return;
+        var now = DateTime.UtcNow;
+        const string wh = "WH-YIWU-01";
+        var catalog = DemoCompanyProfile.Products;
+        var changed = false;
+        var pendingEvents = new List<(OmsOrderLock row, string action, string? from, string reason, string? sourceOp, object? snapshot)>();
+
+        OmsOrder? EnsureOrder(string ext, string status, decimal paid, double daysAgo,
+            string remark, params (int idx, decimal qty)[] lines)
+        {
+            var existing = db.Orders.Include(x => x.Items).FirstOrDefault(o => o.ExternalOrderNo == ext);
+            if (existing != null) return existing;
+            var dt = now.AddDays(-daysAgo);
+            var o = new OmsOrder
+            {
+                OrderNo = $"OMS-{ext}",
+                ShopId = shop.ShopId, ChannelId = shop.ChannelId, ExternalOrderNo = ext,
+                PlatformOrderNo = ext, CustomerName = "锁库演示买家", CustomerPhone = "13900009999",
+                ShipAddress = "浙江省金华市义乌市福田街道国际商贸城 2 区 12 号",
+                Currency = "CNY", Status = status, PaidAmount = paid, OrderType = "normal",
+                WarehouseCode = wh, OrderDate = dt, PaidAt = status == "paid" || status == "processing" ? dt.AddHours(1) : null,
+                CreatedBy = 1, Remark = remark, CreatedAt = dt, UpdatedAt = dt,
+            };
+            foreach (var (idx, qty) in lines)
+            {
+                var p = catalog[idx];
+                o.Items.Add(new OmsOrderItem
+                {
+                    ChannelSkuCode = p.SkuCode, PlmProductId = DemoCompanyProfile.ProductIdFor(p.SkuCode),
+                    ProductName = p.ProductName, Spec = p.Series, Quantity = qty,
+                    UnitPrice = p.Price, Amount = Math.Round(qty * p.Price, 2),
+                });
+            }
+            o.TotalAmount = o.Items.Sum(i => i.Amount);
+            db.Orders.Add(o);
+            changed = true;
+            return o;
+        }
+
+        void EnsureLock(OmsOrder order, string sku, int qty, string status, DateTime? expiresAt,
+            string reason, string? sourceOp, string action, string? fromStatus = null, object? snapshot = null)
+        {
+            if (db.OrderLocks.Any(l => l.OrderId == order.OrderId && l.ChannelSkuCode == sku && l.Status == status)) return;
+            var items = order.Items.Count > 0
+                ? order.Items
+                : db.OrderItems.Where(i => i.OrderId == order.OrderId).ToList();
+            var item = items.FirstOrDefault(i => !i.IsGift && i.ChannelSkuCode == sku)
+                ?? items.FirstOrDefault(i => !i.IsGift) ?? items.FirstOrDefault();
+            if (item == null) return;
+            var row = new OmsOrderLock
+            {
+                OrderId = order.OrderId, OrderItemId = item.ItemId, OrderNo = order.OrderNo,
+                ChannelSkuCode = sku, WarehouseCode = wh, Quantity = qty, Status = status,
+                LockedAt = now.AddMinutes(-5), ExpiresAt = expiresAt,
+                ClosedAt = status == "held" ? null : now.AddMinutes(-1),
+                ReleaseReason = status == "held" ? null : reason,
+                SourceOperationId = sourceOp, OperatorName = "demo-seed",
+            };
+            db.OrderLocks.Add(row);
+            pendingEvents.Add((row, action, fromStatus, reason, sourceOp, snapshot));
+            changed = true;
+        }
+
+        void EnsureStock(string sku, int locked)
+        {
+            if (db.InventoryStocks.Any(s => s.ChannelSkuCode == sku && s.WarehouseCode == wh)) return;
+            db.InventoryStocks.Add(new OmsInventoryStock
+            {
+                ChannelSkuCode = sku, WarehouseCode = wh, AvailableQty = 100,
+                LockedQty = locked, UpdatedAt = now, StockType = "duty_paid",
+            });
+            changed = true;
+        }
+
+        var held = EnsureOrder("DEMO-LOCK-HELD", "created", 0, 0.1, "锁库演示：正常持有（25 分钟到期）", (0, 2));
+        var soon = EnsureOrder("DEMO-LOCK-SOON", "created", 0, 0.05, "锁库演示：5 分钟后到期，可观察倒计时与自动释放", (1, 1));
+        var cancelledHeld = EnsureOrder("DEMO-LOCK-CANCELLED-HELD", "cancelled", 0, 0.2,
+            "锁库演示：作废单异常占用，点击「作废/异常对账」修复", (2, 3));
+        var consumed = EnsureOrder("DEMO-LOCK-CONSUMED", "processing", 136m, 0.4, "锁库演示：下推兑现", (0, 2));
+        var released = EnsureOrder("DEMO-LOCK-RELEASED", "cancelled", 0, 0.5, "锁库演示：未付款超时释放", (1, 1));
+
+        // 演示库重启时刷新已过期的 demo held 凭证，避免隔几小时后 TTL 扫描把全部演示锁库释放掉。
+        foreach (var lockRow in db.OrderLocks.Where(l => l.Status == "held" && l.OperatorName == "demo-seed"
+            && l.ExpiresAt != null && l.ExpiresAt < now))
+        {
+            lockRow.ExpiresAt = now.AddMinutes(25);
+            lockRow.LockedAt = now.AddMinutes(-5);
+            changed = true;
+        }
+
+        if (changed) db.SaveChanges();
+
+        if (held != null) EnsureLock(held, catalog[0].SkuCode, 2, "held", now.AddMinutes(25), "", "LOCK-DEMO-HELD", "lock", null, new { demo = "正常持有" });
+        if (soon != null) EnsureLock(soon, catalog[1].SkuCode, 1, "held", now.AddMinutes(5), "", "LOCK-DEMO-SOON", "lock", null, new { demo = "即将到期" });
+        // 作废单异常占用：ExpiresAt 为 null，后台超时任务不会清理，专供对账修复演示
+        if (cancelledHeld != null) EnsureLock(cancelledHeld, catalog[2].SkuCode, 3, "held", null, "", "LOCK-DEMO-ANOMALY", "lock", null, new { demo = "作废单占用" });
+        if (consumed != null) EnsureLock(consumed, catalog[0].SkuCode, 2, "consumed", null, "wms_consumed", "LOCK-DEMO-CONSUMED", "consume", "held", new { demo = "兑现" });
+        if (released != null) EnsureLock(released, catalog[1].SkuCode, 1, "released", null, "payment_timeout", "LOCK-DEMO-RELEASED", "expire", "held", new { demo = "超时释放" });
+
+        // 拆合单演示订单补齐凭证，使页面执行拆/合单时能看到锁库凭证随血缘转移
+        var smCases = new (string ext, string status, string? sourceOp, string action, string reason)[]
+        {
+            ("DEMO-SM-MERGE-READY-1", "held", null, "lock", ""),
+            ("DEMO-SM-MERGE-READY-2", "held", null, "lock", ""),
+            ("DEMO-SM-MERGED-MAIN", "held", "DEMO-LINEAGE-MERGE-1", "lock", "order_merged"),
+            ("DEMO-SM-SPLIT-READY", "held", null, "lock", ""),
+            ("DEMO-SM-SPLIT-CHILD-1", "held", "DEMO-LINEAGE-SPLIT-1", "lock", "order_split"),
+            ("DEMO-SM-SPLIT-CHILD-2", "held", "DEMO-LINEAGE-SPLIT-1", "lock", "order_split"),
+            ("DEMO-SM-MERGED-SRC-1", "transferred", "DEMO-LINEAGE-MERGE-1", "transfer", "order_merged"),
+            ("DEMO-SM-MERGED-SRC-2", "transferred", "DEMO-LINEAGE-MERGE-1", "transfer", "order_merged"),
+            ("DEMO-SM-SPLIT-PARENT", "transferred", "DEMO-LINEAGE-SPLIT-1", "transfer", "order_split"),
+        };
+        foreach (var (ext, status, sourceOp, action, reason) in smCases)
+        {
+            var o = db.Orders.Include(x => x.Items).FirstOrDefault(x => x.ExternalOrderNo == ext);
+            if (o == null) continue;
+            foreach (var line in o.Items.Where(i => !i.IsGift))
+            {
+                var qty = (int)Math.Ceiling(line.Quantity);
+                EnsureLock(o, line.ChannelSkuCode, qty, status,
+                    status == "held" ? (o.Status == "paid" ? null : now.AddMinutes(30)) : null,
+                    reason, sourceOp, action, status == "transferred" ? "held" : null);
+            }
+        }
+
+        if (changed) db.SaveChanges();
+        if (pendingEvents.Count > 0)
+        {
+            foreach (var (row, action, from, reason, sourceOp, snapshot) in pendingEvents)
+                db.OrderLockEvents.Add(new OmsOrderLockEvent
+                {
+                    LockId = row.LockId, OrderId = row.OrderId, OrderNo = row.OrderNo,
+                    Action = action, FromStatus = from, ToStatus = row.Status,
+                    ChannelSkuCode = row.ChannelSkuCode, WarehouseCode = row.WarehouseCode,
+                    Quantity = row.Quantity, Reason = reason, SourceOperationId = sourceOp,
+                    OperatorName = "demo-seed", SnapshotJson = snapshot is null ? null : JsonSerializer.Serialize(snapshot),
+                    CreatedAt = row.LockedAt,
+                });
+            db.SaveChanges();
+        }
+
+        foreach (var (sku, locked) in new[]
+        {
+            (catalog[0].SkuCode, 2 + 2), (catalog[1].SkuCode, 1), (catalog[2].SkuCode, 3),
+        }) EnsureStock(sku, locked);
+
+        if (changed) Console.WriteLine("[OmsDbSeeder] 订单模拟锁库演示种子完成（幂等）");
     }
 
     /// <summary>
@@ -832,7 +989,49 @@ CREATE TABLE IF NOT EXISTS oms_order_lineage (
     CreatedAt TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS IX_oms_order_lineage_operation ON oms_order_lineage(OperationId);
-CREATE INDEX IF NOT EXISTS IX_oms_order_lineage_group ON oms_order_lineage(GroupNo);";
+CREATE INDEX IF NOT EXISTS IX_oms_order_lineage_group ON oms_order_lineage(GroupNo);
+
+CREATE TABLE IF NOT EXISTS oms_order_lock (
+    LockId INTEGER PRIMARY KEY AUTOINCREMENT,
+    OrderId INTEGER NOT NULL,
+    OrderItemId INTEGER NOT NULL DEFAULT 0,
+    OrderNo TEXT NOT NULL,
+    ChannelSkuCode TEXT NOT NULL,
+    WarehouseCode TEXT NOT NULL,
+    Quantity INTEGER NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'held',
+    LockedAt TEXT NOT NULL,
+    ExpiresAt TEXT NULL,
+    ClosedAt TEXT NULL,
+    ParentLockId INTEGER NULL,
+    SourceOperationId TEXT NULL,
+    ReleaseReason TEXT NULL,
+    OperatorName TEXT NULL,
+    AllocationRuleId INTEGER NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_order_lock_order ON oms_order_lock(OrderId, Status);
+CREATE INDEX IF NOT EXISTS IX_oms_order_lock_expiry ON oms_order_lock(Status, ExpiresAt);
+CREATE INDEX IF NOT EXISTS IX_oms_order_lock_source ON oms_order_lock(SourceOperationId);
+
+CREATE TABLE IF NOT EXISTS oms_order_lock_event (
+    EventId INTEGER PRIMARY KEY AUTOINCREMENT,
+    LockId INTEGER NOT NULL,
+    OrderId INTEGER NOT NULL,
+    OrderNo TEXT NOT NULL,
+    Action TEXT NOT NULL,
+    FromStatus TEXT NULL,
+    ToStatus TEXT NOT NULL,
+    ChannelSkuCode TEXT NOT NULL,
+    WarehouseCode TEXT NOT NULL,
+    Quantity INTEGER NOT NULL DEFAULT 0,
+    Reason TEXT NULL,
+    SourceOperationId TEXT NULL,
+    OperatorName TEXT NULL,
+    SnapshotJson TEXT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_oms_order_lock_event_lock ON oms_order_lock_event(LockId);
+CREATE INDEX IF NOT EXISTS IX_oms_order_lock_event_order ON oms_order_lock_event(OrderId);";
                 cmd.ExecuteNonQuery();
             }
 

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import OrderLockLedger from '@/components/app/OrderLockLedger.vue'
 import { Plus, Pencil, Trash2, RefreshCw, Send, History } from '@lucide/vue'
 import PageHeader from '@/components/app/PageHeader.vue'
 import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
@@ -18,7 +20,10 @@ import {
   type InventoryAudit, type InventorySyncEvent, type Shop,
 } from '@/api'
 
-const tab = ref<'rules' | 'stocks' | 'events'>('rules')
+const route = useRoute()
+const tab = ref<'rules' | 'stocks' | 'events' | 'locks'>(
+  route.query.tab === 'locks' ? 'locks' : 'rules'
+)
 const rows = ref<InventoryRule[]>([])
 const stocks = ref<InventoryStock[]>([])
 const events = ref<InventorySyncEvent[]>([])
@@ -192,7 +197,10 @@ onMounted(async () => {
         <button class="px-4 py-2 text-[12px] border-0 bg-transparent cursor-pointer" :class="tab === 'rules' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground'" @click="tab='rules'">分配 / 同步规则</button>
         <button class="px-4 py-2 text-[12px] border-0 bg-transparent cursor-pointer" :class="tab === 'stocks' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground'" @click="tab='stocks'">库存账与同步</button>
         <button class="px-4 py-2 text-[12px] border-0 bg-transparent cursor-pointer" :class="tab === 'events' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground'" @click="tab='events'; loadEvents()">回写事件</button>
+        <button class="px-4 py-2 text-[12px] border-0 bg-transparent cursor-pointer" :class="tab === 'locks' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground'" @click="tab='locks'">锁库台账</button>
       </div>
+
+      <OrderLockLedger v-if="tab === 'locks'" />
 
       <p v-if="notice" class="text-[12px] text-primary">{{ notice }}</p>
 
