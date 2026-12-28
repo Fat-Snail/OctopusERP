@@ -85,6 +85,11 @@ public class InternalUserController(
                              .ToListAsync(ct);
         var primaryDept = deptRows.GroupBy(x => x.UserId)
             .ToDictionary(g => g.Key, g => g.First());
+        // 一次查出部门树，用于按主部门推导归属公司（ParentId=0 的根节点），避免逐用户 N+1。
+        var depts = await db.Depts.AsNoTracking()
+            .Select(d => new { d.DeptId, d.ParentId, d.DeptName })
+            .ToListAsync(ct);
+        var deptById = depts.ToDictionary(d => d.DeptId);
 
         foreach (var user in users)
         {
@@ -92,6 +97,13 @@ public class InternalUserController(
             {
                 user.DeptId = dept.DeptId;
                 user.DeptName = dept.DeptName;
+                var seen = new HashSet<long>();
+                var cur = deptById.GetValueOrDefault(dept.DeptId);
+                while (cur is not null && seen.Add(cur.DeptId))
+                {
+                    if (cur.ParentId == 0) { user.CompanyName = cur.DeptName; break; }
+                    cur = deptById.GetValueOrDefault(cur.ParentId);
+                }
             }
         }
 

@@ -71,6 +71,8 @@ public sealed class InternalUserDto
     public string NickName { get; set; } = string.Empty;
     public long? DeptId { get; set; }
     public string? DeptName { get; set; }
+    /// <summary>主部门所属公司（部门树根节点名称），供下游展示「订单归属公司」。</summary>
+    public string? CompanyName { get; set; }
     public int Status { get; set; }
     public string UserType { get; set; } = string.Empty;
 }

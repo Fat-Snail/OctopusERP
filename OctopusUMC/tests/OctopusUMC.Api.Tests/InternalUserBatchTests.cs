@@ -64,6 +64,7 @@ public class InternalUserBatchTests : IClassFixture<InternalUserApiFactory>
         zhangsan.NickName.Should().Be("张三");
         // 张三跨公司兼任，取 IsPrimary=true 的章鱼科技技术部，而非海星技术部
         zhangsan.DeptName.Should().Be("技术部");
+        zhangsan.CompanyName.Should().Be("章鱼科技有限公司");
         zhangsan.Status.Should().Be(1);
         zhangsan.UserType.Should().Be("employee");
 

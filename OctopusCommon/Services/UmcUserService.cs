@@ -14,7 +14,8 @@ public sealed record UmcUserSnapshot(
     long? DeptId,
     string? DeptName,
     int Status,
-    string UserType);
+    string UserType,
+    string? CompanyName = null);
 
 /// <summary>UMC 生效权限策略快照（行级范围 + 字段级权限）。</summary>
 public sealed record UmcEffectivePolicy(
