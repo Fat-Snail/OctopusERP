@@ -46,6 +46,30 @@ public class ModelCacheTests : IDisposable
     }
 
     [Fact]
+    public void ConfigureCacheDirectory_UsesEnvVarFallback_AndExplicitConfigWins()
+    {
+        var envDir = Path.Combine(Path.GetTempPath(), "octopus-model-env-" + Guid.NewGuid().ToString("N"));
+        var configuredDir = Path.Combine(Path.GetTempPath(), "octopus-model-cfg-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("OCTOPUS_MODEL_CACHE_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("OCTOPUS_MODEL_CACHE_DIR", envDir);
+            VectorService.ConfigureCacheDirectory(null);
+            VectorService.CacheDirectory.Should().Be(Path.GetFullPath(envDir));
+
+            VectorService.ConfigureCacheDirectory(configuredDir);
+            VectorService.CacheDirectory.Should().Be(Path.GetFullPath(configuredDir));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OCTOPUS_MODEL_CACHE_DIR", previous);
+            VectorService.ConfigureCacheDirectory(_tempDir);
+            try { Directory.Delete(envDir, recursive: true); } catch { /* ignore */ }
+            try { Directory.Delete(configuredDir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
     public void IsUsableModel_RequiresMinimumSize()
     {
         var path = VectorService.ModelPath;

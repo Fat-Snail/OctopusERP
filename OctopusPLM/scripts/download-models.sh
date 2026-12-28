@@ -3,13 +3,16 @@
 # 用法：bash scripts/download-models.sh [--mirror]
 #
 # --mirror                  使用 hf-mirror.com 镜像（国内网络推荐）
-# OCTOPUS_MODEL_CACHE_DIR   覆盖缓存目录（默认 ~/.octopus/models）
+# 缓存目录优先级（与 restart.sh / VectorService 一致）：
+#   Vector__ModelCacheDir      对应后端配置 Vector:ModelCacheDir，最高优先级
+#   OCTOPUS_MODEL_CACHE_DIR    通用环境变量回退
+#   默认                       ~/.octopus/models
 # 下载一次后长期缓存，重启或重新编译 API 不会重复下载。
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-CACHE_DIR="${OCTOPUS_MODEL_CACHE_DIR:-$HOME/.octopus/models}"
+CACHE_DIR="${Vector__ModelCacheDir:-${OCTOPUS_MODEL_CACHE_DIR:-$HOME/.octopus/models}}"
 CACHE_FILE="$CACHE_DIR/clip_vision.onnx"
 LEGACY_FILE="$SCRIPT_DIR/../src/OctopusPLM.Api/Models/clip_vision.onnx"
 MODEL_SIZE_MB=50  # 小于该阈值视为下载不完整，与后端 MinModelBytes 一致

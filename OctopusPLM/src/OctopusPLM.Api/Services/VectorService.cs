@@ -32,12 +32,22 @@ public class VectorService : IDisposable
     private static string DefaultCacheDirectory() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".octopus", "models");
 
-    /// <summary>由配置 Vector:ModelCacheDir 覆盖；测试也可显式指定临时目录。</summary>
+    /// <summary>
+    /// 缓存目录优先级：显式配置 Vector:ModelCacheDir（ASP.NET 中亦可设 Vector__ModelCacheDir）
+    /// → 环境变量 OCTOPUS_MODEL_CACHE_DIR（与 restart.sh / download-models.sh 共用）
+    /// → 默认 ~/.octopus/models。测试也可显式指定临时目录。
+    /// </summary>
     public static void ConfigureCacheDirectory(string? configured)
     {
-        _cacheDirectory = string.IsNullOrWhiteSpace(configured)
+        var envDir = Environment.GetEnvironmentVariable("OCTOPUS_MODEL_CACHE_DIR");
+        var resolved = !string.IsNullOrWhiteSpace(configured)
+            ? configured
+            : !string.IsNullOrWhiteSpace(envDir)
+                ? envDir
+                : null;
+        _cacheDirectory = string.IsNullOrWhiteSpace(resolved)
             ? DefaultCacheDirectory()
-            : Path.GetFullPath(configured);
+            : Path.GetFullPath(resolved);
         Directory.CreateDirectory(_cacheDirectory);
     }
 

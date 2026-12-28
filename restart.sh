@@ -229,11 +229,24 @@ fi
 
 ok "清理完毕"
 
-# ── 第四步：检查 PLM 图搜模型（缺失时提示，不阻塞启动）──────────
+# ── 第四步：检查 PLM 图搜模型（与 VectorService / download-models.sh 口径一致）──
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-MODEL_FILE="$SCRIPT_DIR/OctopusPLM/src/OctopusPLM.Api/Models/clip_vision.onnx"
-if [ ! -f "$MODEL_FILE" ]; then
-  warn "CLIP 模型未下载，「以图搜商品」功能暂不可用。"
+MODEL_DIR="${Vector__ModelCacheDir:-${OCTOPUS_MODEL_CACHE_DIR:-$HOME/.octopus/models}}"
+MODEL_FILE="$MODEL_DIR/clip_vision.onnx"
+LEGACY_MODEL_FILE="$SCRIPT_DIR/OctopusPLM/src/OctopusPLM.Api/Models/clip_vision.onnx"
+MODEL_MIN_BYTES=$((50 * 1024 * 1024)) # 与 VectorService.MinModelBytes 一致，小于该阈值视为下载不完整
+model_usable() {
+  local f="$1" size
+  [ -f "$f" ] || return 1
+  size="$(stat -f%z "$f" 2>/dev/null || stat -c%s "$f" 2>/dev/null || echo 0)"
+  [ "$size" -ge "$MODEL_MIN_BYTES" ]
+}
+if model_usable "$MODEL_FILE"; then
+  ok "CLIP 模型已就绪（${MODEL_FILE}）"
+elif model_usable "$LEGACY_MODEL_FILE"; then
+  ok "CLIP 模型已就绪（旧目录兼容：${LEGACY_MODEL_FILE}）"
+else
+  warn "CLIP 模型未下载或不完整，「以图搜商品」功能暂不可用。"
   info "启动后可在 PLM 前端 → 系统 → 模型管理 页面一键下载，"
   info "或手动执行（国内推荐镜像源）："
   info "bash OctopusPLM/scripts/download-models.sh --mirror"
