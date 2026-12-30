@@ -189,6 +189,7 @@ sleep 1
 # 5010       零售域 API（OctopusRetail，多租户 + 门店邀请）
 # 5173-5183  各 Web/H5/Portal 端口
 # 5186       零售域 Web
+# 5187       本机私有扩展独立站（由 Aspire 条件注册或本机脚本拉起）
 # 15256/20228/19240/19241  Aspire Dashboard/DCP 内部端口
 #
 # ⚠️ 刻意**不**杀 8088：8088 是 Keycloak 容器发布的端口（127.0.0.1:8088->8443），
@@ -198,7 +199,7 @@ sleep 1
 # Keycloak 容器由 DCP 管理（持久化生命周期），不需要按端口强杀。
 step "释放端口"
 for port in 5001 5002 5003 5004 5005 5006 5007 5008 5009 5010 \
-            5173 5174 5175 5176 5177 5178 5179 5180 5181 5182 5183 5186 \
+            5173 5174 5175 5176 5177 5178 5179 5180 5181 5182 5183 5186 5187 \
             15256 20228 19240 19241; do
   kill_port "$port"
 done
@@ -250,6 +251,21 @@ else
   info "启动后可在 PLM 前端 → 系统 → 模型管理 页面一键下载，"
   info "或手动执行（国内推荐镜像源）："
   info "bash OctopusPLM/scripts/download-models.sh --mirror"
+fi
+
+# ── 可选：本机私有扩展（代码与路径均不入库，见 .gitignore）──────────
+# local.env 提供 OCTOPUS_DTC_DIR / OCTOPUS_NODE_BIN 等变量给 Aspire，
+# 由 AppHost 的 AddExecutable 统一编排并在 Dashboard 显示 dtc-web；
+# 本机没有该文件时自动跳过，不影响开源仓库独立运行。
+LOCAL_ENV="$SCRIPT_DIR/scripts/local.env"
+LOCAL_START="$SCRIPT_DIR/scripts/local-start.sh"
+if [ -f "$LOCAL_ENV" ]; then
+  step "加载本机私有扩展配置"
+  source "$LOCAL_ENV"
+  ok "已加载本机配置（不入库）"
+  if [ -f "$LOCAL_START" ]; then
+    bash "$LOCAL_START" > "$SCRIPT_DIR/data/local-start.log" 2>&1 &
+  fi
 fi
 
 step "正在启动 Aspire"

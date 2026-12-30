@@ -139,11 +139,19 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": [
         "http://localhost:5186/*",
-        "https://retail.octopus.com/*"
+        "https://retail.octopus.com/*",
+        "http://localhost:5187/*",
+        "https://dtc.octopus.com/*"
       ],
       "webOrigins": [
         "http://localhost:5186",
-        "https://retail.octopus.com"
+        "https://retail.octopus.com",
+        "http://localhost:5187",
+        "https://dtc.octopus.com"
+      ],
+      "optionalClientScopes": [
+        "address", "phone", "organization", "offline_access",
+        "microprofile-jwt", "dtc-channel"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
@@ -170,6 +178,34 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "authorizationServicesEnabled": false
+    }
+  ],
+
+  "clientScopes": [
+    {
+      "name": "dtc-channel",
+      "description": "DTC 独立站渠道标记：复用 octopus-retail client，但令牌携带 dtc_channel=dtc 与零售域区分",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "dtc_channel",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.value": "dtc",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "dtc_channel",
+            "jsonType.label": "String"
+          }
+        }
+      ]
     }
   ],
 
@@ -235,6 +271,7 @@
 
   "groups": [
     { "name": "tenants", "subGroups": [] },
-    { "name": "depts", "subGroups": [] }
+    { "name": "depts", "subGroups": [] },
+    { "name": "dtc-buyers", "subGroups": [] }
   ]
 }

@@ -298,6 +298,28 @@ var gatewayApi = builder.AddDotnetProject("gateway-api", "../../OctopusGateway/s
     .WaitFor(umcApi);
 _ = gatewayApi;
 
+// ── 可选：本机私有外部服务（如独立站）────────────────────────────────
+// 私有目录与代码永不入库：仅当本机在 scripts/local.env（已 gitignore）中
+// 设置 OCTOPUS_DTC_DIR 且目录存在时才注册；别人 clone 仓库后自动跳过。
+// 用 AddExecutable 而非 AddViteApp，避免 Aspire 的 npm installer 在私有
+// 目录里执行安装，也避免把私有路径写进开源源码。
+var dtcDir = Environment.GetEnvironmentVariable("OCTOPUS_DTC_DIR");
+var dtcPort = int.TryParse(Environment.GetEnvironmentVariable("OCTOPUS_DTC_PORT"), out var parsedDtcPort)
+    ? parsedDtcPort : 5187;
+if (!string.IsNullOrWhiteSpace(dtcDir) && Directory.Exists(dtcDir))
+{
+    var dtcEntry = Path.Combine(dtcDir, "server", "index.mjs");
+    var dtcNode = Environment.GetEnvironmentVariable("OCTOPUS_NODE_BIN");
+    if (File.Exists(dtcEntry) && !string.IsNullOrWhiteSpace(dtcNode) && File.Exists(dtcNode))
+    {
+        builder.AddExecutable("dtc-web", dtcNode, dtcDir,
+                "--experimental-sqlite", "server/index.mjs")
+            .WithTags("私有扩展")
+            .WithEnvironment("DTC_PORT", dtcPort.ToString())
+            .WithHttpEndpoint(targetPort: dtcPort, port: dtcPort, isProxied: false);
+    }
+}
+
 // ── 面板整洁：npm installer 置底 + 成功后自动隐藏 ─────────────────────
 // Aspire 17 会为每个 AddViteApp 生成一个独立的 JavaScriptInstallerResource
 // （xxx-web-installer），默认夹在各前端资源之间，启动成功后其实不再有作用。

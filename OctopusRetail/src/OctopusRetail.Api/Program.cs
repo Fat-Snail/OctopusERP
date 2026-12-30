@@ -123,6 +123,17 @@ builder.Services.AddAuthentication(MultiAuthScheme)
             NameClaimType = "preferred_username",
             RoleClaimType = "realm_access.roles",
         };
+        // 与 DTC 独立站共用 octopus-retail client，靠 dtc-channel scope 区分渠道：
+        // 携带 dtc_channel=dtc 的令牌只允许访问独立站，不进入零售域。
+        o.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = ctx =>
+            {
+                if (ctx.Principal?.HasClaim("dtc_channel", "dtc") == true)
+                    ctx.Fail("DTC 独立站令牌不可用于零售域");
+                return Task.CompletedTask;
+            }
+        };
     });
 builder.Services.AddAuthorization();
 

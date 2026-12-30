@@ -284,6 +284,10 @@ service-account*.json
 *_ecdsa
 *_ecdsa.pub
 
+# 本机私有扩展（挂载仓库外不开源项目，严禁入库）
+scripts/local-*.sh
+scripts/local.env
+
 # 本地工具产物（不应入库）
 .claude/worktrees/
 .understand-anything/
