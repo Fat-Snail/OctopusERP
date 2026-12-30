@@ -308,6 +308,13 @@ var dtcPort = int.TryParse(Environment.GetEnvironmentVariable("OCTOPUS_DTC_PORT"
     ? parsedDtcPort : 5187;
 if (!string.IsNullOrWhiteSpace(dtcDir) && Directory.Exists(dtcDir))
 {
+    // 私有扩展可提供自己的 Keycloak 登录/注册主题（仅按 redirect_uri 作用于该渠道）
+    var dtcTheme = Path.Combine(dtcDir, "keycloak-theme");
+    if (Directory.Exists(dtcTheme))
+    {
+        keycloak.WithBindMount(dtcTheme, "/opt/keycloak/themes/octopus-dtc", isReadOnly: true);
+    }
+
     var dtcEntry = Path.Combine(dtcDir, "server", "index.mjs");
     var dtcNode = Environment.GetEnvironmentVariable("OCTOPUS_NODE_BIN");
     if (File.Exists(dtcEntry) && !string.IsNullOrWhiteSpace(dtcNode) && File.Exists(dtcNode))
