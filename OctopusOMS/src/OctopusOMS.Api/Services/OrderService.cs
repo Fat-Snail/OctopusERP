@@ -21,7 +21,7 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         string? keyword = null, long? channelId = null,
         DateTime? dateFrom = null, DateTime? dateTo = null,
         string? orderType = null, long? createdBy = null, IReadOnlyList<long>? scopeCreatedBy = null,
-        string? rules = null)
+        string? rules = null, string? sortBy = null, string? sortDir = null, string? sortPreset = null)
     {
         var q = db.Orders.Include(x => x.Items).AsQueryable();
         if (shopId.HasValue) q = q.Where(x => x.ShopId == shopId.Value);
@@ -47,9 +47,69 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         var expr = DynamicFilterBuilder.Build<OmsOrder>(DynamicFilterBuilder.Parse(rules), OmsFilterSpecs.Orders);
         if (expr is not null) q = q.Where(expr);
         var total = await q.CountAsync();
-        var rows = await q.OrderByDescending(x => x.OrderDate).Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
+        var ordered = ApplyOrder(q, sortBy, sortDir, sortPreset);
+        var rows = await ordered.Skip((pageNum - 1) * pageSize).Take(pageSize).ToListAsync();
         await umc.FillOperatorsAsync(rows);
         return (rows, total);
+    }
+
+    /// <summary>
+    /// 订单列表排序（白名单字段，未识别值回落默认「下单时间倒序」）。
+    /// 单列：sortBy = orderDate / dueAt / shippedAt / completedAt，sortDir = asc|desc；
+    /// 组合排序样板（一级「是否已履约」，二级时间，三级下单时间兜底）：
+    ///   due-soon      = 最近到期 · 未履约优先（未履约按履约截止时间升序，越近越靠前）
+    ///   due-late      = 最晚到期 · 未履约优先（未履约按履约截止时间降序）
+    ///   shipped-recent = 最近履约 · 已履约优先（已履约按发货时间降序）
+    /// 时间字段为空的行统一排在有值行之后，避免空值抢占头部。
+    /// </summary>
+    private static IQueryable<OmsOrder> ApplyOrder(IQueryable<OmsOrder> q, string? sortBy, string? sortDir, string? sortPreset)
+    {
+        var asc = string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
+        switch ((sortPreset ?? string.Empty).Trim().ToLowerInvariant())
+        {
+            case "due-soon":
+                return q.OrderBy(x => x.ShippedAt != null || x.Status == "shipped" || x.Status == "completed")
+                        .ThenBy(x => x.FulfillmentDueAt == null)
+                        .ThenBy(x => x.FulfillmentDueAt)
+                        .ThenByDescending(x => x.OrderDate);
+            case "due-late":
+                return q.OrderBy(x => x.ShippedAt != null || x.Status == "shipped" || x.Status == "completed")
+                        .ThenBy(x => x.FulfillmentDueAt == null)
+                        .ThenByDescending(x => x.FulfillmentDueAt)
+                        .ThenByDescending(x => x.OrderDate);
+            case "shipped-recent":
+                return q.OrderBy(x => x.ShippedAt == null && x.Status != "shipped" && x.Status != "completed")
+                        .ThenBy(x => x.ShippedAt == null)
+                        .ThenByDescending(x => x.ShippedAt)
+                        .ThenByDescending(x => x.OrderDate);
+        }
+        return sortBy?.Trim().ToLowerInvariant() switch
+        {
+            "orderdate" => asc
+                ? q.OrderBy(x => x.OrderDate).ThenBy(x => x.OrderId)
+                : q.OrderByDescending(x => x.OrderDate).ThenByDescending(x => x.OrderId),
+            "dueat" => asc
+                ? q.OrderBy(x => x.FulfillmentDueAt == null).ThenBy(x => x.FulfillmentDueAt).ThenByDescending(x => x.OrderDate)
+                : q.OrderBy(x => x.FulfillmentDueAt == null).ThenByDescending(x => x.FulfillmentDueAt).ThenByDescending(x => x.OrderDate),
+            "shippedat" => asc
+                ? q.OrderBy(x => x.ShippedAt == null).ThenBy(x => x.ShippedAt).ThenByDescending(x => x.OrderDate)
+                : q.OrderBy(x => x.ShippedAt == null).ThenByDescending(x => x.ShippedAt).ThenByDescending(x => x.OrderDate),
+            "completedat" => asc
+                ? q.OrderBy(x => x.CompletedAt == null).ThenBy(x => x.CompletedAt).ThenByDescending(x => x.OrderDate)
+                : q.OrderBy(x => x.CompletedAt == null).ThenByDescending(x => x.CompletedAt).ThenByDescending(x => x.OrderDate),
+            _ => q.OrderByDescending(x => x.OrderDate).ThenByDescending(x => x.OrderId),
+        };
+    }
+
+    /// <summary>调整订单履约截止时间（传 null 表示清空）。</summary>
+    public async Task<(OmsOrder? order, string? error)> UpdateFulfillmentDueAsync(long id, DateTime? dueAt)
+    {
+        var order = await db.Orders.FirstOrDefaultAsync(x => x.OrderId == id);
+        if (order is null) return (null, "订单不存在");
+        order.FulfillmentDueAt = dueAt;
+        order.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return (order, null);
     }
 
     public async Task<OmsOrder?> GetByIdAsync(long id)
@@ -104,6 +164,8 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
         }
 
         var now = DateTime.UtcNow;
+        // 默认履约截止时间 = 下单时间 + 配置时效（小时），可在订单详情人工调整
+        var defaultDueHours = config.GetValue<double?>("Oms:DefaultFulfillmentHours") ?? 48;
 
         // 合单：命中后把明细并入已有 created 订单，金额按非赠品行重算
         if (decision.MergeTarget != null)
@@ -161,6 +223,7 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
                 WarehouseCode = allocation.PrimaryWarehouse,
                 AllocationRuleId = allocation.RuleId,
                 OrderDate = input.OrderDate ?? now,
+                FulfillmentDueAt = (input.OrderDate ?? now).AddHours(defaultDueHours),
                 CreatedBy = createdBy,
                 CreatedAt = now,
                 UpdatedAt = now,

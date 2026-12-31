@@ -25,11 +25,25 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
         [FromQuery] DateTime? dateFrom, [FromQuery] DateTime? dateTo,
         [FromQuery] string? orderType, [FromQuery] long? createdBy,
         [FromQuery] int pageNum = 1, [FromQuery] int pageSize = 20,
-        [FromQuery] string? rules = null)
+        [FromQuery] string? rules = null,
+        [FromQuery] string? sortBy = null, [FromQuery] string? sortDir = null, [FromQuery] string? sortPreset = null)
     {
         var (rows, total) = await svc.GetListAsync(shopId, status, pageNum, pageSize,
-            keyword, channelId, dateFrom, dateTo, orderType, createdBy, await ScopeAsync(), rules);
+            keyword, channelId, dateFrom, dateTo, orderType, createdBy, await ScopeAsync(), rules,
+            sortBy, sortDir, sortPreset);
         return Ok(new { code = 200, msg = "ok", data = new { rows, total } });
+    }
+
+    /// <summary>调整订单履约截止时间（传 null 清空）；「最近/最晚到期」组合排序依赖该字段。</summary>
+    [HttpPut("{id:long}/fulfillment-due")]
+    [RequirePermission(OmsPermissions.OrderManage)]
+    [OperationLog("调整履约截止时间")]
+    public async Task<IActionResult> UpdateFulfillmentDue(long id, [FromBody] FulfillmentDueRequest req)
+    {
+        if (!await CanOperateAsync(id)) return Ok(new { code = 404, msg = "订单不存在", data = (object?)null });
+        var (data, error) = await svc.UpdateFulfillmentDueAsync(id, req.DueAt);
+        if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
+        return Ok(new { code = 200, msg = "已更新履约截止时间", data });
     }
 
     [HttpGet("{id:long}")]
@@ -215,3 +229,4 @@ public class OrderController(OrderService svc, OmsPermissionService perm,
 
 public record PayRequest(decimal Amount);
 public record CancelRequest(string? Reason);
+public record FulfillmentDueRequest(DateTime? DueAt);

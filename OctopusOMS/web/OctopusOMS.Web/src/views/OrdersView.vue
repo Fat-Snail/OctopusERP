@@ -8,7 +8,7 @@ import Modal from '@/components/ui/Modal.vue'
 import RelatedLinks from '@/components/app/RelatedLinks.vue'
 import UserBadge from '@/components/app/UserBadge.vue'
 import ProductDetailDrawer from '@/components/app/ProductDetailDrawer.vue'
-import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, mergeOrders, splitOrder, getOrderLineage, getMergeCandidates, getOrderLocks, type Order, type OrderLineage, type OrderLockRow, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
+import { getOrders, getOrder, getOrderFulfillment, getFulfillmentDetail, getShops, getChannels, payOrder, pushWms, cancelOrder, pushShipment, activatePresale, mergeOrders, splitOrder, getOrderLineage, getMergeCandidates, getOrderLocks, updateOrderFulfillmentDue, type Order, type OrderLineage, type OrderLockRow, type Shop, type Channel, type FulfillmentSummary, type FulfillmentDetail, type RelatedLink as RelatedLinkType } from '@/api'
 import { useOmsPermsStore } from '@/store/modules/omsPerms'
 import { maskText } from '@/utils/sensitive'
 import CustomFilterBar from '@/components/app/CustomFilterBar.vue'
@@ -46,6 +46,60 @@ const orderTypes = [
 const detail = ref<Order | null>(null)
 const detailOpen = ref(false)
 const detailLocks = ref<OrderLockRow[]>([])
+
+// ── 排序：表头单列时间排序（降序 → 升序 → 默认）+ 顶部组合排序样板 ──
+type SortField = 'orderDate' | 'dueAt' | 'shippedAt' | 'completedAt'
+const sortBy = ref<SortField | null>(null)
+const sortDir = ref<'asc' | 'desc'>('desc')
+const sortPreset = ref('')
+const sortPresets = [
+  { value: '', label: '默认排序（下单时间↓）' },
+  { value: 'due-soon', label: '组合·最近到期（未履约优先）' },
+  { value: 'due-late', label: '组合·最晚到期（未履约优先）' },
+  { value: 'shipped-recent', label: '组合·最近履约（已履约优先）' },
+]
+function toggleSort(field: SortField) {
+  sortPreset.value = ''
+  if (sortBy.value !== field) { sortBy.value = field; sortDir.value = 'desc' }
+  else if (sortDir.value === 'desc') sortDir.value = 'asc'
+  else { sortBy.value = null; sortDir.value = 'desc' }
+  pageNum.value = 1
+  void load()
+}
+function sortMark(field: SortField) {
+  if (sortBy.value !== field) return ''
+  return sortDir.value === 'asc' ? '↑' : '↓'
+}
+function onSortPresetChange() {
+  if (sortPreset.value) { sortBy.value = null; sortDir.value = 'desc' }
+  pageNum.value = 1
+  void load()
+}
+const isFulfilled = (r: Order) => !!r.shippedAt || r.status === 'shipped' || r.status === 'completed'
+const isOverdue = (r: Order) => !!r.fulfillmentDueAt && !isFulfilled(r)
+  && !['cancelled', 'refunded'].includes(r.status) && new Date(r.fulfillmentDueAt).getTime() < Date.now()
+
+// 详情内调整履约截止时间
+const dueEdit = ref('')
+const dueSaving = ref(false)
+function toLocalInput(v: string | null | undefined) {
+  if (!v) return ''
+  const d = new Date(v)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+async function saveDue() {
+  if (!detail.value) return
+  dueSaving.value = true
+  try {
+    const dueAt = dueEdit.value ? new Date(dueEdit.value).toISOString() : null
+    const updated = await updateOrderFulfillmentDue(detail.value.orderId, dueAt)
+    detail.value = { ...detail.value, fulfillmentDueAt: updated.fulfillmentDueAt }
+    message.value = '履约截止时间已更新'
+    await load()
+  } catch (e) { message.value = (e as Error).message } finally { dueSaving.value = false }
+}
 const fulfillment = ref<FulfillmentSummary | null>(null)
 // YE-28 履约详情（齐套 + 排产），与基础履约解耦：取数失败仅隐藏卡片，不影响订单详情
 const fulfillmentDetail = ref<FulfillmentDetail | null>(null)
@@ -67,6 +121,7 @@ async function openDetail(id: number) {
   try {
     detail.value = await getOrder(id)
     fulfillment.value = await getOrderFulfillment(id)
+    dueEdit.value = toLocalInput(detail.value?.fulfillmentDueAt)
     detailOpen.value = true
   } catch { /* ignore */ }
   void loadLineage(id)
@@ -237,6 +292,9 @@ async function load() {
       orderType: orderTypeFilter.value || undefined,
       createdBy: createdByFilter.value || undefined,
       rules: filter.rulesParam.value,
+      sortBy: sortPreset.value ? undefined : (sortBy.value || undefined),
+      sortDir: sortPreset.value ? undefined : (sortBy.value ? sortDir.value : undefined),
+      sortPreset: sortPreset.value || undefined,
     })
     rows.value = res.rows
     total.value = res.total
@@ -294,6 +352,9 @@ function resetFilters() {
   dateTo.value = ''
   orderTypeFilter.value = undefined
   createdByFilter.value = undefined
+  sortBy.value = null
+  sortDir.value = 'desc'
+  sortPreset.value = ''
   pageNum.value = 1
   void loadShops()
   void load()
@@ -349,22 +410,30 @@ onMounted(async () => {
         <input v-model="dateTo" type="date" title="下单结束日期（含当日）" class="h-8 px-2 rounded border border-border bg-card text-[12px] w-[132px]" />
         <button class="flex items-center gap-1 h-8 px-3 rounded border border-border bg-card text-[12px] cursor-pointer" @click="load"><Search :size="13" /> 查询</button>
         <button class="h-8 px-3 rounded border border-border bg-card text-[12px] cursor-pointer text-muted-foreground" @click="resetFilters">重置</button>
+        <select v-model="sortPreset" title="组合排序方案：一级按是否已履约，二级按履约截止/发货时间" class="h-8 px-2 rounded border border-border bg-card text-[12px] min-w-[170px] cursor-pointer" @change="onSortPresetChange">
+          <option v-for="p in sortPresets" :key="p.value" :value="p.value">{{ p.label }}</option>
+        </select>
         <button v-if="perms.hasPerm('oms:order:manage') && selectedIds.length >= 2" class="flex items-center gap-1 h-8 px-3 rounded bg-primary text-primary-foreground text-[12px] cursor-pointer border-0" @click="openMergeModal"><GitMerge :size="13" /> 合单（{{ selectedIds.length }}）</button>
         <span class="ml-auto text-[11px] text-muted-foreground">共 {{ total }} 条</span>
       </div>
 
-      <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-hidden">
+      <div class="bg-card border border-border rounded-[var(--radius-lg)] overflow-x-auto">
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr>
             <th v-if="perms.hasPerm('oms:order:manage')" class="w-8 px-2 py-2.5"><input type="checkbox" class="cursor-pointer" :checked="rows.filter(canOperateOrder).length > 0 && rows.filter(canOperateOrder).every(r => selectedIds.includes(r.orderId))" @change="toggleSelectAll" /></th>
             <th class="text-left px-4 py-2.5 font-medium">订单号</th><th class="text-left px-4 py-2.5 font-medium">平台订单号</th>
             <th class="text-left px-4 py-2.5 font-medium">店铺</th><th class="text-left px-4 py-2.5 font-medium">客户</th>
             <th class="text-right px-4 py-2.5 font-medium">订单金额</th><th class="text-left px-4 py-2.5 font-medium">状态</th>
-            <th class="text-left px-4 py-2.5 font-medium">创建人</th><th class="text-left px-4 py-2.5 font-medium">下单时间</th><th class="text-right px-4 py-2.5 font-medium">操作</th>
+            <th class="text-left px-4 py-2.5 font-medium">创建人</th>
+            <th class="text-left px-4 py-2.5 font-medium whitespace-nowrap"><button class="inline-flex items-center gap-0.5 border-0 bg-transparent p-0 font-medium cursor-pointer hover:text-foreground" :class="sortBy === 'orderDate' ? 'text-foreground' : ''" title="点击排序：降序 → 升序 → 默认" @click="toggleSort('orderDate')">下单时间<span class="text-[10px]">{{ sortMark('orderDate') || '↕' }}</span></button></th>
+            <th class="text-left px-4 py-2.5 font-medium whitespace-nowrap"><button class="inline-flex items-center gap-0.5 border-0 bg-transparent p-0 font-medium cursor-pointer hover:text-foreground" :class="sortBy === 'dueAt' ? 'text-foreground' : ''" title="点击排序：履约截止时间 降序 → 升序 → 默认" @click="toggleSort('dueAt')">履约截止<span class="text-[10px]">{{ sortMark('dueAt') || '↕' }}</span></button></th>
+            <th class="text-left px-4 py-2.5 font-medium whitespace-nowrap"><button class="inline-flex items-center gap-0.5 border-0 bg-transparent p-0 font-medium cursor-pointer hover:text-foreground" :class="sortBy === 'shippedAt' ? 'text-foreground' : ''" title="点击排序：发货时间 降序 → 升序 → 默认" @click="toggleSort('shippedAt')">发货时间<span class="text-[10px]">{{ sortMark('shippedAt') || '↕' }}</span></button></th>
+            <th class="text-left px-4 py-2.5 font-medium whitespace-nowrap"><button class="inline-flex items-center gap-0.5 border-0 bg-transparent p-0 font-medium cursor-pointer hover:text-foreground" :class="sortBy === 'completedAt' ? 'text-foreground' : ''" title="点击排序：完成时间 降序 → 升序 → 默认" @click="toggleSort('completedAt')">完成时间<span class="text-[10px]">{{ sortMark('completedAt') || '↕' }}</span></button></th>
+            <th class="text-right px-4 py-2.5 font-medium">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-if="loading"><td :colspan="perms.hasPerm('oms:order:manage') ? 10 : 9" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
-            <tr v-else-if="rows.length === 0"><td :colspan="perms.hasPerm('oms:order:manage') ? 10 : 9" class="text-center py-8 text-muted-foreground">暂无订单</td></tr>
+            <tr v-if="loading"><td :colspan="perms.hasPerm('oms:order:manage') ? 13 : 12" class="text-center py-8 text-muted-foreground">加载中...</td></tr>
+            <tr v-else-if="rows.length === 0"><td :colspan="perms.hasPerm('oms:order:manage') ? 13 : 12" class="text-center py-8 text-muted-foreground">暂无订单</td></tr>
             <tr v-for="r in rows" :key="r.orderId" class="border-t border-border hover:bg-[var(--subtle)]">
               <td v-if="perms.hasPerm('oms:order:manage')" class="px-2 py-2.5"><input v-if="canOperateOrder(r)" type="checkbox" class="cursor-pointer" :checked="selectedIds.includes(r.orderId)" @change="toggleSelect(r.orderId)" /></td>
               <td class="px-4 py-2.5 font-mono-tnum">{{ r.orderNo }}<span v-if="r.orderType === 'merged' || r.orderType === 'split'" class="ml-1 text-[10px] px-1 rounded bg-primary-soft text-primary-soft-fg">{{ r.orderType === 'merged' ? '合' : '拆' }}</span></td>
@@ -374,7 +443,14 @@ onMounted(async () => {
               <td class="px-4 py-2.5 text-right font-mono-tnum">{{ fmt(r.totalAmount) }}</td>
               <td class="px-4 py-2.5"><StatusBadge :value="r.status" :labels="statusLabels" /></td>
               <td class="px-4 py-2.5"><UserBadge :display="r.createdByDisplay" :name="r.createdByName" :dept="r.createdByDept" /></td>
-              <td class="px-4 py-2.5 text-muted-foreground">{{ r.orderDate?.slice(0, 16) }}</td>
+              <td class="px-4 py-2.5 text-muted-foreground whitespace-nowrap">{{ r.orderDate?.slice(0, 16) }}</td>
+              <td class="px-4 py-2.5 whitespace-nowrap">
+                <span v-if="r.fulfillmentDueAt" class="font-mono-tnum" :class="isOverdue(r) ? 'text-danger font-medium' : 'text-muted-foreground'">{{ fmtDateTime(r.fulfillmentDueAt).slice(0, 16) }}</span>
+                <span v-else class="text-muted-foreground">—</span>
+                <span v-if="isOverdue(r)" class="ml-1 text-[10px] px-1 rounded bg-destructive/10 text-danger">超期</span>
+              </td>
+              <td class="px-4 py-2.5 text-muted-foreground whitespace-nowrap">{{ r.shippedAt ? fmtDateTime(r.shippedAt).slice(0, 16) : '—' }}</td>
+              <td class="px-4 py-2.5 text-muted-foreground whitespace-nowrap">{{ r.completedAt ? fmtDateTime(r.completedAt).slice(0, 16) : '—' }}</td>
               <td class="px-4 py-2.5">
                 <div class="flex items-center justify-end gap-1">
                   <button title="详情" class="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer border-0 bg-transparent" @click="openDetail(r.orderId)"><Eye :size="14" /></button>
@@ -411,6 +487,15 @@ onMounted(async () => {
           <div><span class="text-muted-foreground">金额：</span>¥ {{ fmt(detail.totalAmount) }} / 已付 ¥ {{ fmt(detail.paidAmount) }}</div>
           <div><span class="text-muted-foreground">锁库数量：</span><span class="font-mono-tnum font-medium">{{ detailLockQty }} 件</span></div>
           <div><span class="text-muted-foreground">释放时间：</span><span class="font-mono-tnum">{{ detailReleaseTime }}</span></div>
+          <div class="col-span-2 flex items-center gap-2 flex-wrap">
+            <span class="text-muted-foreground">履约截止：</span>
+            <template v-if="perms.hasPerm('oms:order:manage')">
+              <input v-model="dueEdit" type="datetime-local" title="履约截止时间，可人工调整" class="h-7 px-1.5 rounded border border-border bg-card text-[12px]" />
+              <button class="h-7 px-2 rounded bg-primary text-primary-foreground text-[11px] cursor-pointer border-0 disabled:opacity-50" :disabled="dueSaving" @click="saveDue">保存</button>
+              <span v-if="isOverdue(detail)" class="text-[11px] text-danger">已超期</span>
+            </template>
+            <span v-else class="font-mono-tnum">{{ fmtDateTime(detail.fulfillmentDueAt ?? null) }}</span>
+          </div>
         </div>
         <table class="w-full text-[12px]">
           <thead class="bg-muted text-muted-foreground"><tr><th class="text-left px-2 py-1.5">SKU</th><th class="text-left px-2 py-1.5">商品</th><th class="text-right px-2 py-1.5">数量</th><th class="text-right px-2 py-1.5">单价</th><th class="text-right px-2 py-1.5">小计</th></tr></thead>

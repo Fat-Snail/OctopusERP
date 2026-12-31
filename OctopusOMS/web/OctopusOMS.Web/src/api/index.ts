@@ -116,6 +116,9 @@ export interface Order {
   allocationRuleId: number | null
   orderDate: string
   shippedAt: string | null
+  completedAt?: string | null
+  /** 履约截止时间：默认下单 + 48h，可人工调整，用于「最近/最晚到期」组合排序 */
+  fulfillmentDueAt?: string | null
   remark: string | null
   shop?: Shop | null
   items?: OrderItem[]
@@ -139,12 +142,22 @@ export interface OrderQuery {
   createdBy?: number
   /** 自定义筛选规则 JSON（后端白名单表达式） */
   rules?: string
+  /** 单列排序字段：orderDate / dueAt / shippedAt / completedAt */
+  sortBy?: string
+  sortDir?: 'asc' | 'desc'
+  /** 组合排序样板：due-soon（最近到期·未履约优先）/ due-late（最晚到期·未履约优先）/ shipped-recent（最近履约·已履约优先） */
+  sortPreset?: string
   pageNum: number
   pageSize: number
 }
 
 export async function getOrders(params: OrderQuery): Promise<PagedResult<Order>> {
   return unwrap(await http.get<ApiResponse<PagedResult<Order>>>('/order', { params }))
+}
+
+/** 调整订单履约截止时间（传 null 清空） */
+export async function updateOrderFulfillmentDue(id: number, dueAt: string | null): Promise<Order> {
+  return unwrap(await http.put<ApiResponse<Order>>(`/order/${id}/fulfillment-due`, { dueAt }))
 }
 
 export async function getOrder(id: number): Promise<Order> {

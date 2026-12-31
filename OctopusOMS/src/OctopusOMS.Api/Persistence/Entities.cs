@@ -51,6 +51,8 @@ public class OmsOrder : IOperatorStamped
     public DateTime? PaidAt { get; set; }
     public DateTime? ShippedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    /// <summary>履约截止时间：默认下单时间 + 履约时效，可在订单详情人工调整；用于「最近/最晚到期」组合排序</summary>
+    public DateTime? FulfillmentDueAt { get; set; }
     /// <summary>关联 WMS 出库单</summary>
     public long? WmsOutboundOrderId { get; set; }
     /// <summary>关联 CRM 合同（B2B 订单）</summary>

@@ -151,6 +151,7 @@ public class OrderSplitMergeService(OmsDbContext db, UmcUserService umc, IConfig
                 Currency = order.Currency,
                 Status = order.Status,
                 OrderDate = order.OrderDate,
+                FulfillmentDueAt = order.FulfillmentDueAt,
                 PaidAt = order.PaidAt,
                 CrmContractId = order.CrmContractId,
                 ParentOrderId = order.OrderId,

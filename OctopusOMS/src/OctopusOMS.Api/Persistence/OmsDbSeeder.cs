@@ -1051,6 +1051,8 @@ CREATE INDEX IF NOT EXISTS IX_oms_order_lock_event_order ON oms_order_lock_event
                 ("oms_order", "Carrier", "TEXT NULL"),
                 ("oms_order", "TrackingNo", "TEXT NULL"),
                 ("oms_order", "TrackingStatus", "TEXT NULL"),
+                // 履约截止时间：默认下单 + 履约时效，支持人工调整与「最近/最晚到期」组合排序
+                ("oms_order", "FulfillmentDueAt", "TEXT NULL"),
                 ("oms_after_sale", "FinanceVoucherNo", "TEXT NULL"),
                 ("oms_after_sale", "WmsOutboundOrderId", "INTEGER NULL"),
                 ("oms_after_sale", "ApprovedAt", "TEXT NULL"),
@@ -1073,6 +1075,14 @@ CREATE INDEX IF NOT EXISTS IX_oms_order_lock_event_order ON oms_order_lock_event
         finally
         {
             if (!wasOpen) conn.Close();
+        }
+
+        // 存量订单履约截止时间回填：默认下单时间 + 48 小时（与新建订单默认时效一致）
+        var missingDue = db.Orders.Where(x => x.FulfillmentDueAt == null).ToList();
+        if (missingDue.Count > 0)
+        {
+            foreach (var o in missingDue) o.FulfillmentDueAt = o.OrderDate.AddHours(48);
+            db.SaveChanges();
         }
     }
 
