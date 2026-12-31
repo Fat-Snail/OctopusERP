@@ -131,7 +131,10 @@ public class FollowUpReminderTests : IClassFixture<CrmTestFactory>
         var today = DateTime.Today;
         var month = today.ToString("yyyy-MM");
         var pastDay = Math.Max(1, today.Day - 1);
-        var futureDay = Math.Min(31, today.Day + 1);
+        // 月末最后一天没有「本月更晚的日子」，futureDay 会被夹到当天（due_today），断言需按实际日历判断
+        var daysInMonth = DateTime.DaysInMonth(today.Year, today.Month);
+        var futureDay = Math.Min(daysInMonth, today.Day + 1);
+        var expectFutureState = today.Day < daysInMonth ? "upcoming" : "due_today";
 
         db.FollowUpReminders.AddRange(
             new CrmFollowUpReminder { ReminderCode = "T-OVERDUE", CustomerId = customerId, DayOfMonth = pastDay, Action = "逾期", AssignedTo = 3, Status = "active", CreatedAt = today, UpdatedAt = today },
@@ -146,7 +149,7 @@ public class FollowUpReminderTests : IClassFixture<CrmTestFactory>
         rows.Single(v => v.Reminder.ReminderCode == "T-OVERDUE").DueState.Should().Be("overdue");
         rows.Single(v => v.Reminder.ReminderCode == "T-DONE").DueState.Should().Be("done");
         rows.Single(v => v.Reminder.ReminderCode == "T-PAUSED").DueState.Should().Be("paused");
-        rows.Single(v => v.Reminder.ReminderCode == "T-FUTURE").DueState.Should().Be("upcoming");
+        rows.Single(v => v.Reminder.ReminderCode == "T-FUTURE").DueState.Should().Be(expectFutureState);
 
         var due = await svc.GetDueAsync(); // 待办排除 done/paused
         due.Should().Contain(v => v.Reminder.ReminderCode == "T-OVERDUE");
