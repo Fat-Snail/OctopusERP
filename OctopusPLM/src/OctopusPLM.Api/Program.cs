@@ -85,18 +85,39 @@ builder.Services.AddAuthorization(options =>
     }
 });
 
-// FR-11 限流：固定窗口，参数可由配置覆盖；与其它子系统一致的 100 次/分钟/IP 默认口径
+// FR-11 限流：固定窗口，参数可由配置覆盖；与其它子系统一致的 100 次/分钟/IP 默认口径。
+// 内部/签名机器接口（独立站目录同步、MES 制造同步等）使用独立配额，避免与浏览器页面互相 429。
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
-    o.AddFixedWindowLimiter("api", opt =>
+    var windowSeconds = builder.Configuration.GetValue("RateLimit:WindowSeconds", 60);
+    var permitLimit = builder.Configuration.GetValue("RateLimit:PermitLimit", 100);
+    var internalPermitLimit = builder.Configuration.GetValue("RateLimit:InternalPermitLimit", 1200);
+    o.AddPolicy("api", ctx =>
     {
-        opt.Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimit:WindowSeconds", 60));
-        opt.PermitLimit = builder.Configuration.GetValue("RateLimit:PermitLimit", 100);
-        opt.QueueLimit = 0;
-        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var internalCall = IsInternalApiRequest(ctx.Request.Path.Value);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"{(internalCall ? "internal" : "web")}:{ip}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                Window = TimeSpan.FromSeconds(windowSeconds),
+                PermitLimit = internalCall ? internalPermitLimit : permitLimit,
+                QueueLimit = 0,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            });
     });
 });
+
+static bool IsInternalApiRequest(string? path)
+{
+    var p = path ?? string.Empty;
+    if (p.Contains("/internal/", StringComparison.OrdinalIgnoreCase)
+        || p.EndsWith("/internal", StringComparison.OrdinalIgnoreCase)) return true;
+    // MES 拉取已发布制造版本快照（HMAC 签名）：/api/manufacturing/products/{id}/versions/{vid}
+    return p.StartsWith("/api/manufacturing/products/", StringComparison.OrdinalIgnoreCase)
+        && p.Contains("/versions/", StringComparison.OrdinalIgnoreCase);
+}
 
 // EF Core：优先使用 MySQL（ConnectionStrings:DefaultConnection），无则回退 SQLite
 var plmConnStr = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -121,7 +142,7 @@ builder.Services.AddScoped<OctopusPLM.Api.Services.ManufacturingBomService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<OctopusPLM.Api.Services.PlmPermissionService>();
 
-// 向量搜索服务（Singleton：CLIP ONNX Session + Qdrant 客户端复用，IDisposable 由 DI 托管）
+// 向量搜索服务（Singleton：CLIP ONNX Session + 本地向量索引复用，IDisposable 由 DI 托管）
 builder.Services.AddHttpClient();
 // MENU_UPGRADE_PLAN P2：UMC 下发菜单（失败回退本地，不锁死用户）
 builder.Services.AddSingleton<OctopusCommon.Services.UmcMenuCache>();
@@ -151,11 +172,11 @@ using (var scope = app.Services.CreateScope())
         .InitializeLeafCategoriesAsync(0, "system", CancellationToken.None);
 }
 
-// 确保 Qdrant collection 存在（异步，非阻塞启动）
+// 加载本地向量索引（异步，非阻塞启动）
 _ = Task.Run(async () =>
 {
     try { await app.Services.GetRequiredService<OctopusPLM.Api.Services.VectorService>().EnsureCollectionAsync(); }
-    catch { /* Qdrant 不可用时静默忽略 */ }
+    catch { /* 向量索引不可用时静默忽略，不影响核心业务 */ }
 });
 
 app.UseMiddleware<OctopusPLM.Api.Middleware.GlobalExceptionMiddleware>();

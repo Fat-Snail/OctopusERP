@@ -1,7 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using Qdrant.Client;
-using Qdrant.Client.Grpc;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using OnnxSessionOptions = Microsoft.ML.OnnxRuntime.SessionOptions;
@@ -9,10 +7,10 @@ using SharpImage = SixLabors.ImageSharp.Image;
 
 namespace OctopusPLM.Api.Services;
 
-/// <summary>以图搜商品：CLIP ONNX（图片 → 512维向量）→ Qdrant 向量搜索</summary>
+/// <summary>以图搜商品：CLIP ONNX（图片 → 512维向量）→ 本地向量索引（不依赖 Qdrant / Docker）</summary>
 public class VectorService : IDisposable
 {
-    private readonly QdrantClient _qdrant;
+    private readonly LocalVectorStore _store;
     private readonly IHttpClientFactory _http;
     private readonly ILogger<VectorService> _log;
     private InferenceSession? _session;
@@ -83,7 +81,6 @@ public class VectorService : IDisposable
         return true;
     }
 
-    private const string Collection = "plm_products";
     private const uint VectorDim = 512; // CLIP ViT-B/32
 
     // CLIP 标准归一化参数
@@ -96,9 +93,7 @@ public class VectorService : IDisposable
         _log = log;
         ConfigureCacheDirectory(config["Vector:ModelCacheDir"]);
 
-        _qdrant = new QdrantClient(
-            host: config["Vector:QdrantHost"] ?? "localhost",
-            port: int.Parse(config["Vector:QdrantPort"] ?? "6334"));
+        _store = new LocalVectorStore(Path.Combine(ResolveStoreDirectory(config), "plm_vectors.bin"), (int)VectorDim, log);
 
         // 图搜是可选能力：模型初始化（迁移/加载）的任何异常都不能让构造失败，
         // 否则所有注入本服务的 Controller（商品创建/列表/审核等）都会 500。
@@ -140,38 +135,41 @@ public class VectorService : IDisposable
         _log.LogInformation("CLIP 模型加载完成（{Path}），输出节点：{Name}", modelFile, _embedOutputName);
     }
 
-    /// <summary>确保 Qdrant collection 存在且维度正确（自动重建）</summary>
-    public async Task EnsureCollectionAsync()
+    /// <summary>
+    /// 向量索引目录优先级：显式配置 Vector:StoreDir → 环境变量 OCTOPUS_VECTOR_STORE_DIR
+    /// → 默认 ~/.octopus/vector。文件为 plm_vectors.bin，删除即可重建索引。
+    /// </summary>
+    private static string ResolveStoreDirectory(IConfiguration config)
+    {
+        var configured = config["Vector:StoreDir"];
+        var envDir = Environment.GetEnvironmentVariable("OCTOPUS_VECTOR_STORE_DIR");
+        var resolved = !string.IsNullOrWhiteSpace(configured)
+            ? configured
+            : !string.IsNullOrWhiteSpace(envDir)
+                ? envDir
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".octopus", "vector");
+        return Path.GetFullPath(resolved);
+    }
+
+    /// <summary>加载本地向量索引（文件不存在时为空库，首次向量化后自动创建）</summary>
+    public Task EnsureCollectionAsync()
     {
         try
         {
-            if (await _qdrant.CollectionExistsAsync(Collection))
-            {
-                var info = await _qdrant.GetCollectionInfoAsync(Collection);
-                var existingSize = info.Config?.Params?.VectorsConfig?.Params?.Size ?? 0;
-                if (existingSize == VectorDim)
-                {
-                    _log.LogInformation("Qdrant collection '{Col}' 已存在（维度 {Dim}），跳过创建", Collection, VectorDim);
-                    return;
-                }
-                _log.LogInformation("Qdrant collection 维度不匹配（{Old} → {New}），重建中...", existingSize, VectorDim);
-                await _qdrant.DeleteCollectionAsync(Collection);
-            }
-
-            await _qdrant.CreateCollectionAsync(Collection, new VectorParams
-            {
-                Size = VectorDim,
-                Distance = Distance.Cosine
-            });
-            _log.LogInformation("Qdrant collection '{Col}' 创建完成（维度 {Dim}）", Collection, VectorDim);
+            _store.EnsureLoaded();
+            if (_store.Count == 0)
+                _log.LogInformation("本地向量库为空，商品向量化后会写入：{Path}", _store.FilePath);
+            else
+                _log.LogInformation("本地向量库已加载：{Count} 条（{Path}）", _store.Count, _store.FilePath);
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Qdrant collection 初始化失败，向量搜索不可用");
+            _log.LogWarning(ex, "本地向量库初始化失败，向量搜索不可用");
         }
+        return Task.CompletedTask;
     }
 
-    /// <summary>下载商品主图 → CLIP 推理 → 存入 Qdrant</summary>
+    /// <summary>下载商品主图 → CLIP 推理 → 写入本地向量索引</summary>
     public async Task<(bool ok, string description)> IndexProductAsync(
         long productId, string imageUrl, string productName)
     {
@@ -185,17 +183,7 @@ public class VectorService : IDisposable
             var vector = GetImageVector(imageBytes);
             if (vector is null) return (false, "");
 
-            var point = new PointStruct
-            {
-                Id = (ulong)productId,
-                Vectors = vector,
-                Payload =
-                {
-                    ["product_id"]   = (long)productId,
-                    ["product_name"] = productName,
-                }
-            };
-            await _qdrant.UpsertAsync(Collection, [point]);
+            _store.Upsert(productId, vector);
             return (true, "");
         }
         catch (Exception ex)
@@ -205,40 +193,33 @@ public class VectorService : IDisposable
         }
     }
 
-    /// <summary>上传图片字节 → CLIP 推理 → Qdrant 搜索</summary>
-    public async Task<(List<ImageSearchHit> Hits, string QueryDescription)> SearchByImageAsync(
+    /// <summary>上传图片字节 → CLIP 推理 → 本地向量搜索</summary>
+    public Task<(List<ImageSearchHit> Hits, string QueryDescription)> SearchByImageAsync(
         byte[] imageBytes, int limit = 10)
     {
-        if (!IsModelLoaded) return ([], "CLIP 模型未加载，请先在系统设置中下载模型");
+        if (!IsModelLoaded)
+            return Task.FromResult((new List<ImageSearchHit>(), "CLIP 模型未加载，请先在系统设置中下载模型"));
         try
         {
             var vector = GetImageVector(imageBytes);
-            if (vector is null) return ([], "");
+            if (vector is null) return Task.FromResult((new List<ImageSearchHit>(), ""));
 
-            // Qdrant.Client 1.20 起 SearchAsync 已过时，改用 QueryAsync + Query.Nearest
-            var hits = await _qdrant.QueryAsync(
-                collectionName: Collection,
-                query: new Query { Nearest = vector },
-                limit: (ulong)limit,
-                payloadSelector: new WithPayloadSelector { Enable = true },
-                scoreThreshold: 0.20f); // CLIP 余弦相似度阈值
-
-            var result = hits
+            var result = _store
+                .Search(vector, limit, minScore: 0.20f) // CLIP 余弦相似度阈值
                 .Select(h => new ImageSearchHit
                 {
-                    ProductId = h.Id.HasNum ? (long)h.Id.Num : 0,
+                    ProductId = h.ProductId,
                     Score = h.Score,
                     ImageDescription = "",
                 })
-                .Where(h => h.ProductId > 0)
                 .ToList();
 
-            return (result, "");
+            return Task.FromResult((result, ""));
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "图片搜索失败");
-            return ([], "");
+            return Task.FromResult((new List<ImageSearchHit>(), ""));
         }
     }
 

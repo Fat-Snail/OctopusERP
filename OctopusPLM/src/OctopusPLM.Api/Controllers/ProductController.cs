@@ -279,7 +279,7 @@ public class ProductController : ControllerBase
         return Ok(new { code = 200, msg = "ok", data = new { queryDescription, items } });
     }
 
-    /// <summary>向量化指定商品（下载主图 → 描述 → 存入 Qdrant）</summary>
+    /// <summary>向量化指定商品（下载主图 → 描述 → 写入本地向量索引）</summary>
     [Authorize(Policy = "ProductManage")]
     [HttpPost("{id:long}/vectorize")]
     [AllowAnonymous]
@@ -291,7 +291,7 @@ public class ProductController : ControllerBase
             return Ok(new { code = 400, msg = "商品没有主图，无法向量化" });
 
         var (ok, description) = await _vector.IndexProductAsync(id, product.MainImage, product.ProductName);
-        if (!ok) return Ok(new { code = 500, msg = "向量化失败，请检查 Ollama/Qdrant 服务" });
+        if (!ok) return Ok(new { code = 500, msg = "向量化失败，请检查 CLIP 模型是否已加载" });
 
         return Ok(new { code = 200, msg = "向量化成功", data = new { description } });
     }

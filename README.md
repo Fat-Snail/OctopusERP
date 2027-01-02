@@ -163,7 +163,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 |------|------|
 | .NET Aspire 17.0.2 | 一键启动编排 + 可观测性 Dashboard（:15256） |
 | Docker Compose | 容器化部署（Keycloak + PostgreSQL） |
-| Qdrant | 向量数据库（PLM 以图搜商品，gRPC :6334） |
+| 本地向量索引 | PLM 以图搜商品（`~/.octopus/vector/plm_vectors.bin`，进程内检索，无需外部服务） |
 | PostgreSQL 17 | Keycloak 的持久化存储（容器内） |
 
 ---
@@ -190,7 +190,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
  │  OA  │   │ PLM  │   │ CRM  │   │ WMS  │   │ MES  │ │  Retail  │
  │ :5002│   │ :5003│   │ :5004│   │ :5005│   │ :5006│ │   :5010  │
  └──────┘   └───┬──┘   └──────┘   └──────┘   └──────┘ └────┬─────┘
-                │ Qdrant :6333/6334                        │ tenant_id
+                │ 本地向量索引 ~/.octopus/vector             │ tenant_id
                 ▼（CLIP 512 维向量）                  （租户隔离只在零售库）
  ┌──────┐   ┌──────┐   ┌──────┐                  ┌──────────────┐
  │ FIN  │   │ HRM  │   │ OMS  │                  │ retail_tenant│
@@ -277,7 +277,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 - **商品管理**：商品主数据 CRUD、分类管理、规格/价格/库存、上架/下架/停产状态流转
 - **以图搜商品**（CLIP 视觉向量搜索）
   - 上传任意图片，AI 直接返回最相似商品列表（约 0.2–1 秒）
-  - 技术路线：`SixLabors.ImageSharp` 图像预处理 → `CLIP ViT-B/32 ONNX` 推理 → `Qdrant` 向量最近邻搜索
+  - 技术路线：`SixLabors.ImageSharp` 图像预处理 → `CLIP ViT-B/32 ONNX` 推理 → 本地向量索引余弦检索（不依赖 Qdrant / Docker）
   - 纯 .NET 推理，无需 Python / Ollama，Apple Silicon 自动启用 CoreML Neural Engine 加速
   - 相似度可视化（绿 ≥ 60% / 蓝 ≥ 35% / 黄 < 35%）
   - 支持拖拽上传，结果可直接跳转商品编辑页
@@ -336,14 +336,12 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 - [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
 - [Node.js 20+](https://nodejs.org)
 - [npm 10+](https://www.npmjs.com)
-- [Docker](https://www.docker.com)（仅 Aspire 编排模式 + PLM Qdrant 向量库需要；standalone 模式不需要）
+- [Docker](https://www.docker.com)（仅 Aspire 编排模式需要，用于 Keycloak/Redis 容器；standalone 模式不需要）
 - [Java 17+](https://adoptium.net)（仅 standalone 无 Docker 模式需要，用于运行本地 Keycloak 进程）
 
 ### PLM 以图搜商品：额外准备
 
-使用 PLM 的以图搜商品功能前，需完成以下两步：
-
-**1. 下载 CLIP ONNX 模型**（约 59 MB，仅需一次）
+使用 PLM 的以图搜商品功能前，只需下载一次 CLIP 模型（约 59 MB）：
 
 ```bash
 # 国际网络
@@ -353,16 +351,8 @@ bash OctopusPLM/scripts/download-models.sh
 bash OctopusPLM/scripts/download-models.sh --mirror
 ```
 
-**2. 启动 Qdrant 向量数据库**
-
-```bash
-docker run -d --name qdrant --restart unless-stopped \
-  -p 6333:6333 -p 6334:6334 \
-  -v "$(pwd)/qdrant_data:/qdrant/storage" \
-  qdrant/qdrant:latest
-```
-
-> 详细说明见 [`OctopusPLM/README.md`](./OctopusPLM/README.md)
+> 向量索引由 PLM 进程内置的本地索引承担（`~/.octopus/vector/plm_vectors.bin`），
+> 无需 Docker、Qdrant 或任何外部服务。详细说明见 [`OctopusPLM/README.md`](./OctopusPLM/README.md)
 
 ### 一键启动（推荐）
 

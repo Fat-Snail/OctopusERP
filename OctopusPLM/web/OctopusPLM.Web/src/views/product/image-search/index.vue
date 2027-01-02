@@ -99,7 +99,7 @@ async function doSearch() {
     results.value = res.items
     searched.value = true
   } catch (e: unknown) {
-    errorMsg.value = (e as Error).message || '搜索失败，请检查 Ollama / Qdrant 服务是否运行'
+    errorMsg.value = (e as Error).message || '搜索失败，请确认 CLIP 模型已下载（系统 → 模型管理）'
   } finally {
     loading.value = false
   }

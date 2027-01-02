@@ -11,7 +11,7 @@ public class CreateProductRequest
     public Dictionary<string, string>? Attributes { get; set; }
     public List<CreateSkuRequest>? Skus { get; set; }
     public List<string>? Images { get; set; }
-    /// <summary>保存后自动将主图向量化入 Qdrant</summary>
+    /// <summary>保存后自动将主图向量化入本地向量索引</summary>
     public bool VectorizeAfterSave { get; set; }
 }
 
@@ -34,7 +34,7 @@ public class UpdateProductRequest
     public Dictionary<string, string>? Attributes { get; set; }
     public List<CreateSkuRequest>? Skus { get; set; }
     public List<string>? Images { get; set; }
-    /// <summary>保存后自动将主图向量化入 Qdrant</summary>
+    /// <summary>保存后自动将主图向量化入本地向量索引</summary>
     public bool VectorizeAfterSave { get; set; }
 }
 

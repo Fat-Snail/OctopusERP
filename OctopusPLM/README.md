@@ -10,7 +10,7 @@
 - [快速启动（开发）](#快速启动开发)
 - [以图搜商品：环境搭建](#以图搜商品环境搭建)
   - [1. 下载 CLIP ONNX 模型](#1-下载-clip-onnx-模型)
-  - [2. 部署 Qdrant 向量数据库](#2-部署-qdrant-向量数据库)
+  - [2. 向量索引（无需额外服务）](#2-向量索引无需额外服务)
 - [配置说明](#配置说明)
 - [构建与运行](#构建与运行)
 - [测试以图搜商品](#测试以图搜商品)
@@ -25,10 +25,9 @@
 | .NET SDK | 10.0+ | 后端运行时 |
 | Node.js | 18+ | 前端构建 |
 | npm | 9+ | 前端包管理 |
-| Docker | 任意 | 运行 Qdrant（可选，也可二进制启动） |
 
-> **以图搜商品**额外需要：Docker 或 Qdrant 二进制（向量数据库）。
-> 无需安装 Python、Ollama 或任何 AI 框架——CLIP 模型以 ONNX 格式直接在 .NET 运行时内推理。
+> **以图搜商品**无需 Docker、Qdrant 或任何外部服务：CLIP 模型以 ONNX 格式直接在 .NET 运行时内推理，
+> 向量索引以单个二进制文件保存在本机（`~/.octopus/vector/plm_vectors.bin`）。
 
 ---
 
@@ -62,8 +61,8 @@ dotnet run
 
 ## 以图搜商品：环境搭建
 
-以图搜商品基于 **CLIP ViT-B/32**（ONNX 格式）+ **Qdrant** 向量数据库。  
-首次使用需完成以下两步：
+以图搜商品基于 **CLIP ViT-B/32**（ONNX 格式）+ **本地向量索引**（不依赖 Qdrant / Docker）。  
+首次使用只需下载 CLIP 模型：
 
 ### 1. 下载 CLIP ONNX 模型
 
@@ -99,68 +98,15 @@ ls -lh ~/.octopus/models/clip_vision.onnx
 
 ---
 
-### 2. 部署 Qdrant 向量数据库
+### 2. 向量索引（无需额外服务）
 
-Qdrant 负责存储商品的视觉向量并提供高性能相似度搜索。
+无需部署 Qdrant 或任何外部服务。PLM 进程内自带本地向量索引：
 
-**方式 A：Docker（推荐）**
-
-```bash
-# 启动 Qdrant，数据持久化到本地 ./qdrant_data 目录
-docker run -d \
-  --name qdrant \
-  --restart unless-stopped \
-  -p 6333:6333 \
-  -p 6334:6334 \
-  -v "$(pwd)/qdrant_data:/qdrant/storage" \
-  qdrant/qdrant:latest
-
-# 验证启动
-curl http://localhost:6333/healthz
-# 预期输出：{"title":"qdrant - vector search engine","version":"..."}
-```
-
-**方式 B：Docker Compose**
-
-在项目根目录创建或追加到 `docker-compose.yml`：
-
-```yaml
-services:
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: qdrant
-    restart: unless-stopped
-    ports:
-      - "6333:6333"   # REST API / Dashboard
-      - "6334:6334"   # gRPC（.NET 客户端使用）
-    volumes:
-      - qdrant_data:/qdrant/storage
-
-volumes:
-  qdrant_data:
-```
-
-```bash
-docker compose up -d qdrant
-```
-
-**方式 C：二进制（无 Docker）**
-
-```bash
-# macOS Apple Silicon
-curl -L https://github.com/qdrant/qdrant/releases/latest/download/qdrant-aarch64-apple-darwin.tar.gz \
-  | tar -xz
-./qdrant
-```
-
-**Qdrant Dashboard**
-
-Qdrant 自带 Web UI，启动后访问：
-```
-http://localhost:6333/dashboard
-```
-
-可在此查看 collection（`plm_products`）中的向量数量和索引状态。
+- 向量文件默认保存于 `~/.octopus/vector/plm_vectors.bin`，重启自动加载
+- 商品向量化（保存商品 / 批量向量化）时自动写入，原子替换文件，无需手动维护
+- 检索为本地余弦相似度计算，万级商品规模下单次查询在毫秒级
+- 可用配置 `Vector:StoreDir` 或环境变量 `OCTOPUS_VECTOR_STORE_DIR` 修改保存目录
+- 删除该文件即可清空索引，之后调用 `/api/product/vectorize-all` 重建
 
 ---
 
@@ -171,22 +117,21 @@ http://localhost:6333/dashboard
 ```json
 {
   "Vector": {
-    "QdrantHost": "localhost",
-    "QdrantPort": "6334"
+    "ModelCacheDir": "",
+    "StoreDir": ""
   }
 }
 ```
 
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
-| `Vector:QdrantHost` | `localhost` | Qdrant 主机地址 |
-| `Vector:QdrantPort` | `6334` | Qdrant gRPC 端口（非 REST 6333） |
+| `Vector:ModelCacheDir` | `~/.octopus/models` | CLIP 模型缓存目录（等价 `OCTOPUS_MODEL_CACHE_DIR`） |
+| `Vector:StoreDir` | `~/.octopus/vector` | 本地向量索引目录（等价 `OCTOPUS_VECTOR_STORE_DIR`） |
 
 生产环境通过环境变量覆盖：
 
 ```bash
-export Vector__QdrantHost=qdrant.internal
-export Vector__QdrantPort=6334
+export Vector__StoreDir=/data/octopus/vector
 ```
 
 ---
@@ -213,7 +158,7 @@ dotnet publish src/OctopusPLM.Api/OctopusPLM.Api.csproj \
 
 ### 步骤一：为商品建立向量索引
 
-首次运行或新增商品后，需要触发向量化（将商品主图转换为 CLIP 向量存入 Qdrant）。
+首次运行或新增商品后，需要触发向量化（将商品主图转换为 CLIP 向量写入本地向量索引）。
 
 **批量向量化所有商品：**
 
@@ -237,7 +182,7 @@ curl -X POST http://localhost:5003/api/product/{商品ID}/vectorize
 ```
 
 > **说明：** 向量化需要商品有主图 URL（`mainImage` 字段不为空）。  
-> API 会下载图片 → 运行 CLIP 推理（约 50–200ms）→ 存入 Qdrant。
+> API 会下载图片 → 运行 CLIP 推理（约 50–200ms）→ 写入本地向量索引。
 
 ---
 
@@ -314,9 +259,9 @@ OctopusPLM.Api（.NET 10）
      │   ├─ CoreML EP（Apple Silicon 自动启用 Neural Engine 加速）
      │   └─ 推理输出：512 维 float32 向量
      │
-     └─ Qdrant.Client（gRPC）
-         ├─ Collection：plm_products（余弦相似度，512 维）
-         └─ 搜索：最近邻查询，阈值 0.20
+     └─ LocalVectorStore（本地文件）
+         ├─ 文件：~/.octopus/vector/plm_vectors.bin（512 维 float32）
+         └─ 搜索：余弦相似度线性扫描，阈值 0.20
 ```
 
 **与旧方案对比：**
@@ -326,7 +271,7 @@ OctopusPLM.Api（.NET 10）
 | 搜索耗时 | 10–30 秒 | 0.2–1 秒 |
 | AI 模型 | gemma4:e4b（8B LLM）+ nomic-embed-text | CLIP ViT-B/32（视觉编码器）|
 | 中间步骤 | 图片 → 文字描述 → 文字向量 | 图片 → 视觉向量（端到端）|
-| 额外依赖 | Ollama（需常驻进程）| 无（纯 .NET 推理）|
+| 额外依赖 | Ollama（需常驻进程）| 无（纯 .NET 推理 + 本地向量索引）|
 | 模型大小 | ~5 GB（LLM）| 59 MB（ONNX 量化）|
 
 ---
@@ -346,25 +291,19 @@ cd OctopusPLM
 bash scripts/download-models.sh --mirror
 ```
 
-### 2. Qdrant 持久化
+### 2. 向量索引持久化
 
-生产环境必须挂载数据卷：
+向量索引默认保存在 API 运行用户主目录下的 `~/.octopus/vector/plm_vectors.bin`，多实例/容器部署时：
 
-```bash
-docker run -d \
-  --name qdrant \
-  -p 6334:6334 \
-  -v /data/qdrant:/qdrant/storage \  # 宿主机持久化路径
-  qdrant/qdrant:latest
-```
-
-数据存储路径包含向量索引，**不挂载则重启后向量数据丢失**，需重新向量化。
+- 用 `Vector__StoreDir` 指向持久化磁盘目录
+- 将目录纳入备份；迁移机器时随文件一起带走即可，无需重新向量化
+- 删除该文件＝清空索引，需重新调用 `/api/product/vectorize-all`
 
 ### 3. 重新向量化场景
 
 以下情况需重新调用 `/api/product/vectorize-all`：
 - 首次部署
-- Qdrant 数据丢失（未持久化）
+- 向量索引文件丢失或损坏
 - 商品主图批量更换
 
 ### 4. Apple Silicon vs x86 服务器

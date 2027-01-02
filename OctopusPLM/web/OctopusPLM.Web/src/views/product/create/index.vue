@@ -395,7 +395,7 @@ onMounted(async () => {
             type="checkbox"
             class="w-4 h-4 rounded border-input accent-primary cursor-pointer"
           />
-          <span class="text-[12px] text-muted-foreground">保存后自动将主图入 Qdrant 向量库（用于以图搜商品）</span>
+          <span class="text-[12px] text-muted-foreground">保存后自动将主图写入本地向量库（用于以图搜商品）</span>
         </label>
       </div>
     </div>
