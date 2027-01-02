@@ -24,9 +24,9 @@
     <!-- Aspire 家族统一版本：所有 Aspire 包必须同版本，否则会触发 MissingMethodException
          （13.3 曾因 ExecutableResource 构造函数新增参数导致旧 JavaScript 包调用崩溃）。
          升级时只改这一处；最低 .NET 10，本项目 .NET 11 满足。 -->
-    <AspireVersion>17.0.1</AspireVersion>
+    <AspireVersion>17.0.2</AspireVersion>
     <!-- Keycloak 扩展至今无 stable，preview 版本须与主版本一致 -->
-    <AspireKeycloakVersion>17.0.1-preview.1.26602.2</AspireKeycloakVersion>
+    <AspireKeycloakVersion>17.0.2-preview.1.26615.6</AspireKeycloakVersion>
   </PropertyGroup>
 
   <ItemGroup>

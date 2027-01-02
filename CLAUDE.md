@@ -103,7 +103,7 @@
 | 层次 | 技术 | 说明 |
 |---|---|---|
 | 后端运行时 | .NET 11 | 全部 10 个子系统 + OctopusCommon 统一 net11.0（SDK 11.0.100） |
-| 编排平台 | Aspire 17.0.1 | 2026-11-22 从 13.6.1 升到 17.0.0，11-23 迁移到路径式项目模型，12-06 升到 17.0.1。Keycloak 扩展无 stable，用 `17.0.1-preview.1.26602.2`（须与主版本一致）。最低要求 .NET 10。已用 `AddDotnetProject(name, path)` 替代 `AddProject<Projects.*>`，csproj 移除全部 ProjectReference + `IsAspireProjectResource`，新增 `Aspire.Hosting.Dotnet` 包。版本由 csproj 的 `AspireVersion` / `AspireKeycloakVersion` 属性统一控制，升级只改这两处 |
+| 编排平台 | Aspire 17.0.2 | 2026-11-22 从 13.6.1 升到 17.0.0，11-23 迁移到路径式项目模型，12-06 升到 17.0.1，2027-01-02 升到 17.0.2。Keycloak 扩展无 stable，用 `17.0.2-preview.1.26615.6`（须与主版本一致）。最低要求 .NET 10。已用 `AddDotnetProject(name, path)` 替代 `AddProject<Projects.*>`，csproj 移除全部 ProjectReference + `IsAspireProjectResource`，新增 `Aspire.Hosting.Dotnet` 包。版本由 csproj 的 `AspireVersion` / `AspireKeycloakVersion` 属性统一控制，升级只改这两处 |
 | 认证框架 | OpenIddict 7.8 | OIDC/OAuth2 服务端，MIT 协议 |
 | ORM | EF Core 11 + SQLite | 开发用 SQLite 文件；生产切换 MySQL（`MySql.EntityFrameworkCore` 仍为 10.0.12，见 README「版本基线与上游阻塞项」） |
 | 实时通信 | SignalR | 在线用户、公告推送 |

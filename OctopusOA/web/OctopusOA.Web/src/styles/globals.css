@@ -38,6 +38,10 @@
   --color-input: oklch(0.93 0 0);
   --color-ring: oklch(0.55 0.18 250);
 
+  /* Auth pages (login) — theme-aware backdrop, mirrors light brand tint in dark mode */
+  --color-auth-bg-from: oklch(0.96 0.03 250);
+  --color-auth-bg-to: oklch(0.97 0.02 220);
+
   /* Typography */
   --font-sans: "Inter", "PingFang SC", "Source Han Sans CN", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
@@ -95,6 +99,8 @@ html[data-density="comfy"]   { --density: 1.15; }
   --color-warning: oklch(0.78 0.15 75);
   --color-danger: oklch(0.68 0.2 25);
   --color-info: oklch(0.7 0.14 220);
+  --color-auth-bg-from: oklch(0.18 0.03 250);
+  --color-auth-bg-to: oklch(0.12 0.015 240);
 
   --primary: oklch(0.7 0.16 250);
   --primary-foreground: oklch(0.09 0 0);
