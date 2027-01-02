@@ -366,7 +366,7 @@ docker run -d --name qdrant --restart unless-stopped \
 
 ### 一键启动（推荐）
 
-OctopusERP 提供两种一键启动方式，按是否依赖 Docker 二选一（两种模式端口相同，**互斥**）：
+OctopusERP 提供两种一键启动方式，按是否依赖 Docker 二选一（两种模式端口相同，**可互相接管**：启动前会自动清理占用端口的进程）：
 
 | 模式 | 启动入口 | Keycloak | 说明 |
 |------|----------|----------|------|
@@ -408,7 +408,7 @@ bash start-standalone.sh --stop           # 停止本脚本启动的全部服务
 - 首次运行会下载 Keycloak 26.0.0 发行版（约 146 MB，优先阿里云 Maven 镜像、失败回退 GitHub Releases）到 `~/.octopus/keycloak/`，并使用内置 `dev-file`（H2 文件库）落盘在同一目录，无需 Docker / Postgres。
 - 首次启动自动导入 `octopus-realm.json`；本机若存在 `scripts/local.env`（私有扩展），会同步私有登录主题并拉起独立站，开源用户自动跳过。
 - 前端缺依赖时自动 `npm install`；各服务日志在 `data/standalone/logs/`。
-- 与 Aspire 模式互斥：切换前先停止另一种（`start-standalone.sh --stop`，或退出 Aspire 并 `docker stop` 掉 Keycloak 容器）。
+- 与 Aspire 模式共用同一套端口，启动前会自动清理占用端口的进程（与 `restart.sh` 一致）：停掉 Aspire 编排与旧 standalone、`docker stop` 占用端口的容器（如 Aspire 的 Keycloak，数据卷保留）、再按端口兜底强杀；切换模式直接运行脚本即可，无需手动 `--stop`。
 
 启动后访问：
 

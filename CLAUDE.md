@@ -161,7 +161,7 @@ dotnet run
 # Dashboard: http://localhost:15256
 ```
 
-**无 Docker 的 standalone 模式**：`bash start-standalone.sh`（根目录）。本地 Keycloak 发行版（`~/.octopus/keycloak/keycloak-26.0.0`，dev-file H2，HTTP 8088，非 Docker）+ 各 API/前端；支持 `--detach/--keycloak-only/--backend-only/--reset-keycloak/--status/--stop`。两种模式端口相同、互斥，切换前先停掉另一种。backend 的 Keycloak 基址解析统一为 `services:keycloak:https:0 → services:keycloak:http:0 → Keycloak:BaseUrl → http://localhost:8088`（Aspire 注入 https 优先；standalone 无注入走 http）。
+**无 Docker 的 standalone 模式**：`bash start-standalone.sh`（根目录）。本地 Keycloak 发行版（`~/.octopus/keycloak/keycloak-26.0.0`，dev-file H2，HTTP 8088，非 Docker）+ 各 API/前端；支持 `--detach/--keycloak-only/--backend-only/--reset-keycloak/--status/--stop`。两种模式端口相同；启动前会自动清理占用端口的进程（与 `restart.sh` 一致：停 Aspire 编排与旧 standalone、`docker stop` 占用端口的容器、按端口兜底强杀），切换模式直接运行即可。backend 的 Keycloak 基址解析统一为 `services:keycloak:https:0 → services:keycloak:http:0 → Keycloak:BaseUrl → http://localhost:8088`（Aspire 注入 https 优先；standalone 无注入走 http）。
 
 **关键配置要点（AppHost.csproj）**：
 - `TargetFramework`：`net11.0`（历史备注：早期 net10.0 有过 DCP TLS 兼容问题，现已可用）

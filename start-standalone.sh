@@ -6,7 +6,9 @@
 #   - Aspire 模式：Docker 起 Keycloak(8443→8088, HTTPS) + Postgres + Redis；
 #   - standalone ：本地 Keycloak 发行版（Java 进程，dev-file H2 落盘）+ HTTP 8088；
 #                  各业务 API 仍是 SQLite，Redis 未配置时自动降级内存缓存。
-# 两种模式互斥（都要用 8088 与 5001-5010 等端口），切换前先停掉另一种。
+# 两种模式复用同一套端口（8088、5001-5010、5173-5186...），因此启动前会像
+# restart.sh 一样自动关闭占用端口的进程：先停 Aspire 编排层与旧 standalone，
+# 再 docker stop 占用端口的容器（如 Aspire 的 Keycloak，数据卷保留），最后按端口兜底强杀。
 #
 # 用法：
 #   bash start-standalone.sh                 # 全量启动（Keycloak + API + 前端 + 可选网关/独立站）
@@ -340,15 +342,8 @@ start_keycloak() {
     return 0
   fi
   if [ -n "$(port_pids "$KEYCLOAK_PORT")" ]; then
-    fail "端口 ${KEYCLOAK_PORT} 已被占用："
+    fail "端口 ${KEYCLOAK_PORT} 仍被占用（清理后未释放）："
     port_pids "$KEYCLOAK_PORT" | sed 's/^/      pid /'
-    # 注意 pipefail：grep -q 提前关管道会让 docker ps 收到 SIGPIPE 导致管道整体失败，
-    # 所以用命令替换 + || true 收集结果再判断。
-    if [ -n "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -i keycloak || true)" ]; then
-      printf '      检测到 Docker Keycloak 正在运行（Aspire 模式）。\n'
-      printf '      切到 standalone 请先停掉它：docker stop $(docker ps -q --filter "name=keycloak") 并退出 Aspire\n'
-      printf '      或改用 Aspire 模式启动：bash restart.sh\n'
-    fi
     return 1
   fi
 
@@ -380,25 +375,19 @@ start_keycloak() {
   printf '  控制台: http://localhost:%s/admin  （%s / %s）\n' "$KEYCLOAK_PORT" "$KEYCLOAK_ADMIN_USER" "$KEYCLOAK_ADMIN_PASS"
 }
 
-# ── 端口预检 ──────────────────────────────────────────────────────────────
-preflight_ports() {
-  local conflicts=0 entry name port
-  check_one() {
-    local name="$1" port="$2"
-    if pid_alive "$name"; then return 0; fi
-    if [ -n "$(port_pids "$port")" ]; then
-      fail "端口 ${port} 被占用（${name}）"
-      port_pids "$port" | sed 's/^/      pid /'
-      conflicts=$((conflicts + 1))
-    fi
-  }
-  check_one "keycloak" "$KEYCLOAK_PORT"
-  if [ "$MODE" = "all" ] || [ "$MODE" = "backend" ]; then
+# ── 启动前清理：与 restart.sh 一致，自动关闭占用端口的进程 ────────────────
+# 顺序与 restart.sh 对齐：先停 Aspire 编排层（防止它把子进程再拉起来），
+# 再停旧 standalone 进程与占用端口的 Docker 容器，最后按端口兜底强杀。
+# keycloak-only 模式只处理 Keycloak 端口，不动业务端口。
+target_ports() {
+  local entry name port
+  printf '%s\n' "$KEYCLOAK_PORT"
+  if [ "$MODE" = "backend" ] || [ "$MODE" = "all" ]; then
     for entry in "${API_SERVICES[@]}"; do
       IFS='|' read -r name port _ <<EOF
 $entry
 EOF
-      check_one "$name" "$port"
+      printf '%s\n' "$port"
     done
   fi
   if [ "$MODE" = "all" ]; then
@@ -406,21 +395,91 @@ EOF
       IFS='|' read -r name port _ <<EOF
 $entry
 EOF
-      check_one "$name" "$port"
+      printf '%s\n' "$port"
+    done
+    printf '5187\n'
+  fi
+}
+
+# 占用指定端口的 Docker 容器（端口映射形如 127.0.0.1:8088->8443/tcp）
+docker_containers_on_port() {
+  local port="$1"
+  command -v docker >/dev/null 2>&1 || return 0
+  docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null \
+    | awk -v p=":$port->" 'index($0, p) { print $1 }' || true
+}
+
+reclaim_ports() {
+  local entry name port proj asm pids c i left
+  local ports=()
+  for port in $(target_ports); do ports+=("$port"); done
+
+  # 1) 本脚本上次拉起的服务（有 pid 文件就停，避免端口被自己占着）
+  if [ -d "$PID_DIR" ]; then
+    stop_all >/dev/null 2>&1 || true
+  fi
+
+  step "清理占用端口的进程（自动关闭，与 restart.sh 一致）"
+
+  # 2) Aspire 编排层（非 keycloak-only）：它由 DCP 管理子进程，先杀它再杀子进程
+  if [ "$MODE" != "keycloak" ]; then
+    if pgrep -f "OctopusAspire.AppHost" >/dev/null 2>&1 || pgrep -f "/dcp " >/dev/null 2>&1; then
+      printf '  停止 Aspire 编排层 ...\n'
+      pkill -9 -f "OctopusAspire.AppHost" 2>/dev/null || true
+      pkill -9 -f "\.dcp/dcp " 2>/dev/null || true
+      pkill -9 -f "/dcp " 2>/dev/null || true
+      sleep 2
+    fi
+    # 3) 残留业务进程（按程序集名清理，对应 restart.sh 的 pkill 列表）
+    for entry in "${API_SERVICES[@]}"; do
+      IFS='|' read -r name port proj <<EOF
+$entry
+EOF
+      asm="$(basename "$proj" .csproj)"
+      pkill -9 -f "$asm" 2>/dev/null || true
     done
   fi
-  if [ "$conflicts" -gt 0 ]; then
-    printf '\n  有 %d 个端口被占用。standalone 与 Aspire 模式互斥：\n' "$conflicts"
-    if [ -n "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -i keycloak || true)" ]; then
-      printf '  - 检测到 Docker Keycloak 正在运行（Aspire 模式）。停掉它：\n'
-      printf '      docker stop $(docker ps -q --filter "name=keycloak")\n'
-      printf '    并退出 Aspire 编排（在运行 restart.sh 的终端 Ctrl+C，或 pkill -f OctopusAspire.AppHost; pkill -f dcp）\n'
-    else
-      printf '  - 若是 Aspire 在跑：先在其终端 Ctrl+C（或 pkill -f OctopusAspire.AppHost; pkill -f dcp）\n'
+
+  # 4) 占用端口的 Docker 容器（如 Aspire 的 Keycloak）：docker stop，保留数据卷
+  for port in "${ports[@]}"; do
+    for c in $(docker_containers_on_port "$port"); do
+      printf '  停止占用 :%s 的容器 %s（docker stop，数据卷保留）\n' "$port" "$c"
+      if [ "$MODE" = "keycloak" ]; then
+        printf '    提示：若该容器来自 Aspire 编排，请同时退出 Aspire（restart.sh 终端 Ctrl+C）\n'
+      fi
+      docker stop "$c" >/dev/null 2>&1 || warn "容器 $c 停止失败"
+    done
+  done
+
+  # 5) 按端口兜底强杀（含非本项目的监听进程，与 restart.sh 的 kill_port 一致）
+  for port in "${ports[@]}"; do
+    pids=$(port_pids "$port")
+    if [ -n "$pids" ]; then
+      printf '  关闭占用 :%s 的进程（PID %s）\n' "$port" "$(printf '%s' "$pids" | tr '\n' ' ')"
+      kill -9 $pids 2>/dev/null || true
     fi
-    printf '  - 若是旧 standalone：bash start-standalone.sh --stop\n'
+  done
+
+  # 6) 等内核释放端口
+  left=""
+  i=0
+  while [ "$i" -lt 8 ]; do
+    left=""
+    for port in "${ports[@]}"; do
+      if [ -n "$(port_pids "$port")" ]; then left="$left $port"; fi
+    done
+    [ -z "$left" ] && break
+    sleep 1
+    i=$((i + 1))
+  done
+  if [ -n "$left" ]; then
+    fail "以下端口仍被占用，无法启动：$left"
+    for port in $left; do
+      printf '      :%s 仍在监听（PID %s）\n' "$port" "$(port_pids "$port" | tr '\n' ' ')"
+    done
     exit 1
   fi
+  ok "端口已清理：${ports[*]}"
 }
 
 # ── 后端 API ──────────────────────────────────────────────────────────────
@@ -623,7 +682,7 @@ if [ "$RESET_KC" = "1" ]; then
   ok "已清空 $KC_HOME/data（下次启动重新导入 realm）"
 fi
 
-preflight_ports
+reclaim_ports
 
 start_keycloak || exit 1
 
