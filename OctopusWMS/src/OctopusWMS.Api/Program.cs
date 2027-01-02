@@ -93,18 +93,38 @@ builder.Services.AddScoped(sp => new OctopusCommon.Services.UmcMenuService(
     "WMS"));
 builder.Services.AddScoped<WebhookSender>();
 
-// 限流：固定窗口 100次/分钟/IP
+// 限流：固定窗口，按请求来源分流（同一 IP 下浏览器与机器调用互不挤占）
+// - 内部/签名机器接口（/api/internal/**、/api/inventory/by-product/{id}/detail）：1200 次/分钟，供独立站同步、子系统互调
+// - 其余业务接口：100 次/分钟
+// 之前全部共用 100 次/分钟/IP：独立站同步一轮就要拉 60+ 个商品的库存明细，会把浏览器流量一起挤出配额。
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
-    o.AddFixedWindowLimiter("api", opt =>
+    o.AddPolicy("api", ctx =>
     {
-        opt.Window = TimeSpan.FromMinutes(1);
-        opt.PermitLimit = 100;
-        opt.QueueLimit = 0;
-        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var internalCall = IsInternalApiRequest(ctx.Request.Path.Value);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"{(internalCall ? "internal" : "web")}:{ip}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                Window = TimeSpan.FromMinutes(1),
+                PermitLimit = internalCall ? 1200 : 100,
+                QueueLimit = 0,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            });
     });
 });
+
+static bool IsInternalApiRequest(string? path)
+{
+    var p = path ?? string.Empty;
+    return p.StartsWith("/api/internal", StringComparison.OrdinalIgnoreCase)
+        || p.Contains("/internal/", StringComparison.OrdinalIgnoreCase)
+        // 签名库存明细：独立站同步 / PLM 详情页实时仓储（机器调用）
+        || (p.StartsWith("/api/inventory/by-product/", StringComparison.OrdinalIgnoreCase)
+            && p.EndsWith("/detail", StringComparison.OrdinalIgnoreCase));
+}
 
 // Services（Scoped）
 builder.Services.AddScoped<WarehouseService>();
