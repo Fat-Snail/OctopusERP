@@ -4,6 +4,9 @@
 #   bash restart.sh             # 普通重启（Keycloak/Postgres 数据保留）
 #   bash restart.sh --reset-kc  # 同时清空 Keycloak realm + Postgres 数据卷
 #                               # （下次启动会重新导入 octopus-realm.json）
+#   bash restart.sh --no-docker # 无 Docker 模式：AppHost 跳过 Redis/Postgres/Keycloak
+#                               # 容器资源，改用本地 standalone Keycloak（HTTP :8088）
+#                               # 检测不到可用 Docker 引擎时也会自动切换
 #   bash restart.sh --logo-only # 只打印 logo 后退出（预览/截图用）
 #   bash restart.sh -h          # 显示帮助
 
@@ -134,14 +137,17 @@ LOGO_CMP_PL
 
 RESET_KC=0
 LOGO_ONLY=0
+NO_DOCKER=0
 for arg in "$@"; do
   case "$arg" in
     --reset-kc)  RESET_KC=1 ;;
+    --no-docker) NO_DOCKER=1 ;;
     --logo-only) LOGO_ONLY=1 ;;
     -h|--help)
       print_logo
       printf '  用法: bash restart.sh [选项]\n\n'
       printf '    --reset-kc    同时清空 Keycloak realm 与 Postgres 数据卷\n'
+      printf '    --no-docker   无 Docker 模式（跳过容器资源，使用本地 Keycloak）\n'
       printf '    --logo-only   只打印 logo 后退出（预览/截图用）\n'
       printf '    -h, --help    显示本帮助\n\n'
       exit 0
@@ -151,6 +157,23 @@ done
 
 print_logo
 [ "$LOGO_ONLY" = "1" ] && exit 0
+
+# ── 无 Docker 模式检测 ─────────────────────────────────────────────
+# 仅让脚本不调用 docker 并不能绕过 Aspire 的容器探测：AppHost 只要注册了
+# Redis / Postgres / Keycloak 任一容器资源，DCP 就会强制探测 Docker 并在
+# 不可用时直接报「找到容器运行时 'docker'，但它似乎运行不正常」。
+# 无 Docker 模式由 AppHost 的 OCTOPUS_NO_DOCKER=1 跳过这些容器资源，Keycloak
+# 改用本地 standalone 发行版（HTTP :8088，start-standalone.sh --keycloak-only）。
+if [ "${OCTOPUS_NO_DOCKER:-}" = "1" ]; then
+  NO_DOCKER=1
+fi
+if [ "$NO_DOCKER" != "1" ]; then
+  if ! command -v docker >/dev/null 2>&1 \
+     || [ -z "$(docker version --format '{{.Server.Version}}' 2>/dev/null)" ]; then
+    NO_DOCKER=1
+    warn "未检测到可用的 Docker 引擎，自动切换为无 Docker 模式（本地 Keycloak）"
+  fi
+fi
 
 kill_port() {
   local port=$1
@@ -233,24 +256,32 @@ sleep 2   # 等内核释放端口
 
 # ── 可选：清空 Keycloak 数据卷（让 realm 导入重新跑） ────────────
 if [ "$RESET_KC" = "1" ]; then
-  step "清空 Keycloak / Postgres 数据卷（--reset-kc）"
-  # 按容器名匹配（Aspire 给容器加随机后缀，如 keycloak-db-3b647ef6）
-  KC_CONTAINERS=$(docker ps -aq --filter "name=keycloak" 2>/dev/null)
-  if [ -n "$KC_CONTAINERS" ]; then
-    info "停止/删除容器: $KC_CONTAINERS"
-    docker rm -fv $KC_CONTAINERS 2>/dev/null || true
-  fi
-  # 等容器真正释放卷的引用
-  sleep 1
-  # 卷名（与 AppHost Program.cs WithDataVolume 一致）
-  for vol in octopus-keycloak-data octopus-keycloak-pgdata; do
-    if docker volume inspect "$vol" >/dev/null 2>&1; then
-      docker volume rm -f "$vol" >/dev/null 2>&1 \
-        && ok "删除卷 $vol" \
-        || warn "删除卷 $vol 失败（可能仍被占用），手动跑: docker volume rm -f $vol"
+  if [ "$NO_DOCKER" = "1" ]; then
+    step "清空本地 Keycloak 数据（--reset-kc，无 Docker 模式）"
+    for d in "${OCTOPUS_HOME:-$HOME/.octopus}"/keycloak/keycloak-*/data; do
+      [ -d "$d" ] && rm -rf "$d"
+    done
+    ok "本地 Keycloak 数据已重置，下次启动会重新导入 realm"
+  else
+    step "清空 Keycloak / Postgres 数据卷（--reset-kc）"
+    # 按容器名匹配（Aspire 给容器加随机后缀，如 keycloak-db-3b647ef6）
+    KC_CONTAINERS=$(docker ps -aq --filter "name=keycloak" 2>/dev/null)
+    if [ -n "$KC_CONTAINERS" ]; then
+      info "停止/删除容器: $KC_CONTAINERS"
+      docker rm -fv $KC_CONTAINERS 2>/dev/null || true
     fi
-  done
-  ok "Keycloak 数据已重置，下次启动会重新导入 realm"
+    # 等容器真正释放卷的引用
+    sleep 1
+    # 卷名（与 AppHost Program.cs WithDataVolume 一致）
+    for vol in octopus-keycloak-data octopus-keycloak-pgdata; do
+      if docker volume inspect "$vol" >/dev/null 2>&1; then
+        docker volume rm -f "$vol" >/dev/null 2>&1 \
+          && ok "删除卷 $vol" \
+          || warn "删除卷 $vol 失败（可能仍被占用），手动跑: docker volume rm -f $vol"
+      fi
+    done
+    ok "Keycloak 数据已重置，下次启动会重新导入 realm"
+  fi
 fi
 
 ok "清理完毕"
@@ -289,6 +320,17 @@ if [ -f "$LOCAL_ENV" ]; then
   ok "已加载本机配置（不入库）"
   if [ -f "$LOCAL_START" ]; then
     bash "$LOCAL_START" > "$SCRIPT_DIR/data/local-start.log" 2>&1 &
+  fi
+fi
+
+# ── 无 Docker 模式：先拉起本地 Keycloak（HTTP :8088）──────────────
+if [ "$NO_DOCKER" = "1" ]; then
+  step "启动本地 Keycloak（无 Docker 模式）"
+  export OCTOPUS_NO_DOCKER=1
+  if bash "$SCRIPT_DIR/start-standalone.sh" --keycloak-only --detach >/dev/null 2>&1; then
+    ok "本地 Keycloak 已就绪：http://localhost:8088"
+  else
+    warn "本地 Keycloak 启动失败，可运行 bash start-standalone.sh --keycloak-only 查看详情"
   fi
 fi
 

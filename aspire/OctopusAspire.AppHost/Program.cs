@@ -36,11 +36,27 @@ var builder = DistributedApplication.CreateBuilder(args);
 // 2. 子系统后端 WaitFor(umcApi) — UMC 必须先就绪（OIDC 鉴权依赖）
 // 3. Web 前端 WaitFor 各自后端 — 启动顺序确定
 
+// ── 无 Docker 模式（OCTOPUS_NO_DOCKER=1）────────────────────────────
+// Aspire DCP 只要发现 AppModel 中存在任意容器资源就会探测 Docker/Podman；
+// 探测失败直接报「找到容器运行时 'docker'，但它似乎运行不正常」。
+// 因此无 Docker 时必须**不注册任何容器资源**（Redis / Postgres / Keycloak 全部跳过）：
+//   - Redis：不注入 Redis__Connection，各系统自动降级内存缓存
+//   - Keycloak：Keycloak__BaseUrl 指向本地 standalone Keycloak（HTTP :8088，
+//     用 `bash start-standalone.sh --keycloak-only` 启动）
+//   - Postgres：仅 Keycloak 容器内部使用，无 Docker 模式下无消费者
+var noDocker = Environment.GetEnvironmentVariable("OCTOPUS_NO_DOCKER") is "1" or "true" or "TRUE";
+var localKeycloakUrl = "http://localhost:8088";
+
 // ── Redis 分布式缓存（P1 热点缓存）────────────────────────────────
 // 4 类热点：umc:menu:tree / umc:user:perms:{userId} / oa:dept:tree / plm:category:tree
 // 各系统读取 Redis__Connection（未配置时降级为内存缓存，开发/测试无感）
-var redis = builder.AddRedis("redis")
-    .WithTags("基础设施");
+ReferenceExpression? redisConnection = null;
+if (!noDocker)
+{
+    var redis = builder.AddRedis("redis")
+        .WithTags("基础设施");
+    redisConnection = redis.Resource.ConnectionStringExpression;
+}
 
 // ── 小程序平台基础设施：Keycloak + Postgres ─────────────────────────
 // 用途：小程序平台（独立域名 + 独立容器 + 不读 UMC DB）的统一 IdP
@@ -50,34 +66,38 @@ var redis = builder.AddRedis("redis")
 // Realm 自动导入：keycloak/realms/octopus-realm.json
 // 端口约定：8088（避开 .NET app 5001-5009 段）
 // 管理员账号：admin / admin（仅开发；生产用 Secrets）
+IResourceBuilder<PostgresServerResource>? keycloakDb = null;
+IResourceBuilder<KeycloakResource>? keycloak = null;
+if (!noDocker)
+{
+    // 固定开发密码：避免 Aspire 每次启动生成随机密码导致与持久化卷里的密码哈希不匹配
+    // 生产环境用 secrets manager（参考 Aspire 文档 Parameter externalization）
+    var pgPassword = builder.AddParameter("keycloak-db-password", value: "kcdev-pg-pwd-2026", secret: true);
+    var kcAdminPwd = builder.AddParameter("keycloak-admin-password", value: "admin", secret: true);
 
-// 固定开发密码：避免 Aspire 每次启动生成随机密码导致与持久化卷里的密码哈希不匹配
-// 生产环境用 secrets manager（参考 Aspire 文档 Parameter externalization）
-var pgPassword = builder.AddParameter("keycloak-db-password", value: "kcdev-pg-pwd-2026", secret: true);
-var kcAdminPwd = builder.AddParameter("keycloak-admin-password", value: "admin", secret: true);
+    keycloakDb = builder.AddPostgres("keycloak-db", password: pgPassword)
+        .WithTags("基础设施")
+        // ⚠️ 必须 pin 镜像标签，原因同下面的 keycloak：
+        // Aspire 13.6.1 的 AddPostgres 默认是 postgres:18.3，本机镜像缓存里没有，
+        // 于是每次启动都去 Docker Hub 拉。国内网络下拉取会卡住，导致 DCP 创建容器
+        // 超过 60s 超时 → AppHost 直接 SIGABRT → **keycloak / retail-api 等所有
+        // WaitFor(keycloakDb) 的资源全部不启动**，表现为「端口在 LISTEN 但 curl 000」。
+        // 症状排查入口：DCP 临时目录下的 keycloak-db-*_starterr_* 文件。
+        // 升级这里时请先确认对应 tag 已在本地：docker images | grep postgres
+        .WithImageTag("17.6")
+        .WithDataVolume("octopus-keycloak-pgdata")
+        .WithLifetime(ContainerLifetime.Persistent);
 
-var keycloakDb = builder.AddPostgres("keycloak-db", password: pgPassword)
-    .WithTags("基础设施")
-    // ⚠️ 必须 pin 镜像标签，原因同下面的 keycloak：
-    // Aspire 13.6.1 的 AddPostgres 默认是 postgres:18.3，本机镜像缓存里没有，
-    // 于是每次启动都去 Docker Hub 拉。国内网络下拉取会卡住，导致 DCP 创建容器
-    // 超过 60s 超时 → AppHost 直接 SIGABRT → **keycloak / retail-api 等所有
-    // WaitFor(keycloakDb) 的资源全部不启动**，表现为「端口在 LISTEN 但 curl 000」。
-    // 症状排查入口：DCP 临时目录下的 keycloak-db-*_starterr_* 文件。
-    // 升级这里时请先确认对应 tag 已在本地：docker images | grep postgres
-    .WithImageTag("17.6")
-    .WithDataVolume("octopus-keycloak-pgdata")
-    .WithLifetime(ContainerLifetime.Persistent);
-
-var keycloak = builder.AddKeycloak("keycloak", adminPassword: kcAdminPwd, port: 8088)
-    .WithTags("基础设施")
-    // 锁定到本机已有版本，避免每次升 Aspire SDK 都被强制拉新镜像
-    // 国内 quay.io 网络不稳，pin tag 后即使 Aspire SDK 默认 tag 变了也不会去联网拉
-    .WithImageTag("26.0")
-    .WithDataVolume("octopus-keycloak-data")
-    .WithLifetime(ContainerLifetime.Persistent)
-    .WithRealmImport("./keycloak/realms")
-    .WaitFor(keycloakDb);
+    keycloak = builder.AddKeycloak("keycloak", adminPassword: kcAdminPwd, port: 8088)
+        .WithTags("基础设施")
+        // 锁定到本机已有版本，避免每次升 Aspire SDK 都被强制拉新镜像
+        // 国内 quay.io 网络不稳，pin tag 后即使 Aspire SDK 默认 tag 变了也不会去联网拉
+        .WithImageTag("26.0")
+        .WithDataVolume("octopus-keycloak-data")
+        .WithLifetime(ContainerLifetime.Persistent)
+        .WithRealmImport("./keycloak/realms")
+        .WaitFor(keycloakDb);
+}
 
 // ── UMC 统一用户中心（必须先启动）──────────────────────────────
 // WithReference(keycloak)：Aspire 自动注入 services__keycloak__http__0 环境变量
@@ -88,10 +108,7 @@ var keycloak = builder.AddKeycloak("keycloak", adminPassword: kcAdminPwd, port: 
 // KeycloakSyncService 调用时如果 Keycloak 还没就绪会失败重试，不阻塞 UMC 启动
 var umcApi = builder.AddDotnetProject("umc-api", "../../OctopusUMC/src/OctopusUMC.Api/OctopusUMC.Api.csproj")
     .WithTags("UMC")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5001)
-    .WithReference(keycloak)
     // 打开 UMC → Keycloak 单向同步。
     // 不开这个开关，平台员工（lisi/wangwu/editor…）在 Keycloak 里没有账号，
     // 无法登录任何 OIDC 应用；Keycloak 里只有 realm JSON 种进去的 admin/zhangsan。
@@ -104,6 +121,9 @@ var umcApi = builder.AddDotnetProject("umc-api", "../../OctopusUMC/src/OctopusUM
     // 再反向引用会形成依赖环（Aspire 编排/健康检查会互相等待）。
     .WithEnvironment("Retail__BaseUrl", "http://localhost:5010")
     .WithReplicas(1);
+if (redisConnection is not null) umcApi.WithEnvironment("Redis__Connection", redisConnection);
+if (keycloak is not null) umcApi.WithReference(keycloak);
+else umcApi.WithEnvironment("Keycloak__BaseUrl", localKeycloakUrl);
 
 builder.AddViteApp("umc-web", "../../OctopusUMC/web/OctopusUMC.Web")
     .WithTags("UMC")
@@ -114,10 +134,10 @@ builder.AddViteApp("umc-web", "../../OctopusUMC/web/OctopusUMC.Web")
 // ── OA 办公自动化 ──────────────────────────────────────────────
 var oaApi = builder.AddDotnetProject("oa-api", "../../OctopusOA/src/OctopusOA.Api/OctopusOA.Api.csproj")
     .WithTags("OA")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5002)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) oaApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("oa-web", "../../OctopusOA/web/OctopusOA.Web")
     .WithTags("OA")
@@ -128,10 +148,10 @@ builder.AddViteApp("oa-web", "../../OctopusOA/web/OctopusOA.Web")
 // ── PLM 商品生命周期管理 ────────────────────────────────────────
 var plmApi = builder.AddDotnetProject("plm-api", "../../OctopusPLM/src/OctopusPLM.Api/OctopusPLM.Api.csproj")
     .WithTags("PLM")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5003)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) plmApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("plm-web", "../../OctopusPLM/web/OctopusPLM.Web")
     .WithTags("PLM")
@@ -142,10 +162,10 @@ builder.AddViteApp("plm-web", "../../OctopusPLM/web/OctopusPLM.Web")
 // ── CRM 客户关系管理 ────────────────────────────────────────────
 var crmApi = builder.AddDotnetProject("crm-api", "../../OctopusCRM/src/OctopusCRM.Api/OctopusCRM.Api.csproj")
     .WithTags("CRM")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5004)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) crmApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("crm-web", "../../OctopusCRM/web/OctopusCRM.Web")
     .WithTags("CRM")
@@ -156,10 +176,10 @@ builder.AddViteApp("crm-web", "../../OctopusCRM/web/OctopusCRM.Web")
 // ── WMS 仓储管理 ────────────────────────────────────────────────
 var wmsApi = builder.AddDotnetProject("wms-api", "../../OctopusWMS/src/OctopusWMS.Api/OctopusWMS.Api.csproj")
     .WithTags("WMS")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5005)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) wmsApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("wms-web", "../../OctopusWMS/web/OctopusWMS.Web")
     .WithTags("WMS")
@@ -170,10 +190,10 @@ builder.AddViteApp("wms-web", "../../OctopusWMS/web/OctopusWMS.Web")
 // ── MES 生产与采购 ───────────────────────────────────────────────
 var mesApi = builder.AddDotnetProject("mes-api", "../../OctopusMES/src/OctopusMES.Api/OctopusMES.Api.csproj")
     .WithTags("MES")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5006)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) mesApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("mes-web", "../../OctopusMES/web/OctopusMES.Web")
     .WithTags("MES")
@@ -197,10 +217,10 @@ builder.AddViteApp("oa-h5", "../../OctopusOA/web/OctopusOA.H5")
 // ── FIN 财务（P13）────────────────────────────────────────────────
 var finApi = builder.AddDotnetProject("fin-api", "../../OctopusFIN/src/OctopusFIN.Api/OctopusFIN.Api.csproj")
     .WithTags("FIN")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5007)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) finApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("fin-web", "../../OctopusFIN/web/OctopusFIN.Web")
     .WithTags("FIN")
@@ -211,10 +231,10 @@ builder.AddViteApp("fin-web", "../../OctopusFIN/web/OctopusFIN.Web")
 // ── HRM 人力资源（P14）─────────────────────────────────────────────
 var hrmApi = builder.AddDotnetProject("hrm-api", "../../OctopusHRM/src/OctopusHRM.Api/OctopusHRM.Api.csproj")
     .WithTags("HRM")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5008)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) hrmApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("hrm-web", "../../OctopusHRM/web/OctopusHRM.Web")
     .WithTags("HRM")
@@ -225,10 +245,10 @@ builder.AddViteApp("hrm-web", "../../OctopusHRM/web/OctopusHRM.Web")
 // ── OMS 订单中台（P15）─────────────────────────────────────────────
 var omsApi = builder.AddDotnetProject("oms-api", "../../OctopusOMS/src/OctopusOMS.Api/OctopusOMS.Api.csproj")
     .WithTags("OMS")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5009)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) omsApi.WithEnvironment("Redis__Connection", redisConnection);
 
 builder.AddViteApp("oms-web", "../../OctopusOMS/web/OctopusOMS.Web")
     .WithTags("OMS")
@@ -246,13 +266,14 @@ builder.AddViteApp("oms-web", "../../OctopusOMS/web/OctopusOMS.Web")
 var miniappTodo = builder.AddDotnetProject("miniapp-todo", "../../miniapps/todo/src/MiniappTodo.Api/MiniappTodo.Api.csproj")
     .WithTags("小程序")
     .WithEndpoint("http", e => e.Port = 5201)
-    .WithReference(keycloak)
-    // 2026-11-19：改为等 keycloak-db。扩展 Aspire.Hosting.Keycloak 13.6.1-preview 的
-    // 健康检查用 http 探测 TLS management 端口（9000/https），永远 Unhealthy，
-    // WaitFor(keycloak) 会把下游卡死。KC 挂数据卷后 4s 启动、discovery 实测 200，
-    // 登录时早已就绪；discovery 刷新机制可容忍启动窗口的瞬时失败。
-    .WaitFor(keycloakDb)
     .WithReplicas(1);
+// 2026-11-19：改为等 keycloak-db。扩展 Aspire.Hosting.Keycloak 13.6.1-preview 的
+// 健康检查用 http 探测 TLS management 端口（9000/https），永远 Unhealthy，
+// WaitFor(keycloak) 会把下游卡死。KC 挂数据卷后 4s 启动、discovery 实测 200，
+// 登录时早已就绪；discovery 刷新机制可容忍启动窗口的瞬时失败。
+if (keycloak is not null) miniappTodo.WithReference(keycloak);
+else miniappTodo.WithEnvironment("Keycloak__BaseUrl", localKeycloakUrl);
+if (keycloakDb is not null) miniappTodo.WaitFor(keycloakDb);
 _ = miniappTodo;
 
 // ── 零售域（多租户 + 门店邀请）─────────────────────────────────────
@@ -265,9 +286,7 @@ _ = miniappTodo;
 // JwtBearer + OIDC handler 启动时拉 discovery 文档，KC 未就绪会导致首次登录 500（IDX20803）。
 var retailApi = builder.AddDotnetProject("retail-api", "../../OctopusRetail/src/OctopusRetail.Api/OctopusRetail.Api.csproj")
     .WithTags("零售")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5010)
-    .WithReference(keycloak)
     // 开启 Keycloak Admin 调用（受控建号 + group 双写对账）。
     // 代码里默认关闭（测试环境不触网），开发编排必须显式打开，
     // 否则「邀请入店」会报「当前环境未启用 Keycloak，无法自助建号」。
@@ -276,17 +295,23 @@ var retailApi = builder.AddDotnetProject("retail-api", "../../OctopusRetail/src/
     // 不 WaitFor(umcApi)：建号是运行期动作，不必让零售启动被 UMC 拖慢。
     .WithReference(umcApi)
     .WithEnvironment("InternalApi__SharedSecret", "retail-internal-secret-dev")
-    // 同 miniapp-todo：扩展健康检查探测协议不匹配，等 keycloak-db 替代
-    .WaitFor(keycloakDb)
     .WithReplicas(1);
+if (redisConnection is not null) retailApi.WithEnvironment("Redis__Connection", redisConnection);
+if (keycloak is not null) retailApi.WithReference(keycloak);
+else retailApi.WithEnvironment("Keycloak__BaseUrl", localKeycloakUrl);
+// 同 miniapp-todo：扩展健康检查探测协议不匹配，等 keycloak-db 替代
+if (keycloakDb is not null) retailApi.WaitFor(keycloakDb);
 
 builder.AddViteApp("retail-web", "../../OctopusRetail/web/OctopusRetail.Web")
     .WithTags("零售")
     .WithEndpoint("http", e => e.Port = 5186)
     .WithEnvironment("PORT", "5186")
     // 前端默认口径已改为 http（standalone 模式无 Docker）；
-    // Aspire 编排下 Keycloak 容器 8088→8443(HTTPS)，这里显式覆盖回 https。
-    .WithEnvironment("VITE_KEYCLOAK_AUTHORITY", "https://localhost:8088/realms/octopus")
+    // Aspire 编排下 Keycloak 容器 8088→8443(HTTPS)，这里显式覆盖回 https；
+    // 无 Docker 模式连本地 standalone Keycloak，仍是 HTTP。
+    .WithEnvironment("VITE_KEYCLOAK_AUTHORITY", noDocker
+        ? $"{localKeycloakUrl}/realms/octopus"
+        : "https://localhost:8088/realms/octopus")
     .WaitFor(retailApi);
 
 // ── OctopusGateway 门户统一网关（P16）──────────────────────────────
@@ -295,10 +320,10 @@ builder.AddViteApp("retail-web", "../../OctopusRetail/web/OctopusRetail.Web")
 // 不 WaitFor 下游业务系统：下游未就绪时网关转发返回 502/503，不影响网关启动。
 var gatewayApi = builder.AddDotnetProject("gateway-api", "../../OctopusGateway/src/OctopusGateway.Api/OctopusGateway.Api.csproj")
     .WithTags("网关")
-    .WithEnvironment("Redis__Connection", redis.Resource.ConnectionStringExpression)
     .WithEndpoint("http", e => e.Port = 5100)
     .WithReplicas(1)
     .WaitFor(umcApi);
+if (redisConnection is not null) gatewayApi.WithEnvironment("Redis__Connection", redisConnection);
 _ = gatewayApi;
 
 // ── 可选：本机私有外部服务（如独立站）────────────────────────────────
@@ -313,7 +338,7 @@ if (!string.IsNullOrWhiteSpace(dtcDir) && Directory.Exists(dtcDir))
 {
     // 私有扩展可提供自己的 Keycloak 登录/注册主题（仅按 redirect_uri 作用于该渠道）
     var dtcTheme = Path.Combine(dtcDir, "keycloak-theme");
-    if (Directory.Exists(dtcTheme))
+    if (keycloak is not null && Directory.Exists(dtcTheme))
     {
         keycloak.WithBindMount(dtcTheme, "/opt/keycloak/themes/octopus-dtc", isReadOnly: true);
     }
