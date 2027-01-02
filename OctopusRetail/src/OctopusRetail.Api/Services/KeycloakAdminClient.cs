@@ -32,17 +32,16 @@ public class KeycloakAdminClient(
 
     /// <summary>
     /// Keycloak 基址。
-    /// ⚠️ 实测：Aspire 的 AddKeycloak(port: 8088) 把 8088 映射到容器的 **8443(HTTPS)**。
-    /// 若这里取到 http://localhost:8088，POST token 端点会得到
-    /// "The response ended prematurely (ResponseEnded)"——那是把明文 HTTP 打到
-    /// HTTPS 端口、服务端直接断连的表现，极难从栈里看出根因。
-    /// 因此优先取 https 端点。
+    /// Aspire 编排（Docker）把 8088 映射到容器 8443(HTTPS)，注入的
+    /// services:keycloak:https:0 是 https://localhost:8088，必须优先；
+    /// standalone 模式（无 Docker）本地 Keycloak 以 HTTP 8088 运行，
+    /// 无注入时走 Keycloak:BaseUrl，默认回退为 http://localhost:8088。
     /// </summary>
     private string BaseUrl =>
         config["services:keycloak:https:0"]
         ?? config["services:keycloak:http:0"]
         ?? config["Keycloak:BaseUrl"]
-        ?? "https://localhost:8088";
+        ?? "http://localhost:8088";
 
     private string Realm => config["Keycloak:Realm"] ?? "octopus";
     private string BotClientId => config["Keycloak:BotClientId"] ?? "retail-invite-bot";

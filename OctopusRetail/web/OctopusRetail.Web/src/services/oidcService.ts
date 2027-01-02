@@ -4,17 +4,16 @@
  * client_id = octopus-retail，与 aspire 中 realm 配置一致。
  * 注意：零售域只信任 token；不做任何「回查 UMC」的动作。
  *
- * ⚠️ 默认是 **https**：Aspire 的 AddKeycloak(port: 8088) 把 8088 映射到容器的
- * 8443(HTTPS)，issuer 为 https://localhost:8088/realms/octopus。
- * 用 http:// 会直接连不上（curl 返回 000）。
- * 开发环境是自签证书，浏览器首次会提示不安全——点继续即可。
- *
- * 可用 VITE_KEYCLOAK_AUTHORITY 覆盖（见 .env.example）。
+ * 默认值是 **http**（standalone 模式，无 Docker）：
+ *   start-standalone.sh 用本地 Keycloak 发行版（dev-file）跑在 http://localhost:8088。
+ * Aspire 编排（Docker）下 8088 映射到容器 8443(HTTPS)，由 AppHost 给 retail-web
+ * 注入 VITE_KEYCLOAK_AUTHORITY=https://localhost:8088/realms/octopus 覆盖本默认值。
+ * 需要手动覆盖时也可写进 .env.local（见 .env.example）。
  */
 import { UserManager, WebStorageStateStore, type User } from 'oidc-client-ts'
 
 export const AUTHORITY =
-  import.meta.env.VITE_KEYCLOAK_AUTHORITY ?? 'https://localhost:8088/realms/octopus'
+  import.meta.env.VITE_KEYCLOAK_AUTHORITY ?? 'http://localhost:8088/realms/octopus'
 const CLIENT_ID = 'octopus-retail'
 const REDIRECT_URI = `${window.location.origin}/callback`
 

@@ -284,6 +284,9 @@ builder.AddViteApp("retail-web", "../../OctopusRetail/web/OctopusRetail.Web")
     .WithTags("零售")
     .WithEndpoint("http", e => e.Port = 5186)
     .WithEnvironment("PORT", "5186")
+    // 前端默认口径已改为 http（standalone 模式无 Docker）；
+    // Aspire 编排下 Keycloak 容器 8088→8443(HTTPS)，这里显式覆盖回 https。
+    .WithEnvironment("VITE_KEYCLOAK_AUTHORITY", "https://localhost:8088/realms/octopus")
     .WaitFor(retailApi);
 
 // ── OctopusGateway 门户统一网关（P16）──────────────────────────────

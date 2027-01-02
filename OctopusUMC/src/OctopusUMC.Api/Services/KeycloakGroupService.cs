@@ -45,11 +45,11 @@ public class KeycloakGroupService
     }
 
     private string BaseUrl =>
-        // ⚠️ 优先 https，原因见 KeycloakSyncService.BaseUrl
+        // 优先 https（Aspire 容器映射 8443→8088），无注入时回退 http（standalone 模式）
         _config["services:keycloak:https:0"]
         ?? _config["services:keycloak:http:0"]
         ?? _config["Keycloak:BaseUrl"]
-        ?? "https://localhost:8088";
+        ?? "http://localhost:8088";
 
     private string Realm => _config["Keycloak:Realm"] ?? "octopus";
     private string SyncBotClientId => _config["Keycloak:SyncBotClientId"] ?? "umc-sync-bot";

@@ -19,15 +19,17 @@ using PushedAuthorizationBehavior = Microsoft.AspNetCore.Authentication.OpenIdCo
 var builder = WebApplication.CreateBuilder(args);
 
 // ── Keycloak 配置 ─────────────────────────────────────
-// ⚠️ 实测：Aspire 的 AddKeycloak(port: 8088) 把 8088 映射到容器的 **8443（HTTPS）**，
-// 不是 8080。所以可达端点是 https://localhost:8088，issuer 也是 https://…
-// 这里优先取 https 端点，避免 http/https 方案不一致导致
-// "The issuer 'https://…' is invalid"。
+// 两种运行模式共用同一套配置解析，由注入的环境变量区分：
+//   - Aspire 编排（Docker）：AddKeycloak(port: 8088) 把 8088 映射到容器 8443(HTTPS)，
+//     注入的是 services:keycloak:https:0 = https://localhost:8088；
+//   - standalone 模式（无 Docker，start-standalone.sh）：本地 Keycloak 以 HTTP 8088 运行，
+//     无 Aspire 注入，走 Keycloak:BaseUrl / 默认值 http://localhost:8088。
+// 因此仍优先取 https 注入端点，再回退 http，最后才用 standalone 默认值。
 var keycloakBase =
     builder.Configuration["services:keycloak:https:0"]
     ?? builder.Configuration["services:keycloak:http:0"]
     ?? builder.Configuration["Keycloak:BaseUrl"]
-    ?? "https://localhost:8088";
+    ?? "http://localhost:8088";
 var realm = builder.Configuration["Keycloak:Realm"] ?? "octopus";
 var audience = builder.Configuration["Keycloak:Audience"] ?? "octopus-retail";
 var issuer = $"{keycloakBase}/realms/{realm}";

@@ -18,10 +18,11 @@ using PushedAuthorizationBehavior = Microsoft.AspNetCore.Authentication.OpenIdCo
 var builder = WebApplication.CreateBuilder(args);
 
 // ── 配置加载 ─────────────────────────────────────────
-// Aspire 注入：services:keycloak:http:0 = http://localhost:8088
-// 生产 fallback：Keycloak:BaseUrl
+// Aspire 注入（Docker 模式）：services:keycloak:https:0 = https://localhost:8088
+// standalone 模式（无 Docker）：无注入，走 Keycloak:BaseUrl = http://localhost:8088
 var keycloakBase =
-    builder.Configuration["services:keycloak:http:0"]
+    builder.Configuration["services:keycloak:https:0"]
+    ?? builder.Configuration["services:keycloak:http:0"]
     ?? builder.Configuration["Keycloak:BaseUrl"]
     ?? "http://localhost:8088";
 

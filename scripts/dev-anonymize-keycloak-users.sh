@@ -19,7 +19,17 @@
 # ════════════════════════════════════════════════════════════════════════
 set -uo pipefail
 
-KEYCLOAK_URL="${KEYCLOAK_URL:-https://localhost:8088}"
+# 基址自动探测：显式 KEYCLOAK_URL 优先；否则 http（standalone 模式）→ https（Aspire 容器模式）
+detect_keycloak_url() {
+  local base
+  for base in http://localhost:8088 https://localhost:8088; do
+    if curl -sk --max-time 2 "$base/realms/${KEYCLOAK_REALM:-octopus}/.well-known/openid-configuration" >/dev/null 2>&1; then
+      printf '%s' "$base"; return 0
+    fi
+  done
+  printf '%s' "http://localhost:8088"
+}
+KEYCLOAK_URL="${KEYCLOAK_URL:-$(detect_keycloak_url)}"
 REALM="${KEYCLOAK_REALM:-octopus}"
 ADMIN_USER="${KC_ADMIN_USER:-admin}"
 ADMIN_PASS="${KC_ADMIN_PASS:-admin}"

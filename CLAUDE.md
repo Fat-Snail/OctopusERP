@@ -142,7 +142,7 @@
 | OctopusRetail.Web | http://localhost:5186 | 零售域前端，workspace 切换 + 邀请管理 |
 | Customer Portal | http://localhost:5184 | P16 客户门户，OIDC client_id: octopus-customer-portal |
 | Supplier Portal | http://localhost:5185 | P16 供应商门户，OIDC client_id: octopus-supplier-portal |
-| Keycloak | **https://localhost:8088** | 小程序平台 + 零售域 IdP，realm: octopus，admin/admin。⚠️ Aspire 把 8088 映射到容器 **8443(HTTPS)**，用 `http://` 连不上（curl 返回 000） |
+| Keycloak | **https://localhost:8088**（Aspire）/ **http://localhost:8088**（standalone） | 小程序平台 + 零售域 IdP，realm: octopus，admin/admin。⚠️ Aspire 把 8088 映射到容器 **8443(HTTPS)**，用 `http://` 连不上（curl 返回 000）；standalone 无 Docker 模式是本地 Java 进程跑 **HTTP** 8088 |
 | Aspire Dashboard | http://localhost:15256 | 服务监控 + 日志聚合 |
 
 > 通过 Aspire 启动时用 HTTP，由 `ASPIRE_ALLOW_UNSECURED_TRANSPORT=true` 允许。
@@ -160,6 +160,8 @@ cd aspire/OctopusAspire.AppHost
 dotnet run
 # Dashboard: http://localhost:15256
 ```
+
+**无 Docker 的 standalone 模式**：`bash start-standalone.sh`（根目录）。本地 Keycloak 发行版（`~/.octopus/keycloak/keycloak-26.0.0`，dev-file H2，HTTP 8088，非 Docker）+ 各 API/前端；支持 `--detach/--keycloak-only/--backend-only/--reset-keycloak/--status/--stop`。两种模式端口相同、互斥，切换前先停掉另一种。backend 的 Keycloak 基址解析统一为 `services:keycloak:https:0 → services:keycloak:http:0 → Keycloak:BaseUrl → http://localhost:8088`（Aspire 注入 https 优先；standalone 无注入走 http）。
 
 **关键配置要点（AppHost.csproj）**：
 - `TargetFramework`：`net11.0`（历史备注：早期 net10.0 有过 DCP TLS 兼容问题，现已可用）
@@ -185,7 +187,7 @@ dotnet run
 | **控制台刷满 `Authorization failed … DenyAnonymousAuthorizationRequirement` + `WatchInteractions - 401`** | **不是故障，是仪表盘标签页过期**。Aspire dashboard 的**登录令牌每次重启都会轮换**（实测两次重启的 `?t=` 不同），而浏览器里没关掉的旧标签页仍持旧令牌，其 `WatchInteractions` gRPC 长连接被判未认证 → 每秒重连 → 刷屏。**处理**：用本次启动打印的 `Login URL`（`http://localhost:15256/login?t=…`）刷新标签页，或直接关掉它。**根治（已配置）**：`aspire/OctopusAspire.AppHost/appsettings.json` 把 `Microsoft.AspNetCore.Authorization` / `.Hosting.Diagnostics` / `.Routing` / `.Server.Kestrel` 压到 `Warning`——实测日志从 933 行/125 条 401 降到 44 行/0 条。注意 JSON **不能写注释**，把说明塞进 `Logging:LogLevel` 的伪注释键会被当成"日志级别"校验而直接崩 |
 | **Aspire 报「找不到容器运行时 'docker'，但它似乎运行不正常」/「容器运行时不正常」** | **不是没装 Docker，是 Docker Desktop 的引擎没在跑**。典型状态：Docker Desktop 进程在、`~/.docker/run/docker.sock` 文件也在（残留），但 `docker info` 报 `Cannot connect to the Docker daemon`。常见诱因是 Docker Desktop 的**资源保护模式（Resource Saver）**在空闲时停掉了 Linux 虚拟机。处理：打开 Docker Desktop 点 Start 恢复引擎；长期避免则 Settings → Resources 关闭 Resource Saver。**校验：`docker version --format '{{.Server.Version}}'` 必须输出非空版本号**，输出为空即引擎未就绪，此时重启 Aspire 没有意义 |
 | **AppHost 启动即崩（SIGABRT / exit 134），日志有 `Polly.Timeout.TimeoutRejectedException: ... allowed timeout of '00:01:00'`，且 `docker ps -a` 里看不到 keycloak 容器** | DCP 创建容器对象超时。根因通常是持久化资源每次都被重建：csproj 缺 `<UserSecretsId>` → Aspire 无法持久化自动分配的公网端口（日志会有 `Failed to persist public port ... for proxyless endpoint`）→ 端口每次都变 → 容器重建 → Keycloak 冷启动超过 60s。**修法**：在 `OctopusAspire.AppHost.csproj` 的 `PropertyGroup` 中加 `<UserSecretsId>octopus-aspire-apphost</UserSecretsId>`，重启一次后端口即被记住 |
-| **代码访问 Keycloak 报 `HttpIOException: The response ended prematurely (ResponseEnded)`** | 把**明文 HTTP 打到了 HTTPS 端口**。Aspire 的 `AddKeycloak(port: 8088)` 映射的是容器 8443(HTTPS)，所以基址必须是 `https://localhost:8088`。任何读 `services:keycloak:http:0` 的地方都会取到 `http://`，因此**优先读 `services:keycloak:https:0`**（见 `KeycloakAdminClient.BaseUrl` / `KeycloakSyncService.BaseUrl`）。附带：dev 自签证书，浏览器首次访问需手动信任 |
+| **代码访问 Keycloak 报 `HttpIOException: The response ended prematurely (ResponseEnded)`** | 把**明文 HTTP 打到了 HTTPS 端口**。Aspire 的 `AddKeycloak(port: 8088)` 映射的是容器 8443(HTTPS)，所以基址必须是 `https://localhost:8088`。任何读 `services:keycloak:http:0` 的地方都会取到 `http://`，因此**优先读 `services:keycloak:https:0`**（见 `KeycloakAdminClient.BaseUrl` / `KeycloakSyncService.BaseUrl`）。附带：dev 自签证书，浏览器首次访问需手动信任。standalone 模式（`start-standalone.sh`）是本地 Keycloak HTTP 8088，无 Aspire 注入，代码回退 `Keycloak:BaseUrl=http://localhost:8088`，不会触发该问题 |
 | **`restart.sh` 跑完后 Docker 引擎变成不可用** | 旧版 `restart.sh` 的端口清理列表里含 **8088**。8088 是 Keycloak 容器发布的端口（`127.0.0.1:8088->8443`），监听者是 Docker Desktop 的端口转发进程——kill 掉它会把 Docker 打坏，随后 Aspire 报「找到容器运行时 'docker'，但它似乎运行不正常」。**已修：不要把 8088 放进 kill 列表**，Keycloak 容器由 DCP 管理 |
 | **Docker Desktop 在跑但 `docker info` 报 Cannot connect** | 引擎未启动或被「残留进程」卡住。查 `~/Library/Containers/com.docker.docker/Data/log/host/com.docker.backend.log`，若见 `Lingering processes detected` 就彻底结束所有 `Docker.app` 进程后重启。校验：`docker version --format '{{.Server.Version}}'` 非空 |
 | 某资源端口在 LISTEN 但 `curl` 返回 000 | 是 DCP 代理在监听、上游进程还没起。**不要据此判断服务正常**；用 `pgrep -f "OctopusXXX.Api"` 确认后端进程真实存在 |

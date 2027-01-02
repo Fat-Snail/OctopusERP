@@ -49,13 +49,14 @@ public class KeycloakSyncService
     }
 
     private string BaseUrl =>
-        // ⚠️ 优先 https：Aspire 的 AddKeycloak(port: 8088) 把 8088 映射到容器 8443(HTTPS)，
-        // 用 http://localhost:8088 会得到 "The response ended prematurely"（明文 HTTP
-        // 打到 HTTPS 端口，服务端直接断连），且极难从堆栈看出根因。
+        // Aspire 编排（Docker）把 8088 映射到容器 8443(HTTPS)，注入的 https:0 必须优先；
+        // 用 http 打 HTTPS 端口会得到 "The response ended prematurely"。
+        // standalone 模式（无 Docker）本地 Keycloak 以 HTTP 8088 运行，走 Keycloak:BaseUrl
+        // （appsettings 已配 http://localhost:8088），无注入时回退值也是 http。
         _config["services:keycloak:https:0"]
         ?? _config["services:keycloak:http:0"]   // Aspire 注入（旧版本只有 http）
-        ?? _config["Keycloak:BaseUrl"]           // 生产 fallback
-        ?? "https://localhost:8088";
+        ?? _config["Keycloak:BaseUrl"]           // standalone / 生产 fallback
+        ?? "http://localhost:8088";
 
     private string Realm => _config["Keycloak:Realm"] ?? "octopus";
     private string SyncBotClientId => _config["Keycloak:SyncBotClientId"] ?? "umc-sync-bot";

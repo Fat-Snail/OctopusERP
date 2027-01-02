@@ -38,7 +38,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 | **OctopusGateway** | API 网关 — YARP 反向代理、JWT 验签、限流、聚合健康与诊断 | 5100 | ✅ |
 
 平台内部统一走 **OpenIddict OIDC** 单点登录；**零售域例外**，它按设计使用 **Keycloak**
-作为身份源（`https://localhost:8088`，realm `octopus`），见 [ADR-008](./docs/architecture/DECISIONS.md)。
+作为身份源（realm `octopus`，Aspire 模式 `https://localhost:8088`，standalone 无 Docker 模式 `http://localhost:8088`），见 [ADR-008](./docs/architecture/DECISIONS.md)。
 
 ---
 
@@ -115,7 +115,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 | xUnit | 2.9 | 集成测试框架 |
 | ONNX Runtime | 1.32.0 | CLIP 视觉模型推理（PLM 以图搜商品） |
 | SixLabors.ImageSharp | 4.1.3 | 图像预处理（PLM 以图搜商品） |
-| **Keycloak** | 26.x | **零售域身份源**（realm `octopus`，HTTPS :8088） |
+| **Keycloak** | 26.x | **零售域身份源**（realm `octopus`，:8088；Aspire 容器 HTTPS / standalone HTTP） |
 | BCrypt.Net-Next | 4.2.1 | 密码哈希 |
 | ASP.NET RateLimiter | 内置 | 登录 10 次/分钟、其余 100 次/分钟 |
 
@@ -179,7 +179,7 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
                                │ OIDC 授权码 + PKCE  │ OIDC（Keycloak）
                                ▼                    ▼
         ┌──────────────────────────────┐   ┌──────────────────────────┐
-        │  OctopusUMC  :5001（IdP）      │   │  Keycloak :8088（HTTPS）  │
+        │  OctopusUMC  :5001（IdP）      │   │  Keycloak :8088（HTTP/HTTPS）│
         │  OpenIddict · RBAC · 组织      │   │  realm: octopus          │
         │  ★ 全平台唯一用户主数据源        │   │  groups / depts / 租户组  │
         └───────┬──────────────────────┘   └────────────┬─────────────┘
@@ -336,7 +336,8 @@ Octopus ERP 是一套面向中小企业的开源企业管理平台，采用**微
 - [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
 - [Node.js 20+](https://nodejs.org)
 - [npm 10+](https://www.npmjs.com)
-- [Docker](https://www.docker.com)（PLM 以图搜商品需要，用于运行 Qdrant 向量数据库）
+- [Docker](https://www.docker.com)（仅 Aspire 编排模式 + PLM Qdrant 向量库需要；standalone 模式不需要）
+- [Java 17+](https://adoptium.net)（仅 standalone 无 Docker 模式需要，用于运行本地 Keycloak 进程）
 
 ### PLM 以图搜商品：额外准备
 
@@ -365,7 +366,14 @@ docker run -d --name qdrant --restart unless-stopped \
 
 ### 一键启动（推荐）
 
-使用 **.NET Aspire** 一键启动所有服务：
+OctopusERP 提供两种一键启动方式，按是否依赖 Docker 二选一（两种模式端口相同，**互斥**）：
+
+| 模式 | 启动入口 | Keycloak | 说明 |
+|------|----------|----------|------|
+| **Aspire 编排（Docker）** | `bash restart.sh` | 容器，**https://localhost:8088** | 完整编排 + Dashboard（:15256）；Docker 起 Keycloak + Postgres + Redis |
+| **standalone（无 Docker）** | `bash start-standalone.sh` | 本地进程，**http://localhost:8088** | 业务库仍是 SQLite；Redis 自动降级内存；首次自动下载 Keycloak 发行版 |
+
+#### 方式 A：Aspire 编排（Docker）
 
 ```bash
 git clone https://github.com/Fat-Snail/OctopusERP.git
@@ -385,6 +393,23 @@ bash restart.sh              # 常规重启
 bash restart.sh --reset-kc   # 重建 Keycloak realm（改过 octopus-realm.json 时用）
 ```
 
+#### 方式 B：standalone 一键运行（不依赖 Docker）
+
+```bash
+bash start-standalone.sh                  # 全量：Keycloak + 11 个 API + 12 个前端 + 可选网关/独立站
+bash start-standalone.sh --detach         # 后台启动，打印地址后返回
+bash start-standalone.sh --keycloak-only  # 只启动 Keycloak（验证/调试）
+bash start-standalone.sh --backend-only   # 不启动前端 Vite
+bash start-standalone.sh --reset-keycloak # 清空 Keycloak 数据并重新导入 realm
+bash start-standalone.sh --status         # 查看各服务状态
+bash start-standalone.sh --stop           # 停止本脚本启动的全部服务
+```
+
+- 首次运行会下载 Keycloak 26.0.0 发行版（约 146 MB，优先阿里云 Maven 镜像、失败回退 GitHub Releases）到 `~/.octopus/keycloak/`，并使用内置 `dev-file`（H2 文件库）落盘在同一目录，无需 Docker / Postgres。
+- 首次启动自动导入 `octopus-realm.json`；本机若存在 `scripts/local.env`（私有扩展），会同步私有登录主题并拉起独立站，开源用户自动跳过。
+- 前端缺依赖时自动 `npm install`；各服务日志在 `data/standalone/logs/`。
+- 与 Aspire 模式互斥：切换前先停止另一种（`start-standalone.sh --stop`，或退出 Aspire 并 `docker stop` 掉 Keycloak 容器）。
+
 启动后访问：
 
 | 服务 | 地址 | 说明 |
@@ -394,7 +419,7 @@ bash restart.sh --reset-kc   # 重建 Keycloak realm（改过 octopus-realm.json
 | OA / PLM / CRM | http://localhost:5174-5176 | |
 | WMS / MES | http://localhost:5177-5178 | |
 | **Retail** | http://localhost:5186 | 零售多租户 |
-| **Keycloak** | **https://localhost:8088** | 零售域身份源（HTTP 打不通，必须 HTTPS） |
+| **Keycloak** | Aspire：**https://localhost:8088**<br>standalone：**http://localhost:8088** | 零售域身份源（Aspire 容器把 8088→8443 为 HTTPS；standalone 本地进程为 HTTP） |
 | 后端 API | http://localhost:5001-5010 | 每个系统一个端口 |
 
 ### 默认账号
@@ -512,7 +537,8 @@ OctopusERP/
 ├── data/                # 本地 SQLite（git 忽略）
 ├── CLAUDE.md            # Claude Code 项目指令
 ├── README.md            # 本文件
-└── restart.sh           # 一键重启（清理端口 + 启动 Aspire）
+├── restart.sh           # 一键重启（清理端口 + 启动 Aspire，Docker 模式）
+└── start-standalone.sh  # 一键启动（无 Docker：本地 Keycloak dev-file + 各 API/前端）
 ```
 
 每个子系统的内部结构保持一致：
