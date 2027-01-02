@@ -9,6 +9,8 @@
 
 set -uo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
 # ── 配色（非 TTY / NO_COLOR 时自动降级为纯文本）────────────────────
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_RESET=$'\033[0m'
@@ -168,6 +170,17 @@ pkill -9 -f "/dcp "                 2>/dev/null || true
 
 sleep 2   # 等 DCP 完全退出，不再拉起新进程
 
+# ── 停止 standalone 模式（若正在运行）──────────────────────────
+# standalone 的 Keycloak 是本地 java 进程（占着 8088），而本脚本刻意不按端口
+# 杀 8088（见下方注释）。若不显式停掉它，Docker Keycloak 映射 8088 会失败。
+# pid 目录为空/不存在时直接跳过（没跑过 standalone 就没有任何影响）。
+if [ -d "$SCRIPT_DIR/data/standalone/pids" ] && [ -n "$(ls -A "$SCRIPT_DIR/data/standalone/pids" 2>/dev/null || true)" ]; then
+  step "停止 standalone 模式服务（若正在运行）"
+  bash "$SCRIPT_DIR/start-standalone.sh" --stop >/dev/null 2>&1 || true
+  pkill -9 -f "start-standalone.sh" 2>/dev/null || true
+  info "${C_DIM}已停止 standalone 模式${C_RESET}"
+fi
+
 # ── 第二步：清理所有子进程 ─────────────────────────────────────
 step "停止所有子服务"
 pkill -9 -f "OctopusUMC.Api"  2>/dev/null || true
@@ -204,6 +217,18 @@ for port in 5001 5002 5003 5004 5005 5006 5007 5008 5009 5010 \
   kill_port "$port"
 done
 
+# 8088 若是 standalone 残留的本地 java Keycloak（非 Docker 转发）也要清掉；
+# Docker Desktop 的端口转发进程（com.docke / com.docker.backend）绝不能杀。
+lsof -nP -iTCP:8088 -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $1" "$2}' | while read -r comm pid; do
+  case "$comm" in
+    *[Dd]ocker*|com.docke*) ;;
+    *)
+      info "${C_DIM}kill :8088 ($comm) → PID $pid${C_RESET}"
+      kill -9 "$pid" 2>/dev/null || true
+      ;;
+  esac
+done
+
 sleep 2   # 等内核释放端口
 
 # ── 可选：清空 Keycloak 数据卷（让 realm 导入重新跑） ────────────
@@ -231,7 +256,6 @@ fi
 ok "清理完毕"
 
 # ── 第四步：检查 PLM 图搜模型（与 VectorService / download-models.sh 口径一致）──
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 MODEL_DIR="${Vector__ModelCacheDir:-${OCTOPUS_MODEL_CACHE_DIR:-$HOME/.octopus/models}}"
 MODEL_FILE="$MODEL_DIR/clip_vision.onnx"
 LEGACY_MODEL_FILE="$SCRIPT_DIR/OctopusPLM/src/OctopusPLM.Api/Models/clip_vision.onnx"
