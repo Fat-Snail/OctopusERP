@@ -146,7 +146,7 @@ public class FulfillmentEnrichmentService(IFulfillmentUpstreamClient upstream)
 
     public sealed record OverallView(
         bool AllComplete, bool AnyShortage, int DegradedCount,
-        DateTime? EarliestStart, DateTime? LatestEnd);
+        DateTime? EarliestStart, DateTime? LatestEnd, int NoBomCount);
 
     public sealed record DetailResult(IReadOnlyList<LineView> Lines, OverallView Overall);
 
@@ -175,11 +175,13 @@ public class FulfillmentEnrichmentService(IFulfillmentUpstreamClient upstream)
             .Select(v => v.Schedule.LatestEnd!.Value).ToList();
 
         var overall = new OverallView(
-            AllComplete: kitOk.Count > 0 && kitOk.All(v => v.Kitting.Complete),
+            // 无 BOM（totalLines=0）不算齐套：没有明细可校验时不能给「全部齐套」
+            AllComplete: kitOk.Count > 0 && kitOk.All(v => v.Kitting.Complete && v.Kitting.TotalLines > 0),
             AnyShortage: kitOk.Any(v => v.Kitting.Shortages.Count > 0),
             DegradedCount: degraded,
             EarliestStart: starts.Count == 0 ? null : starts.Min(),
-            LatestEnd: ends.Count == 0 ? null : ends.Max());
+            LatestEnd: ends.Count == 0 ? null : ends.Max(),
+            NoBomCount: kitOk.Count(v => v.Kitting.TotalLines == 0));
 
         return new DetailResult(views, overall);
     }

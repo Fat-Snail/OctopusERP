@@ -38,7 +38,7 @@ public class InternalQuoteOrderController(
             req.ShipAddress,
             req.OrderDate,
             req.Items.Select(x => new CreateOrderItemInput(
-                x.ChannelSkuCode, x.ProductName, x.Spec, x.Quantity, x.UnitPrice)).ToList());
+                x.ChannelSkuCode, x.ProductName, x.Spec, x.Quantity, x.UnitPrice, x.PlmProductId)).ToList());
 
         var (order, error) = await orderService.CreateAsync(input, req.CreatedBy);
         if (error != null) return Ok(new { code = 400, msg = error, data = (object?)null });
@@ -57,4 +57,5 @@ public record QuoteOrderRequest(
     List<QuoteOrderItem> Items);
 
 public record QuoteOrderItem(
-    string ChannelSkuCode, string ProductName, string? Spec, decimal Quantity, decimal UnitPrice);
+    string ChannelSkuCode, string ProductName, string? Spec, decimal Quantity, decimal UnitPrice,
+    long? PlmProductId = null);

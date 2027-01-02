@@ -66,6 +66,22 @@ public class FulfillmentEnrichmentServiceTests
     }
 
     [Fact]
+    public async Task Build_NoBomLine_IsNotAllComplete()
+    {
+        // 无 BOM 的 SKU（totalLines=0）：齐套率 0% 但不能判「全部齐套」
+        var noBom = new KittingBrief(true, 0m, false, 0, 0, [], null);
+        var upstream = new FakeUpstream(
+            (sku, qty) => noBom,
+            sku => Sched(true, null, null));
+
+        var result = await new FulfillmentEnrichmentService(upstream).BuildAsync(Order(("SP-TL-604-1BAT", 1)));
+
+        result.Overall.AllComplete.Should().BeFalse();
+        result.Overall.AnyShortage.Should().BeFalse();
+        result.Overall.NoBomCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Build_UpstreamFailure_DegradesWithoutThrowing()
     {
         var called = 0;

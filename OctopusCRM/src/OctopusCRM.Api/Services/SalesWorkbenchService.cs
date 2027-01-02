@@ -387,6 +387,9 @@ public class SalesWorkbenchService(ISalesWorkbenchUpstream upstream, IConfigurat
             if (kitting is { Ok: false })
                 anomalies.Add(new("kitting_down", "warn", $"WMS 齐套数据不可用：{kitting.Error}", "WMS",
                     "去 WMS 库存页", Link(wmsWeb, $"/inventory?keyword={Uri.EscapeDataString(sku)}")));
+            else if (kitting is { Ok: true, TotalLines: 0 })
+                anomalies.Add(new("no_bom", "warn", $"该 SKU 未定义 BOM，无法校验物料齐套：{sku}", "WMS",
+                    "去 WMS 查库存", Link(wmsWeb, $"/inventory?keyword={Uri.EscapeDataString(sku)}")));
             else if (kitting is { Complete: false })
             {
                 var codes = string.Join("、", kitting.Shortages.Select(s => $"{s.MaterialCode} 缺 {s.Shortage:0.##}"));
@@ -442,7 +445,7 @@ public class SalesWorkbenchService(ISalesWorkbenchUpstream upstream, IConfigurat
         var anomalyCount = views.Sum(v => v.Anomalies.Count(a => a.Level == "error"));
         // 上游降级项：订单五步里的 warn 异常 + FIN 货款动向不可用（独立区块降级，不影响订单区）
         var degraded = views.Sum(v => v.Anomalies.Count(a => a.Level == "warn")) + (payments.Ok ? 0 : 1);
-        var kitOk = views.Count(v => v.Lines.Count > 0 && v.Lines.All(l => l.Kitting.Ok && l.Kitting.Complete));
+        var kitOk = views.Count(v => v.Lines.Count > 0 && v.Lines.All(l => l.Kitting.Ok && l.Kitting.Complete && l.Kitting.TotalLines > 0));
         var scheduled = views.Count(v => v.Lines.Any(l => l.Schedule.Ok && l.Schedule.HasSchedule));
         var summary = new SalesWorkbenchSummary(views.Count, kitOk, scheduled, anomalyCount, degraded,
             views.Sum(v => v.TotalAmount));
@@ -454,6 +457,7 @@ public class SalesWorkbenchService(ISalesWorkbenchUpstream upstream, IConfigurat
     {
         if (k is null) return new("kitting", "物料齐套", "pending", "无订单行");
         if (!k.Ok) return new("kitting", "物料齐套", "warn", "WMS 上游不可用");
+        if (k.TotalLines == 0) return new("kitting", "物料齐套", "pending", "未定义 BOM（无 BOM 明细）");
         var text = k.Complete
             ? $"齐套 {k.SatisfiedLines}/{k.TotalLines} 项（{k.Rate:P0}）"
             : $"缺料：满足 {k.SatisfiedLines}/{k.TotalLines} 项（{k.Rate:P0}）";

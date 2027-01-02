@@ -137,6 +137,20 @@ async function openDetail(id: number) {
 
 const fmtRate = (v: number) => `${Math.round(v * 100)}%`
 const fmtDate = (v: string | null) => v ? new Date(v).toLocaleDateString('zh-CN') : '—'
+// 齐套总状态：无 BOM（totalLines=0）不能算「全部齐套」，需单独标出「未定义 BOM」
+const kittingState = computed<{ text: string; cls: string }>(() => {
+  const o = fulfillmentDetail.value?.overall
+  if (!o) return { text: '待确认', cls: 'text-muted-foreground' }
+  const lines = fulfillmentDetail.value?.lines ?? []
+  const okCount = lines.filter(l => l.kitting.ok).length
+  if (o.allComplete) return { text: '全部齐套', cls: 'text-success' }
+  if (o.anyShortage) return { text: '存在缺料', cls: 'text-destructive' }
+  if (o.noBomCount > 0) return o.noBomCount === okCount
+    ? { text: '未定义 BOM', cls: 'text-muted-foreground' }
+    : { text: '部分未定义 BOM', cls: 'text-muted-foreground' }
+  if (o.degradedCount > 0) return { text: '部分系统数据不可用', cls: 'text-warning' }
+  return { text: '待确认', cls: 'text-muted-foreground' }
+})
 const statusLabel: Record<string, string> = { completed: '已完工', in_progress: '生产中', scheduled: '已排产', draft: '未排产' }
 
 const payOpen = ref(false)
@@ -576,7 +590,7 @@ onMounted(async () => {
           </div>
           <template v-if="fulfillmentDetail">
             <div class="flex items-center gap-3 text-[11px] flex-wrap">
-              <span>齐套状态：<b :class="fulfillmentDetail.overall.allComplete ? 'text-success' : 'text-destructive'">{{ fulfillmentDetail.overall.allComplete ? '全部齐套' : (fulfillmentDetail.overall.anyShortage ? '存在缺料' : '待确认') }}</b></span>
+              <span>齐套状态：<b :class="kittingState.cls">{{ kittingState.text }}</b></span>
               <span v-if="fulfillmentDetail.overall.earliestStart">计划开工：<b class="font-mono-tnum">{{ fmtDate(fulfillmentDetail.overall.earliestStart) }}</b></span>
               <span v-if="fulfillmentDetail.overall.latestEnd">计划完工：<b class="font-mono-tnum">{{ fmtDate(fulfillmentDetail.overall.latestEnd) }}</b></span>
             </div>
@@ -588,14 +602,17 @@ onMounted(async () => {
               <div class="grid grid-cols-2 gap-2 text-[11px]">
                 <div>
                   <span class="text-muted-foreground">齐套率：</span>
-                  <template v-if="line.kitting.ok"><b :class="line.kitting.complete ? 'text-success' : 'text-destructive'">{{ fmtRate(line.kitting.rate) }}</b><span class="text-muted-foreground">（{{ line.kitting.satisfiedLines }}/{{ line.kitting.totalLines }} 项）</span></template>
+                  <template v-if="line.kitting.ok">
+                    <template v-if="line.kitting.totalLines === 0"><span class="text-muted-foreground">未定义 BOM</span></template>
+                    <template v-else><b :class="line.kitting.complete ? 'text-success' : 'text-destructive'">{{ fmtRate(line.kitting.rate) }}</b><span class="text-muted-foreground">（{{ line.kitting.satisfiedLines }}/{{ line.kitting.totalLines }} 项）</span></template>
+                  </template>
                   <span v-else class="text-warning">不可用</span>
                 </div>
                 <div>
                   <span class="text-muted-foreground">排产：</span>
                   <template v-if="line.schedule.ok && line.schedule.hasSchedule">
                     <b>{{ statusLabel[line.schedule.timelineStatus || ''] || line.schedule.timelineStatus }}</b>
-                    <span class="font-mono-tnum text-muted-foreground">{{ fmtDate(line.schedule.earliestStart) }} → {{ fmtDate(line.schedule.latestEnd) }}</span>
+                    <span class="font-mono-tnum text-muted-foreground ml-1">{{ fmtDate(line.schedule.earliestStart) }}<template v-if="line.schedule.latestEnd"> → {{ fmtDate(line.schedule.latestEnd) }}</template></span>
                   </template>
                   <span v-else class="text-muted-foreground">{{ line.schedule.ok ? '未排产' : '不可用' }}</span>
                 </div>

@@ -13,8 +13,9 @@ namespace OctopusMES.Api.Services;
 /// - SKU 映射以 PlmProductId = 契约 ProductIdFor(sku) 为权威，Spec 前缀兜底（存量/人工工单）；
 /// - 只读，不改排产、不下推任何单据。
 /// </summary>
-public class ProductionScheduleQueryService(MesDbContext db)
+public class ProductionScheduleQueryService(MesDbContext db, KittingBomQueryService? bomQuery = null)
 {
+    private readonly KittingBomQueryService _bomQuery = bomQuery ?? new KittingBomQueryService(db);
     /// <summary>单工单排产条目。</summary>
     public sealed record ScheduleEntry(
         string WorkOrderCode,
@@ -47,12 +48,13 @@ public class ProductionScheduleQueryService(MesDbContext db)
         if (sku.Length == 0)
             return new ScheduleResult(sku, null, null, null, 0, []);
 
-        var plmProductId = DemoCompanyProfile.ProductIdFor(sku);
+        // 演示档案 + 数据库（产品编码 / BOM 组件反查，覆盖独立站导入商品）
+        var productIds = await _bomQuery.ResolveCandidateProductIdsAsync(sku);
         var prefix = sku + " ·";
 
         var orders = await db.WorkOrders.AsNoTracking()
             .Where(w =>
-                (plmProductId != 0 && w.PlmProductId == plmProductId)
+                (w.PlmProductId != null && productIds.Contains(w.PlmProductId.Value))
                 || (w.Spec != null && w.Spec.StartsWith(prefix)))
             .OrderBy(w => w.PlannedStart ?? DateTime.MaxValue)
             .ToListAsync();

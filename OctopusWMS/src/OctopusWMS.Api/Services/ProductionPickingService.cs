@@ -94,6 +94,8 @@ public class ProductionPickingService(WmsDbContext db, StockLedgerService ledger
 
         // 齐套门禁：缺料禁止释放（看板红灯/黄灯不允许配料）。
         var result = await kitting.ComputeAsync(wo.SkuCode, plannedQty);
+        if (!result.HasBom)
+            return (null, $"该 SKU 未定义 BOM，无法进行齐套校验：{wo.SkuCode}");
         if (!result.Complete)
         {
             var missing = string.Join("、", result.Shortages.Select(s => $"{s.MaterialCode} 缺 {s.Shortage}{s.Unit}"));

@@ -148,6 +148,22 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
             .Where(m => m.ChannelId == channelId && skuCodes.Contains(m.ChannelSkuCode))
             .ToDictionaryAsync(m => m.ChannelSkuCode, m => m.PlmProductId);
 
+        // 上游下单已带 PLM 商品 ID（如独立站自 ERP 同步的目录）：登记渠道 SKU 映射，
+        // 保证后续库存分配 / 反写 / 履约报表都能按 PLM 商品归属；已有映射保持权威不覆盖。
+        foreach (var it in input.Items.Where(x => x.PlmProductId is > 0 && !mappings.ContainsKey(x.ChannelSkuCode)))
+        {
+            var plmId = it.PlmProductId!.Value;
+            db.SkuMappings.Add(new OmsSkuMapping
+            {
+                ChannelId = channelId,
+                ChannelSkuCode = it.ChannelSkuCode,
+                PlmProductId = plmId,
+                Note = "下单回写",
+                CreatedAt = DateTime.UtcNow,
+            });
+            mappings[it.ChannelSkuCode] = plmId;
+        }
+
         var totalAmount = input.Items.Sum(i => i.Quantity * i.UnitPrice);
         await using var tx = await db.Database.BeginTransactionAsync();
         var decision = await rules.EvaluateAsync(shop.ShopId, channelId, input, totalAmount);
@@ -438,6 +454,10 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
     {
         foreach (var it in items)
         {
+            // 明细自带 PLM 商品 ID 时优先采用（上游即 ERP 目录商品，不依赖渠道映射补齐）
+            var plmProductId = it.PlmProductId is > 0
+                ? it.PlmProductId.Value
+                : mappings.TryGetValue(it.ChannelSkuCode, out var mapped) ? mapped : 0;
             // 合单时相同 SKU 累加数量，避免重复行
             var existing = order.Items.FirstOrDefault(x => !x.IsGift &&
                 x.ChannelSkuCode.Equals(it.ChannelSkuCode, StringComparison.OrdinalIgnoreCase));
@@ -448,9 +468,9 @@ public class OrderService(OmsDbContext db, IHttpClientFactory httpFactory, IConf
                 existing.UnitPrice = mergedQty == 0 ? 0 : Math.Round(mergedAmount / mergedQty, 2);
                 existing.Quantity = mergedQty;
                 existing.Amount = mergedAmount;
+                if (existing.PlmProductId is null && plmProductId > 0) existing.PlmProductId = plmProductId;
                 continue;
             }
-            mappings.TryGetValue(it.ChannelSkuCode, out var plmProductId);
             order.Items.Add(new OmsOrderItem
             {
                 ChannelSkuCode = it.ChannelSkuCode,
@@ -495,4 +515,5 @@ public record CreateOrderItemInput(
     string ProductName,
     string? Spec,
     decimal Quantity,
-    decimal UnitPrice);
+    decimal UnitPrice,
+    long? PlmProductId = null);

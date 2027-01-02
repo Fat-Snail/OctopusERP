@@ -228,6 +228,8 @@ export interface FulfillmentOverall {
   degradedCount: number
   earliestStart: string | null
   latestEnd: string | null
+  /** 正常返回但无 BOM 明细（totalLines=0）的订单行数；无 BOM 不等于齐套 */
+  noBomCount: number
 }
 export interface FulfillmentDetail {
   fulfillment: Omit<FulfillmentSummary, 'links'>

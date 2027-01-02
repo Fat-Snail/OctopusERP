@@ -91,6 +91,29 @@ public class ProductionScheduleQueryServiceTests
     }
 
     [Fact]
+    public async Task Query_ImportedSku_ResolvesViaBomComponentAndProductCode()
+    {
+        using var conn = NewSeededDb(out var db);
+        // 独立站导入商品：SPU 产品 SP-TL-604 的 BOM 由 SKU 组成，工单挂 PlmProductId=20016
+        db.Products.Add(new MesProduct { ProductId = 20016, ProductCode = "SP-TL-604", ProductName = "20V 无刷锂电冲击钻套装" });
+        db.Boms.Add(new MesBom { BomId = 90016, ProductId = 20016, BomCode = "BOM-SP-TL-604", Version = "1.0", Status = "active" });
+        db.BomItems.Add(new MesBomItem { BomItemId = 90161, BomId = 90016, LineNo = 1, MaterialCode = "SP-TL-604-1BAT", MaterialName = "单电版", Quantity = 1 });
+        db.WorkOrders.Add(new MesWorkOrder
+        {
+            WorkOrderId = 93016, WorkOrderCode = "WO-SP-TL-604-001", PlmProductId = 20016,
+            ProductName = "20V 无刷锂电冲击钻套装", Spec = "2 SKU / 6 MOQ", PlannedQty = 172,
+            Status = "pending", PlannedStart = new DateTime(2026, 12, 30),
+            CreatedBy = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+        });
+        db.SaveChanges();
+
+        var result = await new ProductionScheduleQueryService(db).QueryAsync("SP-TL-604-1BAT");
+        result.HasSchedule.Should().BeTrue();
+        result.Orders.Should().ContainSingle(o => o.WorkOrderCode == "WO-SP-TL-604-001");
+        result.TimelineStatus.Should().Be("scheduled");
+    }
+
+    [Fact]
     public async Task Query_UnknownSku_ReturnsEmptyNoSchedule()
     {
         using var conn = NewSeededDb(out var db);

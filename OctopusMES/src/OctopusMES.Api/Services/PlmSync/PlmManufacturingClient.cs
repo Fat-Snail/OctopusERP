@@ -18,8 +18,9 @@ public sealed class PlmManufacturingClient(IHttpClientFactory httpFactory, IConf
         var path = $"/api/manufacturing/products/{productId}/versions/{manufacturingVersionId}";
 
         // PLM 侧该端点已改为 HMAC 内部通道（不再匿名开放），签名与 PLM 验签保持一致：
-        // sha256 = HMAC("GET\n{path}", Plm:SharedSecret ?? Webhooks:PlmSecret)
-        var secret = config["Plm:SharedSecret"] ?? config["Webhooks:PlmSecret"] ?? "plm-shared-secret-dev";
+        // sha256 = HMAC("GET\n{path}", Webhooks:PlmSecret)
+        // 注意：Plm:SharedSecret 是 PLM 通知 MES 的入站密钥（X-PLM-Secret），两把密钥不能混用。
+        var secret = config["Webhooks:PlmSecret"] ?? config["Plm:SharedSecret"] ?? "plm-shared-secret-dev";
         var canonical = $"GET\n{path}";
         var signature = Convert.ToHexString(
             System.Security.Cryptography.HMACSHA256.HashData(

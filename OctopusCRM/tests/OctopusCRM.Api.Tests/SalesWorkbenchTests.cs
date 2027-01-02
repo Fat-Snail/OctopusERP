@@ -140,6 +140,24 @@ public class SalesWorkbenchTests : IClassFixture<CrmTestFactory>
     }
 
     [Fact]
+    public async Task Build_NoBom_ShowsPendingAndWarnAnomaly()
+    {
+        var fake = new FakeUpstream
+        {
+            Orders = [GuoOrder()],
+            Kitting = new(true, 0m, false, 0, 0, [], null),
+        };
+        var view = await new SalesWorkbenchService(fake, LinksConfig()).BuildAsync(3);
+
+        var order = view.Orders[0];
+        var stage = order.Stages.Single(s => s.Key == "kitting");
+        stage.State.Should().Be("pending");
+        stage.Text.Should().Contain("未定义 BOM");
+        order.Anomalies.Should().ContainSingle(a => a.Code == "no_bom" && a.Level == "warn");
+        view.Summary.KitCompleteCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Build_UpstreamDown_DegradesBlocksWithoutThrowing()
     {
         var fake = new FakeUpstream
