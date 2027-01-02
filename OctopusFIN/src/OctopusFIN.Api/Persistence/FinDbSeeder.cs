@@ -331,6 +331,10 @@ public static class FinDbSeeder
         var thisYear = now.Year;
         var thisMonth = now.Month;
         var prevDate = now.AddMonths(-1);
+        // 固定演示期间（2026-12 / 2027-01）由 SeedLiSiFinance 以 open 状态补建，
+        // 基础种子不能把其中一个抢建为 closed：否则跨年后新库会与李四演示凭证冲突。
+        while (DemoCompanyProfile.FinancePeriods.Any(p => p.Year == prevDate.Year && p.Month == prevDate.Month))
+            prevDate = prevDate.AddMonths(-1);
         db.Periods.AddRange(
             new FinPeriod { PeriodId = 1, PeriodCode = $"{prevDate.Year}-{prevDate.Month:D2}", Year = prevDate.Year, Month = prevDate.Month, Status = "closed", ClosedAt = now.AddDays(-3), ClosedBy = 1 },
             new FinPeriod { PeriodId = 2, PeriodCode = $"{thisYear}-{thisMonth:D2}", Year = thisYear, Month = thisMonth, Status = "open" }

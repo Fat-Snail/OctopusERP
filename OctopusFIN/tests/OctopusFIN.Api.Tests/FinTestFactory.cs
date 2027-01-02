@@ -48,6 +48,9 @@ public class FinTestFactory : WebApplicationFactory<Program>
 
             services.AddDbContext<FinDbContext>(opt => opt.UseSqlite(_connection));
 
+            // 演示数据基准日 2026-12-18；固定时钟避免「本月/本季度/半年/上年」窗口随真实日历漂移
+            services.AddSingleton<TimeProvider>(new FixedTimeProvider(new DateTimeOffset(2026, 12, 18, 0, 0, 0, TimeSpan.Zero)));
+
             services.AddAuthentication("Test")
                 .AddScheme<AuthenticationSchemeOptions, FinTestAuthHandler>("Test", _ => { });
 
@@ -72,6 +75,12 @@ public class FinTestFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         if (disposing) _connection.Dispose();
     }
+}
+
+/// <summary>测试用固定时钟：让依赖「今天」的接口断言不受运行日期影响。</summary>
+public sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
 }
 
 public class FinTestAuthHandler(

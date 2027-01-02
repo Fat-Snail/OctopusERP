@@ -120,6 +120,7 @@ builder.Services.AddScoped<ProfitCenterService>();
 builder.Services.AddScoped<TaxService>();
 builder.Services.AddScoped<BankService>();
 builder.Services.AddScoped<BiService>();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<PaymentMovementService>();
 builder.Services.AddScoped<CostService>();
 

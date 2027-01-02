@@ -32,7 +32,7 @@ public class PaymentMovementTests : IClassFixture<FinTestFactory>
         var db = new FinDbContext(opt);
         db.Database.EnsureCreated();
         FinDbSeeder.Seed(db);
-        return (db, new PaymentMovementService(db));
+        return (db, new PaymentMovementService(db, new FixedTimeProvider(new DateTimeOffset(2026, 12, 18, 0, 0, 0, TimeSpan.Zero))));
     }
 
     [Fact]

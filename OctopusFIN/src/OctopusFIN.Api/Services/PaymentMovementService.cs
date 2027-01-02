@@ -55,11 +55,13 @@ public class PaymentMovementDto
 /// 数据范围：salesRepId 有值（>0）→ 仅该业务员名下应收（通过应收发票关联凭证分录 SalesRepId 归属），
 /// 业务员之间严格隔离；null/0 → 全量（管理员视角，仅内部接口由 CRM 侧判定后传入）。
 /// </summary>
-public class PaymentMovementService(FinDbContext db)
+public class PaymentMovementService(FinDbContext db, TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
     public async Task<PaymentMovementDto> GetAsync(long? salesRepId, DateTime? today = null, CancellationToken ct = default)
     {
-        var asOf = (today ?? DateTime.UtcNow).Date;
+        var asOf = (today ?? _time.GetUtcNow().UtcDateTime).Date;
         var scoped = salesRepId is > 0;
         var invoices = await ScopedInvoicesAsync(scoped ? salesRepId : null, ct);
         var invoiceById = invoices.ToDictionary(i => i.InvoiceId);
